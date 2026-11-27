@@ -38,6 +38,8 @@ const paths = [
   "pnpm-workspace.yaml",
   "tsconfig.json",
   "tsconfig.build.json",
+  "packages/local-tools",
+  "packages/desktop",
   "extensions/vscode/package.json",
   "action.yml",
   "scripts/action-package-path.mjs",

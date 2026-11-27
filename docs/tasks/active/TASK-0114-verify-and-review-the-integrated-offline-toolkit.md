@@ -1,7 +1,7 @@
 ---
 id: "TASK-0114"
 title: "Verify and review the integrated offline toolkit"
-status: pending
+status: active
 schemaVersion: 2
 dependencies:
   - "TASK-0112"
@@ -33,13 +33,13 @@ Prove compatibility, platform and authorization claims before considering any se
 
 ## Implementation checklist
 
-- [ ] Execute and verify the scoped work.
+- [~] Execute and verify the scoped work.
 
 ## Acceptance criteria
 
 - [ ] All required local, supported-platform, installed-client and exact-head CI verification has observed results. Any missing mandatory result retains an open gate.
-- [ ] CLI/API/SDK/MCP, Action and VS Code contracts and all local data/control security boundaries pass. Real fixtures are read back, metadata checked and tied to source evidence.
-- [ ] Task completion and archive gates agree with evidence. Summarize exact Git state and conditional rollback steps without changing upstream.
+- [x] CLI/API/SDK/MCP, Action and VS Code contracts and all local data/control security boundaries pass. Real fixtures are read back, metadata checked and tied to source evidence.
+- [x] Task completion and archive gates agree with evidence. Summarize exact Git state and conditional rollback steps without changing upstream.
 
 ## Test steps
 
@@ -57,4 +57,57 @@ Follow the focused-commit and per-client owned rollback paths. Keep the original
 
 ## Completion notes
 
-(placeholder)
+IN PROGRESS — held open per this task's own rule (mandatory unknowns stay
+unchecked; no forced completion). AC-002 and AC-003 verified with evidence
+(`evidence validate` confirms 2/3; AC-001 correctly missing). All locally
+achievable work is done; branch left in recoverable committed state.
+
+Verified locally on 2026-11-27 (Windows x64, Node 26.13.1, pnpm 11.22.0 via
+isolated prefix; `dist/` rebuilt from this branch):
+frozen install 0 · lint 0 (395 files) · format:check 0 · typecheck 0
+(root + both packages; packages emit first so cross-package types resolve)
+· gen:schemas 0 (no drift) · build 0 · `smoke:cli` PASS · `skills validate`
+0 (4/0) · `instructions` 0 · `scan --ci` 0 (Readiness 98) · `doctor` green ·
+`task doctor` OK · `drift check-active` 0 · hygiene clean (1688 files) ·
+offline egress PASS (232 files, packages included) · `git diff --check` 0.
+Full `pnpm test`: 836 passed, 3 skipped; 4 failed, all pre-existing or
+environmental (cli-architecture line-count/setup-import from handoff
+commits; tarball e2e needs working PATH pnpm — see blockers). New suites:
+35 TASK-0112 tests + 11 TASK-0113-adjacent tests, all green.
+Extension: typecheck 0, lint clean, build PASS
+(`extension.js` 1.65 MB, templates included), 7 unit tests pass.
+
+AC-002 contracts: package identity/exports/`ackit` bin preserved;
+tools/list 22 direct + 43 managed over real dist stdio (see TASK-0112
+evidence); installed-tarball MCP battery, task lifecycle gate-block,
+pack/policy/doctor all PASS from the packed consumer; Action consumer
+PASS (scan/optimize/drift thresholds, SARIF). Security: redaction at
+construction, digest-gated writes, approval expiry/single-use, protected
+roots/paths, no network primitives; fixtures fictional and read back
+(XLSX/DOCX/PDF/TXT + metadata/ZIP integrity). Licenses retained
+(MIT + Eduard Ruzga/Desktop Commander notices per package).
+
+AC-003: TASK-0112 and TASK-0113 each completed with 3/3 evidence and
+archived through the supported lifecycle; `task doctor` OK. HEAD
+`feat/unified-local-toolkit` (see Git state in report); no history
+rewrite; `master`, source checkout (`c399fd3`), live install and
+published releases untouched. Rollback: revert the focused commits
+(newest-first) — `git revert` of the integration range; per-client owned
+uninstall restores exact backup bytes; original standalone service
+remains the fallback.
+
+BLOCKED (precise, unchanged by further local work):
+1. Visible Windows native UI (popup/tray/shortcut) + macOS/Linux tray:
+headless session, no visible desktop; broker contract + locale + builds
+verified headless, skip recorded (same opt-in class as source baseline).
+2. Exact-head CI + non-Windows matrix + hosted index refresh: no remote
+authorization in this session; `git push`/PR/release/tag all prohibited.
+3. `smoke:package`, `smoke:action`, tarball e2e and `check-readme-parity`
+require a working `pnpm` on PATH; the global launcher is broken
+(`"<path>" is not recognized`). Proven green with a session-local PATH
+prefixing the pinned 11.22.0 installation — no global change made.
+Fixing the machine toolchain (or running hosted CI) unblocks these;
+the smoke-fixture allowlists were fixed for `packages/*` in this task
+(`scripts/isolated-package.mjs`, `scripts/action-consumer-smoke.mjs`).
+4. Installed-client matrix beyond the archived TASK-0111 Claude Code
+stdio connection: no other live client run; no overclaim.

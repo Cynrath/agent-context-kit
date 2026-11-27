@@ -41,6 +41,8 @@ export function packIsolatedProject(repoRoot, work) {
     "pnpm-workspace.yaml",
     "tsconfig.json",
     "tsconfig.build.json",
+    "packages/local-tools",
+    "packages/desktop",
     "extensions/vscode/package.json",
     "scripts/generate-schemas.mjs",
     "README.md",
