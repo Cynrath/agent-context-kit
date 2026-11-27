@@ -40,6 +40,14 @@ describe("ackit desktop locale catalog (offline, provider-neutral)", () => {
     expect(systemUi().brand).toBe("ACKit");
   });
 
+  it("states offline-local data sharing in the approval notice", () => {
+    for (const lang of catalogLanguages()) {
+      const notice = t("ackitApprovalNotice", uiFor(lang));
+      expect(notice).not.toBe("ackitApprovalNotice");
+      expect(notice).not.toMatch(/chatgpt|openai|tunnel/i);
+    }
+  });
+
   it("broker contract stays headless-safe", () => {
     expect(
       describeBroker({ approvalDir: "C:\\ackit-test", active: false, platform: "win32" }),

@@ -21,3 +21,16 @@ export {
   t,
   uiFor,
 } from "./locale.js";
+export {
+  approvalExecutable,
+  buildNativeApproval,
+  compileNativeApproval,
+  currentNativeDigest,
+  digestSources,
+  dotnetFrameworks,
+  guiProblem,
+  isGuiExecutable,
+  loadedNativeDigest,
+  safeNativeEnv,
+  staleNativeReason,
+} from "./native-build.js";

@@ -17,14 +17,18 @@
   },
   "files": [
     "dist",
+    "native",
+    "tray",
     "assets",
+    "scripts",
     "README.md",
     "LICENSE",
     "THIRD-PARTY-NOTICES.md"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "prepare-native": "node ./scripts/prepare-native.mjs"
   },
   "dependencies": {
     "zod": "^4.6.7"
