@@ -3,9 +3,9 @@ import { lstat, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { stableStringify } from "../../core/config/load.js";
+import { getCliEntrypoint } from "../../shared/entrypoint.js";
 import { bindMcpWorkspace } from "../workspace.js";
 import { readSetupFile, replaceSetupFile, withSetupLock } from "./files.js";
 import {
@@ -146,7 +146,7 @@ export async function setupMcpClient(options: SetupOptions) {
   const folder = process.platform === "win32" ? "ACKit/mcp-setup" : ".local/state/ackit/mcp-setup";
   const stateFile = path.posix.join(folder, `${key}.json`);
   const executable = await realpath(process.execPath);
-  const entrypoint = await realpath(fileURLToPath(new URL("../../cli/index.js", import.meta.url)));
+  const entrypoint = await realpath(getCliEntrypoint());
   if (!(await lstat(entrypoint)).isFile() || !(await lstat(executable)).isFile()) {
     throw new SetupError(
       "SETUP_INSTALLATION_INVALID",
