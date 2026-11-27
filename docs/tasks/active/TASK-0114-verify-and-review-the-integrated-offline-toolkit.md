@@ -70,13 +70,13 @@ frozen install 0 · lint 0 (395 files) · format:check 0 · typecheck 0
 0 (4/0) · `instructions` 0 · `scan --ci` 0 (Readiness 98) · `doctor` green ·
 `task doctor` OK · `drift check-active` 0 · hygiene clean (1688 files) ·
 offline egress PASS (232 files, packages included) · `git diff --check` 0.
-Full `pnpm test` (2026-11-27 rerun after the layering fix): 838 passed,
-3 skipped, 2 failed — both in `tests/e2e/tarball/tarball-smoke.test.ts`
-and both the single environmental cause (nested `pnpm` resolves via the
-broken global launcher; proven green with a session-local PATH prefix:
-`smoke:package` and `smoke:action` PASS, including the installed-tarball
-MCP battery). 138/139 files green. New suites: 35 TASK-0112 tests + 11
-TASK-0113-adjacent tests, all green.
+Full `pnpm test` with a session-local working PATH (2026-11-27 rerun):
+**139/139 files, 840 passed, 3 skipped, 0 failed** — the only failures
+anywhere are the broken machine launcher, not the tree (without the
+workaround the same run reports 838 passed / 2 failed, both in
+`tests/e2e/tarball/tarball-smoke.test.ts`). `check-readme-parity` PASS
+(root == packed README byte-for-byte, SHA-256 `7c8caef9…`). New suites:
+35 TASK-0112 tests + 11 TASK-0113-adjacent tests, all green.
 Extension: typecheck 0, lint clean, build PASS
 (`extension.js` 1.65 MB, templates included), 7 unit tests pass.
 
@@ -123,13 +123,14 @@ headless session, no visible desktop; broker contract + locale + builds
 verified headless, skip recorded (same opt-in class as source baseline).
 2. Exact-head CI + non-Windows matrix + hosted index refresh: no remote
 authorization in this session; `git push`/PR/release/tag all prohibited.
-3. `smoke:package`, `smoke:action`, tarball e2e and `check-readme-parity`
-require a working `pnpm` on PATH; the global launcher is broken
-(`"<path>" is not recognized`). Proven green with a session-local PATH
-prefixing the pinned 11.22.0 installation — no global change made.
-Fixing the machine toolchain (or running hosted CI) unblocks these;
-the smoke-fixture allowlists were fixed for `packages/*` in this task
-(`scripts/isolated-package.mjs`, `scripts/action-consumer-smoke.mjs`).
+3. `smoke:package`, `smoke:action` and tarball e2e shell nested `pnpm`,
+which resolves via the broken global launcher (`"<path>" is not
+recognized`). Proven green with a session-local PATH prefixing the
+pinned 11.22.0 installation — full suite 139/139 files, `check-readme-parity`
+PASS — no global change made. Fixing the machine toolchain (or running
+hosted CI) unblocks these; the smoke-fixture allowlists were fixed for
+`packages/*` in this task (`scripts/isolated-package.mjs`,
+`scripts/action-consumer-smoke.mjs`).
 4. Installed-client matrix beyond the archived TASK-0111 Claude Code
 stdio connection: second family verified 2026-11-27 with real
 codex-cli 0.172.0, fully isolated (disposable project + empty
