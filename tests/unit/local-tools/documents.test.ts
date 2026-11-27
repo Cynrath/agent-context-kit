@@ -236,9 +236,9 @@ describe("ackit local-tools documents (isolated, fictional)", () => {
     const fresh = await core.digest(target);
     await core.writeText(target, "fictional log line one\nline two\nline three\n", fresh);
     const raced = await readFile(target);
-    await expect(
-      core.writeText(target, "stale overwrite", fresh),
-    ).rejects.toBeInstanceOf(PolicyFault);
+    await expect(core.writeText(target, "stale overwrite", fresh)).rejects.toBeInstanceOf(
+      PolicyFault,
+    );
     expect((await readFile(target)).equals(raced)).toBe(true);
 
     // No broker: approval fails closed (authorize denies without consent).

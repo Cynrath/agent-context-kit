@@ -1,0 +1,39 @@
+{
+  "schemaVersion": "ackit.context-measure.v1",
+  "date": "2026-11-27",
+  "platform": "win32",
+  "node": "v26.13.1",
+  "corpus": {
+    "files": 57,
+    "bytes": 319216,
+    "estimatedTokens": 79405,
+    "duplicateTokens": 0
+  },
+  "anchors": {
+    "client setup (ackit mcp setup)": true,
+    "scan threshold (severitythreshold)": true,
+    "task start (ackit task start)": true,
+    "suppression (ackit-ignore)": true,
+    "mcp launch (ackit mcp serve)": true,
+    "workspace security (mcp roots)": true
+  },
+  "pack3200": {
+    "maxTokens": 3200,
+    "includedTokens": 3198,
+    "includedFiles": 7,
+    "manifestEntries": 1076,
+    "jsonBytes": 350143
+  },
+  "mcpToolsList": {
+    "direct": {
+      "count": 22,
+      "bytes": 7419,
+      "namesBytes": 449
+    },
+    "managed": {
+      "count": 43,
+      "bytes": 16761,
+      "namesBytes": 883
+    }
+  }
+}

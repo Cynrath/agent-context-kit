@@ -7,7 +7,9 @@ ADR-0008). Stdout is protocol-pure; diagnostics go to stderr.
 Server identity: name `ackit`, version from package.json (single source of
 truth).
 
-## Tools (read-only)
+## Tools (22 direct, read-only)
+
+Direct-profile tools (advertised without any opt-in):
 
 | Tool | Arguments | Returns |
 |---|---|---|
@@ -72,9 +74,52 @@ limits from 1 to 100, and return `nextOffset` or `null`. Each page reads
 current repository state. Repeat from offset zero after changing the project.
 Use `ackit_scan` and `ackit_pack` when full canonical data is needed.
 
-Write tools are intentionally absent (state mutation stays CLI-only by
-explicit decision). Any future write tool requires a new ADR with an explicit
-capability/permission gate design before registration.
+Write tools are absent from the direct profile by explicit decision (ADR-0036):
+state mutation stays CLI-only there. The opt-in managed profile below is the
+only MCP surface that mutates, and only with a working approval broker plus
+explicit enablement. Any further write surface requires a new ADR with an
+explicit capability/permission gate design before registration.
+
+## Managed profile (opt-in, 21 tools)
+
+Advertised only when `ACKIT_LOCAL_ENABLE_MANAGED=1` and an active approval
+directory (`ACKIT_LOCAL_APPROVAL_DIR` holding a fresh `active` marker) is
+present; `ACKIT_LOCAL_ENABLE_WRITE=1` gates file/document mutations and
+`ACKIT_LOCAL_ENABLE_SEARCH=1` gates search. Without all of these, `tools/list`
+shows exactly the 22 direct tools above (43 total with the profile enabled,
+verified over real stdio). Implementation lives in the isolated workspace
+packages `packages/local-tools` (policy, files, processes, search, documents)
+and `packages/desktop` (native approval, tray, shortcut, vault, locale);
+the root install downloads no browser and compiles no native code.
+
+| Tool | Purpose |
+|---|---|
+| `ackit_workflow_advance`, `ackit_workflow_verify` | Typed forward-only workflow transitions via the same canonical stores and gates as the CLI (no `force`, no generic CLI bridge) |
+| `ackit_task_doctor` | Managed task-integrity check (same gate as `ackit task doctor`) |
+| `ackit_text_read`, `ackit_text_write` | UTF-8 read; digest-bound write with atomic staging (original preserved on failure) |
+| `ackit_doc_read` | Outline/metadata for txt/xlsx/docx/pdf |
+| `ackit_doc_write_xlsx`, `ackit_doc_write_docx`, `ackit_doc_write_pdf` | Create with integrity re-open before publication (`pdf-lib` only, no renderer download) |
+| `ackit_doc_edit_docx` | Edit body and every header/footer part |
+| `ackit_fs_list`, `ackit_fs_read_many` | Approval-bound listing (paginated) and up-to-16-file reads |
+| `ackit_fs_mkdir`, `ackit_fs_move` | Approval-bound directory creation; atomic same-extension moves |
+| `ackit_search` | Bounded one-shot literal search (no persistent sessions) |
+| `ackit_process_start`, `ackit_process_read`, `ackit_process_interact` | Exact-argv spawn (`shell: false`), paginated reads, bounded stdin |
+| `ackit_process_terminate`, `ackit_process_kill`, `ackit_process_list` | Owned-tree termination (kill is owned-only by design); owned session list |
+
+Every mutation binds the canonical workspace root, exact typed arguments,
+policy/input state, expiry and single-use identity, and is revalidated
+immediately before execution. Denied, expired, replayed, cross-root or
+revoked approvals fail closed. See
+[`docs/security/managed-tool-mapping.md`](../security/managed-tool-mapping.md)
+for the source-capability map and deliberate differences.
+
+## Client setup
+
+`ackit mcp setup` previews (`--dry-run`, default), applies (`--apply`) or
+removes (`--uninstall`) one owned client registration, or reports status
+(`--status`). Supported clients: Codex, Claude Code, Cursor, VS Code (native
+and editor-managed), OpenCode and Gemini CLI (see `ackit mcp setup --help`).
+Only user-initiated setup writes client configuration, reversibly.
 
 ## Resources
 

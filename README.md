@@ -52,25 +52,30 @@ npx --yes @cynrath/agent-context-kit@latest readiness
 ```bash
 # 1 — onboard (dry-run, writes nothing)
 $ ackit init --dry-run
-✔ plan: AGENTS.md shim + 4 built-in skills
+Init plan (dry-run):
+  [created] CLAUDE.md — file created with managed block
+  [created] GEMINI.md — file created with managed block
+  [created] .github/copilot-instructions.md — file created with managed block
 
 # 2 — score readiness (explainable, no LLM)
 $ ackit readiness
-Readiness 88/100 ██████████████████░░  (threshold 80 — pass)
-  Instructions        90/100
-  Security            90/100
-  Context Efficiency  70/100
+Readiness 100/100 ████████████████████
+  Instructions         100/100
+  Security             100/100
+  Context Efficiency   100/100
 
 # 3 — graph + optimize
 $ ackit instructions --explain
-codex/AGENTS.md → claude/CLAUDE.md (provenance: frontmatter applyTo)
+codex/instruction AGENTS.md (11 tokens, prec 1, depth 0, order 0)
 
-$ ackit optimize --explain --json | jq .suggestions[0].tokenWasteEstimate
-42
+$ ackit optimize --explain --json | jq .suggestions[0].id
+"missing-task-docs"
 
 # 4 — provider-aware pack & dashboard
-$ ackit pack --profile codex --max-tokens 50000 | head -5
-# ACKit Context Pack — 12 files, 34210 tokens
+$ ackit pack --profile codex --max-tokens 50000 | head -3
+# ACKit Context Pack
+
+ackit 0.5.5; budget 49999/50000 tokens (token counts are estimates).
 
 $ ackit dashboard --port 0 --open   # localhost-only, CSP, live polling
 → http://127.0.0.1:54321
@@ -120,6 +125,9 @@ offline, no API key.
 - [Architecture](#-architecture)
 - [GitHub Action](#-github-action)
 - [VS Code](#-vs-code)
+- [MCP Setup](#-mcp-setup)
+- [Desktop & managed tools](#desktop--managed-tools-optional)
+- [Security boundaries](#security-boundaries)
 - [Docs](#-docs)
 - [Development](#-development)
 - [Versioning](#-versioning)
@@ -173,7 +181,7 @@ OpenCode, Copilot, Gemini, Cursor, Cline, any MCP-capable agent).
 <tr><td style="border:1px solid #d0d7de; padding:8px;">⚡</td><td style="border:1px solid #d0d7de; padding:8px;"><strong>Benchmarks</strong></td><td style="border:1px solid #d0d7de; padding:8px;"><code>benchmarks/run.mjs</code></td><td style="border:1px solid #d0d7de; padding:8px;">7 deterministic fixtures, 8 metrics (<code>coldScanMs</code>/<code>warmScanMs</code>/<code>incrementalMs</code>/<code>peakRssMb</code>/<code>filesPerSec</code>/<code>packMs</code>/<code>graphMs</code>/<code>cacheHitRatio</code>), median-of-3</td></tr>
 <tr><td style="border:1px solid #d0d7de; padding:8px;">🔌</td><td style="border:1px solid #d0d7de; padding:8px;"><strong>SDK v1</strong></td><td style="border:1px solid #d0d7de; padding:8px;"><code>import { scanRepository } from "@cynrath/agent-context-kit"</code></td><td style="border:1px solid #d0d7de; padding:8px;"><code>sideEffects:false</code>, <code>type:module</code>, <code>exports {".","./mcp"}</code>, <code>AbortSignal</code> &lt;200ms, <code>AckitError</code></td></tr>
 <tr><td style="border:1px solid #d0d7de; padding:8px;">🧩</td><td style="border:1px solid #d0d7de; padding:8px;"><strong>VS Code</strong></td><td style="border:1px solid #d0d7de; padding:8px;"><code>extensions/vscode</code></td><td style="border:1px solid #d0d7de; padding:8px;"><code>0.5.5</code>, <code>Cynrath</code>, <code>lints</code> Linters, <code>onStartupFinished</code>, readiness tree + Problems <code>ACKITxxx</code> + status-integrated Tasks view (canonical blockers/next actions, no mutation), <code>&lt;2MB</code> VSIX — <strong>Marketplace: <code>Cynrath.ackit-vscode</code></strong></td></tr>
-<tr><td style="border:1px solid #d0d7de; padding:8px;">🤖</td><td style="border:1px solid #d0d7de; padding:8px;"><strong>MCP</strong></td><td style="border:1px solid #d0d7de; padding:8px;"><code>ackit mcp serve</code></td><td style="border:1px solid #d0d7de; padding:8px;">Official SDK stdio, 16 read-only tools (incl. canonical <code>ackit_status</code>, workflow status, intent, checkpoint, verification bundle, drift, roles), 5 resources, 4 prompts, <code>InMemoryTransport</code> cancellation</td></tr>
+<tr><td style="border:1px solid #d0d7de; padding:8px;">🤖</td><td style="border:1px solid #d0d7de; padding:8px;"><strong>MCP</strong></td><td style="border:1px solid #d0d7de; padding:8px;"><code>ackit mcp serve</code></td><td style="border:1px solid #d0d7de; padding:8px;">Official SDK stdio, 22 direct read-only tools (incl. canonical <code>ackit_status</code>, workflow status, intent, checkpoint, verification bundle, drift, roles) plus an opt-in 21-tool managed profile (43 total with an approval broker), 6 resources, 4 prompts, <code>InMemoryTransport</code> cancellation</td></tr>
 <tr><td style="border:1px solid #d0d7de; padding:8px;">🔐</td><td style="border:1px solid #d0d7de; padding:8px;"><strong>Trust-Flow Demo</strong></td><td style="border:1px solid #d0d7de; padding:8px;"><code>docs/guides/demo-trust-flow.md</code></td><td style="border:1px solid #d0d7de; padding:8px;">reproducible offline proof: missing proof blocks → bound independent verdict enables → mutation stales → fresh re-verification restores → handoff exports → second process resumes (<code>tests/e2e/trust-flow-demo.test.ts</code>)</td></tr>
 </tbody>
 </table>
@@ -433,7 +441,48 @@ lifecycle, evidence, verification, and completion gates. Offline-first, no telem
 { "mcpServers": { "ackit": { "command": "ackit", "args": ["mcp", "serve"] } } }
 ```
 
+Prefer the guided flow: `ackit mcp setup --dry-run` previews, `--apply`
+installs (or updates) one owned registration, `--uninstall` restores the
+previous bytes. Supported clients: Codex, Claude Code, Cursor, VS Code (native
+and editor-managed), OpenCode and Gemini CLI (see `ackit mcp setup --help`).
+
 Reference: [`docs/reference/mcp.md`](docs/reference/mcp.md)
+
+---
+
+### 🖥️ Desktop & managed tools (optional)
+
+The direct MCP profile is read-only. An opt-in managed profile adds 21
+permission-gated tools (typed workflow transitions, documents, files/search,
+owned processes) and is advertised only with an explicit opt-in plus a
+working approval broker:
+
+```powershell
+$env:ACKIT_LOCAL_ENABLE_MANAGED = "1"   # explicit opt-in
+$env:ACKIT_LOCAL_APPROVAL_DIR = "<disposable-state-dir>"  # broker session
+```
+
+Every mutation binds the canonical root, exact arguments, input digest,
+expiry and single-use identity, and is revalidated before execution; denied,
+expired or revoked approvals fail closed and preserve originals. The broker
+(`packages/desktop`: native approval, tray, shortcut, vault, locale catalog)
+and handlers (`packages/local-tools`: files, processes, search, XLSX/DOCX/PDF)
+are isolated workspace packages — the root install stays lightweight and
+offline-first with no browser downloads or silent updates.
+
+Details: [`docs/reference/mcp.md`](docs/reference/mcp.md) ·
+[`docs/security/managed-tool-mapping.md`](docs/security/managed-tool-mapping.md)
+
+---
+
+### 🛡️ Security boundaries
+
+Offline-by-construction: no network calls, telemetry or uploads in product
+code (static egress gate in CI). Findings are redacted at construction;
+evidence never carries plaintext secrets. Writes require explicit intent
+flags and never overwrite user files silently. Threat model and trust
+assumptions: [`docs/security/THREAT_MODEL.md`](docs/security/THREAT_MODEL.md) ·
+[`docs/security/SECURITY_MODEL.md`](docs/security/SECURITY_MODEL.md)
 
 ---
 
