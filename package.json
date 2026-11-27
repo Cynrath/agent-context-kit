@@ -69,10 +69,10 @@
     "access": "public"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -p packages/local-tools/tsconfig.json && tsc -p packages/desktop/tsconfig.json && tsc -p tsconfig.build.json",
     "prepack": "pnpm build && pnpm gen:schemas",
     "gen:schemas": "node scripts/generate-schemas.mjs",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p packages/local-tools/tsconfig.json --noEmit && tsc -p packages/desktop/tsconfig.json --noEmit",
+    "typecheck": "tsc -p packages/local-tools/tsconfig.json && tsc -p packages/desktop/tsconfig.json && tsc -p tsconfig.json --noEmit",
     "lint": "biome check src tests scripts schemas examples packages",
     "format:check": "biome format src tests scripts schemas examples packages",
     "format": "biome format --write src tests scripts schemas examples packages",
@@ -95,6 +95,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.10",
+    "@cynrath/ackit-local-tools": "workspace:*",
     "@types/node": "^24.10.9",
     "@types/picomatch": "^4.0.3",
     "@vitest/coverage-v8": "^4.1.11",

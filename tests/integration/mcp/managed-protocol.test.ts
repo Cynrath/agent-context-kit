@@ -66,16 +66,18 @@ describe("managed MCP protocol over real SDK transport (isolated)", () => {
     }
   });
 
-  it("managed profile advertises 3 gated tools and enforces typed gates", async () => {
+  it("managed profile advertises 10 gated tools and enforces typed gates", async () => {
     process.env["ACKIT_LOCAL_ENABLE_MANAGED"] = "1";
     process.env["ACKIT_LOCAL_APPROVAL_DIR"] = approval;
     const { client, cleanup } = await connect();
     try {
       const list = await client.listTools();
       const names = list.tools.map((t) => t.name).sort();
-      expect(names).toHaveLength(25);
+      // 22 project + 3 workflow/task transitions + 7 document/text tools.
+      expect(names).toHaveLength(32);
       expect(names).toContain("ackit_workflow_advance");
       expect(names).toContain("ackit_workflow_verify");
+      expect(names).toContain("ackit_doc_write_xlsx");
       expect(names).toContain("ackit_task_doctor");
 
       // Typed gate: unknown task state fails closed with a canonical code.

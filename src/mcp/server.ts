@@ -14,6 +14,7 @@ import { validateSkills } from "../core/skills/validate.js";
 import { TaskStore } from "../core/tasks/store.js";
 import { getPackageIdentity } from "../shared/version.js";
 import { registerManagedTools } from "./managed.js";
+import { registerManagedDocumentTools } from "./managed-documents.js";
 import { buildProjectPack, registerProjectQueries } from "./project-tools.js";
 import { createToolRegistry } from "./tool-registry.js";
 import { bindMcpWorkspace } from "./workspace.js";
@@ -384,6 +385,7 @@ export async function createAckitMcpServer(
   // Managed profile (TASK-0112, ADR-0036 §41): opt-in typed state transitions
   // only with a working approval broker; direct profile stays read-only.
   await registerManagedTools(registry, workspace);
+  await registerManagedDocumentTools(registry, workspace);
 
   server.resource(
     "workspace-capabilities",

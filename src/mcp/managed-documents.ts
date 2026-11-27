@@ -1,0 +1,255 @@
+/**
+ * Managed document tools (opt-in, permission-gated, offline).
+ *
+ * Exposes the `@cynrath/ackit-local-tools` document handlers through the
+ * managed MCP profile. The package is an optional dev/workspace dependency:
+ * when it cannot be resolved, or when the managed gate (explicit opt-in +
+ * active approval broker + write opt-in) is not satisfied, these tools are
+ * not advertised and the direct profile stays read-only.
+ *
+ * Every mutation binds the canonical workspace root, an expected SHA-256
+ * digest, broker approval, same-directory atomic staging and integrity
+ * re-open; the original is preserved on any failed validation. No
+ * credentials, no user paths, fictional fixtures only in tests.
+ */
+import { z } from "zod";
+import { isManagedProfileAvailable } from "./managed.js";
+import type { createToolRegistry } from "./tool-registry.js";
+import type { bindMcpWorkspace } from "./workspace.js";
+
+type Registry = ReturnType<typeof createToolRegistry>;
+type Workspace = Awaited<ReturnType<typeof bindMcpWorkspace>>;
+
+const SHA256 = z
+  .string()
+  .regex(/^[a-f0-9]{64}$/)
+  .nullable();
+const CELL = z.union([z.string(), z.number(), z.boolean(), z.null()]);
+
+type LocalTools = typeof import("@cynrath/ackit-local-tools");
+
+async function loadLocalTools(): Promise<LocalTools | null> {
+  try {
+    return await import("@cynrath/ackit-local-tools");
+  } catch {
+    return null;
+  }
+}
+
+function scopedEnv(root: string, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return { ...env, ACKIT_LOCAL_ROOT: root };
+}
+
+function fail(
+  code: string,
+  message: string,
+): {
+  content: Array<{ type: "text"; text: string }>;
+  isError: boolean;
+} {
+  return { content: [{ type: "text", text: JSON.stringify({ code, message }) }], isError: true };
+}
+
+function ok(data: unknown): { content: Array<{ type: "text"; text: string }> } {
+  return { content: [{ type: "text", text: JSON.stringify(data) }] };
+}
+
+export async function registerManagedDocumentTools(
+  registry: Registry,
+  workspace: Workspace,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<{ registered: string[]; reason: string }> {
+  const gate = await isManagedProfileAvailable(env);
+  if (!gate.available) return { registered: [], reason: gate.reason };
+  const tools = await loadLocalTools();
+  if (!tools) return { registered: [], reason: "local-tools package not installed" };
+  const root = workspace.root.canonicalPath;
+
+  registry.tool(
+    "ackit_text_read",
+    "Read UTF-8 text within the authorized workspace",
+    { path: z.string().max(1024) },
+    async (args) => {
+      try {
+        const core = await tools.LocalCore.open(scopedEnv(root, env));
+        const p = await core.safePath(args.path, { absolute: true });
+        return ok({ path: args.path, text: await core.readText(p) });
+      } catch (error) {
+        return fail((error as { code?: string }).code ?? "READ_FAILED", (error as Error).message);
+      }
+    },
+  );
+
+  registry.tool(
+    "ackit_text_write",
+    "Write UTF-8 text with expected digest and approval (original preserved on failure)",
+    { path: z.string().max(1024), content: z.string().max(100_000), expectedSha256: SHA256 },
+    async (args) => {
+      try {
+        const core = await tools.LocalCore.open(scopedEnv(root, env));
+        return ok(await core.writeText(args.path, args.content, args.expectedSha256));
+      } catch (error) {
+        return fail((error as { code?: string }).code ?? "WRITE_FAILED", (error as Error).message);
+      }
+    },
+  );
+
+  registry.tool(
+    "ackit_doc_read",
+    "Read a document outline (txt/xlsx/docx/pdf) in the authorized workspace",
+    { path: z.string().max(1024) },
+    async (args) => {
+      try {
+        const lower = args.path.toLowerCase();
+        if (lower.endsWith(".txt") || lower.endsWith(".md")) {
+          const core = await tools.LocalCore.open(scopedEnv(root, env));
+          const p = await core.safePath(args.path, { absolute: true });
+          return ok({ kind: "text", path: args.path, text: await core.readText(p) });
+        }
+        if (lower.endsWith(".xlsx")) {
+          const core = await tools.LocalCore.open(scopedEnv(root, env));
+          const p = await core.safePath(args.path, { absolute: true });
+          const book = await tools.readWorkbook(p);
+          return ok({ kind: "xlsx", path: args.path, ...book });
+        }
+        if (lower.endsWith(".docx")) {
+          const core = await tools.LocalCore.open(scopedEnv(root, env));
+          const p = await core.safePath(args.path, { absolute: true });
+          const { readFile } = await import("node:fs/promises");
+          return ok({ kind: "docx", path: args.path, ...tools.outlineDocx(await readFile(p)) });
+        }
+        if (lower.endsWith(".pdf")) {
+          const core = await tools.LocalCore.open(scopedEnv(root, env));
+          const p = await core.safePath(args.path, { absolute: true });
+          const meta = await tools.readPdfMeta(p);
+          const text = await tools.extractPdfText(p);
+          return ok({ kind: "pdf", path: args.path, ...meta, text: text.text });
+        }
+        return fail("UNSUPPORTED_DOCUMENT", "Use a .txt, .xlsx, .docx or .pdf path.");
+      } catch (error) {
+        return fail(
+          (error as { code?: string }).code ?? "DOC_READ_FAILED",
+          (error as Error).message,
+        );
+      }
+    },
+  );
+
+  registry.tool(
+    "ackit_doc_write_xlsx",
+    "Create an XLSX workbook with approval (fictional data only)",
+    {
+      path: z.string().max(1024),
+      sheets: z
+        .array(z.object({ name: z.string().min(1).max(31), rows: z.array(z.array(CELL)) }))
+        .min(1)
+        .max(8),
+      expectedSha256: SHA256,
+    },
+    async (args) => {
+      try {
+        const core = await tools.LocalCore.open(scopedEnv(root, env));
+        return ok(
+          await tools.createWorkbookGated(core, args.path, args.sheets, args.expectedSha256),
+        );
+      } catch (error) {
+        return fail(
+          (error as { code?: string }).code ?? "DOC_WRITE_FAILED",
+          (error as Error).message,
+        );
+      }
+    },
+  );
+
+  registry.tool(
+    "ackit_doc_write_docx",
+    "Create a DOCX document with approval (fictional data only)",
+    {
+      path: z.string().max(1024),
+      title: z.string().min(1).max(200),
+      heading: z.string().min(1).max(200),
+      paragraphs: z.array(z.string().max(2000)).max(200),
+      expectedSha256: SHA256,
+    },
+    async (args) => {
+      try {
+        const core = await tools.LocalCore.open(scopedEnv(root, env));
+        const content = tools.createDocx({
+          title: args.title,
+          heading: args.heading,
+          paragraphs: args.paragraphs,
+        });
+        return ok(await tools.writeDocxGated(core, args.path, content, args.expectedSha256));
+      } catch (error) {
+        return fail(
+          (error as { code?: string }).code ?? "DOC_WRITE_FAILED",
+          (error as Error).message,
+        );
+      }
+    },
+  );
+
+  registry.tool(
+    "ackit_doc_write_pdf",
+    "Create a self-contained PDF with approval (no browser, no remote content)",
+    {
+      path: z.string().max(1024),
+      lines: z.array(z.string().max(500)).min(1).max(500),
+      expectedSha256: SHA256,
+    },
+    async (args) => {
+      try {
+        const core = await tools.LocalCore.open(scopedEnv(root, env));
+        return ok(await tools.createPdfGated(core, args.path, args.lines, args.expectedSha256));
+      } catch (error) {
+        return fail(
+          (error as { code?: string }).code ?? "DOC_WRITE_FAILED",
+          (error as Error).message,
+        );
+      }
+    },
+  );
+
+  registry.tool(
+    "ackit_doc_edit_docx",
+    "Edit DOCX text (body and every header/footer part) with approval",
+    {
+      path: z.string().max(1024),
+      oldString: z.string().min(1).max(9000),
+      newString: z.string().max(9000),
+      expectedReplacements: z.number().int().min(1).max(100).optional(),
+    },
+    async (args) => {
+      try {
+        const core = await tools.LocalCore.open(scopedEnv(root, env));
+        return ok(
+          await tools.editDocxGated(core, args.path, {
+            oldString: args.oldString,
+            newString: args.newString,
+            ...(args.expectedReplacements !== undefined
+              ? { expectedReplacements: args.expectedReplacements }
+              : {}),
+          }),
+        );
+      } catch (error) {
+        return fail(
+          (error as { code?: string }).code ?? "DOC_EDIT_FAILED",
+          (error as Error).message,
+        );
+      }
+    },
+  );
+
+  return {
+    registered: [
+      "ackit_text_read",
+      "ackit_text_write",
+      "ackit_doc_read",
+      "ackit_doc_write_xlsx",
+      "ackit_doc_write_docx",
+      "ackit_doc_write_pdf",
+      "ackit_doc_edit_docx",
+    ],
+    reason: "managed",
+  };
+}
