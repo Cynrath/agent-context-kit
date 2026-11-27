@@ -67,4 +67,37 @@ Source of truth: `<local-source-checkout>` revision `c399fd3` (read-only): `cont
 
 ## Completion notes
 
-(placeholder — implementation not started; blocked on TASK-0115 plan commit.)
+IN PROGRESS — slices A+B+C implemented and committed on
+`feat/unified-local-toolkit` (Windows x64, Node 26.13.1, pnpm 11.22.0 via
+session-local pinned prefix):
+
+- Slice A (`111dc01`): `native/Approval.cs` + manifest port (ACKit brand,
+  offline-local sharing notice; layout/hotkey/chime/DPAPI unchanged),
+  `src/native-build.ts` (digest pinning, isolated compile, GUI validation,
+  stale detection). Real `csc.exe` compile verified: GUI-subsystem exe +
+  `--validate` → `validated` + `--locale` → `tr-TR`, all headless.
+- Slice B (`e15d01b`): real broker (`requestApproval`/`decide`/`pending`/
+  `cancel`/`closeBroker`/audit/lock/heartbeat, nonce-bound single-use,
+  fail-closed), `native-approval.ts` spawn protocol + notifier, `vault.ts`
+  DPAPI sealed blobs (framed length binding, no plaintext fallback).
+  Adversarial tests caught and fixed 3 real defects (cancelled-request hang,
+  trailing-byte tamper tolerance, fake-clock freshness).
+- Slice C (`bbbed0f`): tray hosts (win32/macOS/linux, ACKit actions;
+  `tray-windows.ps1 -ValidateOnly` → `validated` headless), autostart (owned
+  entries), transactional local-artifact update/rollback (no network),
+  resident lifecycle (prepare/launch/status/stop, session IPC, heartbeat,
+  stale recovery), `ackit-desktop` CLI + root `ackit desktop` delegation.
+  Documented launch sequence executed verbatim with isolated state
+  (`status`/`prepare`/`approvals`/`permissions`/`audit`/`update`/
+  `autostart`).
+- Gates: `tests/unit/desktop` 38 passed + 2 platform-skipped; full `pnpm
+  test` 873 passed + 5 skipped with 1 unrelated load-flake
+  (`handoff.test.ts` timeout under parallel load; 10/10 green in isolation,
+  57 s). `typecheck` 0, `build` 0, `biome check` clean, repo `hygiene`
+  clean, `task doctor` OK. Tarball smoke (packed consumer) passed in the
+  full run.
+- Source checkout `c399fd3` clean and untouched; live install untouched.
+- Remaining for this task: visible-session confirmation (popup/tray/
+  shortcut/chime on an interactive desktop) and the isolated packed-consumer
+  desktop install path (with TASK-0118 distribution). AC-003 stays open
+  until then; AC-001/AC-002 evidence recorded below.
