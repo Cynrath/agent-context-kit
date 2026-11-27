@@ -514,9 +514,9 @@ export async function sweepExpired(handle: BrokerHandle): Promise<number> {
   return count;
 }
 
-/** Read the bounded audit tail (newest last). */
-export async function readAudit(handle: BrokerHandle, limit = 100): Promise<string[]> {
-  const file = auditPath(handle.dir);
+/** Read the bounded audit tail of a broker directory without opening it. */
+export async function readAuditFile(dir: string, limit = 100): Promise<string[]> {
+  const file = auditPath(dir);
   if (!(await assertOwnedFile(file, AUDIT_MAX_BYTES + 8192))) return [];
   const { open } = await import("node:fs/promises");
   const fd = await open(file, "r");
@@ -532,6 +532,11 @@ export async function readAudit(handle: BrokerHandle, limit = 100): Promise<stri
   } finally {
     await fd.close();
   }
+}
+
+/** Read the bounded audit tail (newest last). */
+export async function readAudit(handle: BrokerHandle, limit = 100): Promise<string[]> {
+  return readAuditFile(handle.dir, limit);
 }
 
 /** Close the broker: fail pending work closed, remove marker, release lock, keep audit. */

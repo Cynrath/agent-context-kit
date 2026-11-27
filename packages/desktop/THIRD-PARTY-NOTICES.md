@@ -6,14 +6,34 @@
 - Reviewed revision: `c399fd38b19b280acf375387ec8448e648e650a3`.
 - Hosted transport, provider credentials, network launchers, telemetry and
   unrelated widgets are excluded per ADR-0036.
-- Ported in this commit: `control/locales/catalog.json` (167 keys × tr/en/de,
-  brand `ACKit`) and the `control/i18n.mjs` locale negotiation helpers.
+- Ported in this package (`control/` → `packages/desktop/`, same behavior unless
+  noted): `control/locales/catalog.json` → `assets/locales/catalog.json`
+  (169 keys × tr/en/de, brand `ACKit`; tunnel/hosted labels excluded, ACKit
+  `ackitApprovalNotice` + `Güncelle` + CLI-only tray guidance added) and the
+  `control/i18n.mjs` locale negotiation helpers → `src/locale.ts` (plus
+  ACKit `localizeAction`/`localizePreview`, which never transform file text).
+  `control/windows/Approval.cs` + `approval.manifest` → `native/` (brand
+  `ACKit`, offline-local sharing notice; layout/hotkey/chime/DPAPI/layout
+  validation unchanged). `control/native-approval.mjs` → `src/native-approval.ts`;
+  `control/native-build.mjs` → `src/native-build.ts` (digest pinning, isolated
+  compile, GUI validation, plus same-checkout stale detection).
+  `control/tray.mjs` → `src/tray.ts`; `control/tray-windows.ps1`,
+  `control/tray-macos.swift`, `control/tray-linux.js`, `control/brand.ps1` →
+  `tray/` (ACKit actions; tunnel/web-panel items replaced by settings,
+  permissions and audit surfaces). `control/policy.mjs` vault →
+  `src/vault.ts` (named sealed blobs under the ACKit namespace with framed
+  length binding; no provider-key concepts, no plaintext fallback).
+  `control/autostart.mjs` → `src/autostart.ts` (ACKit identity, owned entries
+  only). `control/update-lock.mjs` + `control/update-state.mjs` →
+  `src/update-state.ts` (local-artifact locks/settings/results; no git,
+  no fetch, no network). `control/operator.mjs` + `control/runtime.mjs` +
+  `control/start.mjs` + `control/manage.mjs` lifecycle mechanics →
+  `src/lifecycle.ts` + `src/cli.ts` (resident producer, session IPC via owned
+  `session.json` + same-user signals, no HTTP runtime, no web panel).
   Excluded and documented: 26 tunnel/hosted-transport/provider-credential
-  labels plus the `readPreview`/`rgPreview` tunnel-worded templates, and the
-  `localizeAction`/`localizePreview` tunnel preview templates (the managed
-  approval previews are provider-neutral by construction and file text is
-  never transformed). Native approval/tray/shortcut/DPAPI/update sources
-  land with the native verification commit.
+  labels, `readPreview`/`rgPreview` tunnel-worded templates, the web
+  management panel and hosted git update (`update-git.mjs` origin-pinned
+  fetch; replaced by explicit local-artifact prepare/update/rollback).
 
 Runtime dependencies (resolved via workspace lockfile):
 

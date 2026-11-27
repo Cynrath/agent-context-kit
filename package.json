@@ -100,6 +100,7 @@
     "@types/picomatch": "^4.0.3",
     "@vitest/coverage-v8": "^4.1.11",
     "typescript": "^7.0.2",
-    "vitest": "^4.1.11"
+    "vitest": "^4.1.11",
+    "@cynrath/ackit-desktop": "workspace:*"
   }
 }

@@ -39,6 +39,9 @@ importers:
       '@biomejs/biome':
         specifier: ^2.5.10
         version: 2.5.10
+      '@cynrath/ackit-desktop':
+        specifier: workspace:*
+        version: link:packages/desktop
       '@cynrath/ackit-local-tools':
         specifier: workspace:*
         version: link:packages/local-tools

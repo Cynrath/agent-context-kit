@@ -1,0 +1,283 @@
+#!/usr/bin/env node
+/**
+ * ACKit Desktop command surface (optional, platform-isolated).
+ *
+ * Commands (all state under the ACKit-private state directory; the
+ * standalone installation is never touched):
+ *
+ *   ackit-desktop status [--json]      broker/native/state report
+ *   ackit-desktop prepare              build the digest-pinned native helper
+ *   ackit-desktop launch [--no-tray]   run the resident approval producer
+ *   ackit-desktop stop                 signal a resident launch to stop
+ *   ackit-desktop settings             roots, permissions, update preferences
+ *   ackit-desktop permissions          allow/ask/deny rule summary
+ *   ackit-desktop audit [--limit N]    bounded broker audit tail
+ *   ackit-desktop approvals            pending approval requests
+ *   ackit-desktop autostart [on|off]   login startup (opt-in, owned entries)
+ *   ackit-desktop update               re-prepare local artifacts (no network)
+ *   ackit-desktop rollback             restore the previous preparation
+ *   ackit-desktop auto-update [on|off] idle auto-prepare preference
+ */
+
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { autostartStatus, setAutostart } from "./autostart.js";
+import { readAuditFile } from "./broker.js";
+import {
+  countPending,
+  desktopPaths,
+  desktopStateDir,
+  launch,
+  prepare,
+  rollbackLocal,
+  status,
+  updateLocal,
+} from "./lifecycle.js";
+import { autoUpdateEnabled, recoverUpdateLock } from "./update-state.js";
+
+export type DesktopCliOptions = {
+  env?: NodeJS.ProcessEnv;
+  stateDir?: string;
+  out?: (line: string) => void;
+};
+
+function usage(out: (line: string) => void): number {
+  out(
+    [
+      "Usage: ackit-desktop <command> [options]",
+      "",
+      "Commands:",
+      "  status [--json]      broker, native helper and state report",
+      "  prepare              build the digest-pinned native helper",
+      "  launch [--no-tray]   run the resident approval producer (foreground)",
+      "  stop                 signal a resident launch to stop",
+      "  settings             roots, permissions and update preferences",
+      "  permissions          allow/ask/deny rule summary",
+      "  audit [--limit N]    bounded broker audit tail (default 20)",
+      "  approvals            pending approval requests",
+      "  autostart [on|off]   login startup (opt-in, owned entries only)",
+      "  update               re-prepare local artifacts (no network)",
+      "  rollback             restore the previous preparation",
+      "  auto-update [on|off] idle auto-prepare preference",
+    ].join("\n"),
+  );
+  return 0;
+}
+
+/** Run one desktop command; resolves to the process exit code. Never throws. */
+export async function runDesktopCli(
+  argv: string[],
+  options: DesktopCliOptions = {},
+): Promise<number> {
+  const env = options.env ?? process.env;
+  const out = options.out ?? ((line: string) => console.log(line));
+  const err = (line: string) => console.error(line);
+  try {
+    const stateDir = options.stateDir ?? desktopStateDir(env);
+    const paths = desktopPaths(stateDir, env);
+    const [command, ...rest] = argv;
+    switch (command) {
+      case undefined:
+      case "--help":
+      case "help":
+        return usage(out);
+      case "status": {
+        const s = await status(paths, env);
+        if (rest.includes("--json")) {
+          out(JSON.stringify(s, null, 2));
+        } else {
+          out(`ACKit Desktop status (state: ${paths.stateDir})`);
+          out(
+            `  prepared: ${s.prepared ? "yes" : "no"}${s.native.digest ? ` (${s.native.digest})` : ""}`,
+          );
+          if (s.stale !== "") out(`  stale: ${s.stale}`);
+          out(
+            `  running: ${s.running ? "yes" : "no"}  ready: ${s.ready ? "yes" : "no"}  pending: ${s.pending}`,
+          );
+          out(
+            `  native helper: ${s.native.exe ?? "(none, this platform)"} valid=${s.native.valid}`,
+          );
+          out(
+            `  autostart: ${s.autostart ? "on" : "off"}  auto-update: ${s.updateEnabled ? "on" : "off"}`,
+          );
+          if (s.update) out(`  last update: ${s.update.state} ${s.update.at}`);
+          if (s.session) out(`  session pid: ${s.session.pid} live=${s.session.live}`);
+        }
+        return 0;
+      }
+      case "prepare": {
+        const r = await prepare(paths);
+        out(
+          `Prepared native helper ${r.digest} (${r.platform})${r.rebuilt ? "" : " (already current)"}`,
+        );
+        if (r.exe) out(`  executable: ${r.exe}`);
+        else out("  no native executable on this platform; broker runs headless-capable");
+        return 0;
+      }
+      case "launch": {
+        const noTray = rest.includes("--no-tray");
+        const ctrl = await launch({ stateDir: paths.stateDir, env, noTray, report: out });
+        out(`ACKit Desktop running (broker: ${ctrl.brokerDir}). Press Ctrl+C to stop.`);
+        await new Promise<void>((resolve) => {
+          const shutdown = () => {
+            void ctrl.stop().then(
+              () => resolve(),
+              () => resolve(),
+            );
+          };
+          process.once("SIGINT", shutdown);
+          process.once("SIGTERM", shutdown);
+        });
+        out("ACKit Desktop stopped.");
+        return 0;
+      }
+      case "stop": {
+        const session = await readSessionFile(paths.sessionFile);
+        if (!session) {
+          out("ACKit Desktop is not running for this state directory.");
+          return 0;
+        }
+        let live = true;
+        try {
+          process.kill(session.pid, 0);
+        } catch (error) {
+          live = (error as NodeJS.ErrnoException).code !== "ESRCH";
+        }
+        if (!live) {
+          out(`Removing stale session (pid ${session.pid} is not running).`);
+          const { unlink } = await import("node:fs/promises");
+          await unlink(paths.sessionFile).catch(() => {});
+          await recoverUpdateLock(paths.stateDir).catch(() => false);
+          return 0;
+        }
+        process.kill(session.pid, "SIGTERM");
+        for (let i = 0; i < 100; i++) {
+          await new Promise((r) => setTimeout(r, 100));
+          if (!(await readSessionFile(paths.sessionFile))) break;
+        }
+        if (await readSessionFile(paths.sessionFile)) {
+          err("Resident desktop did not stop; only test-owned processes may be signaled again.");
+          return 1;
+        }
+        out("ACKit Desktop stopped.");
+        return 0;
+      }
+      case "settings": {
+        const s = await status(paths, env);
+        out(`state directory: ${paths.stateDir}`);
+        out(`broker directory: ${paths.brokerDir}`);
+        out(`native: ${s.native.digest ?? "not prepared"} valid=${s.native.valid}`);
+        out(
+          `autostart: ${s.autostart ? "on" : "off"}  auto-update: ${s.updateEnabled ? "on" : "off"}`,
+        );
+        return 0;
+      }
+      case "permissions": {
+        const { loadAccess, loadCategories, loadRules } = await import(
+          "@cynrath/ackit-local-tools"
+        );
+        const [rules, access, categories] = await Promise.all([
+          loadRules(env),
+          loadAccess(env).catch(() => null),
+          loadCategories(env).catch(() => []),
+        ]);
+        const enabled = rules.filter((r) => r.enabled).length;
+        out(`command rules: ${enabled}/${rules.length} enabled`);
+        for (const r of rules.slice(0, 20)) {
+          out(`  [${r.enabled ? "x" : " "}] ${r.decision} ${r.pattern}`);
+        }
+        if (rules.length > 20) out(`  ... and ${rules.length - 20} more`);
+        out(`access: ${access === null ? "default" : JSON.stringify(access)}`);
+        out(`categories: ${Array.isArray(categories) ? categories.length : 0} configured`);
+        return 0;
+      }
+      case "audit": {
+        const limit = Number(rest[rest.indexOf("--limit") + 1] ?? 20);
+        const lines = await readAuditFile(
+          paths.brokerDir,
+          Number.isSafeInteger(limit) ? Math.min(Math.max(limit, 1), 200) : 20,
+        );
+        if (lines.length === 0) out("No audit entries yet.");
+        for (const line of lines) out(line);
+        return 0;
+      }
+      case "approvals": {
+        const n = await countPending(paths.brokerDir);
+        out(n === 0 ? "No pending approvals." : `${n} approval(s) pending.`);
+        return 0;
+      }
+      case "autostart": {
+        const mode = rest[0];
+        if (mode === "on" || mode === "off") {
+          await setAutostart(mode === "on");
+          out(`Login startup: ${mode === "on" ? "enabled" : "disabled"}.`);
+          return 0;
+        }
+        out(
+          `Login startup: ${(await autostartStatus().catch(() => false)) ? "enabled" : "disabled"}.`,
+        );
+        return 0;
+      }
+      case "update": {
+        const r = await updateLocal(paths);
+        out(
+          r.updated
+            ? `Updated local preparation to ${r.digest}.`
+            : `Already current (${r.digest}).`,
+        );
+        return 0;
+      }
+      case "rollback": {
+        const prev = await rollbackLocal(paths);
+        out(`Restored previous preparation ${prev.digest}.`);
+        return 0;
+      }
+      case "auto-update": {
+        const mode = rest[0];
+        if (mode === "on" || mode === "off") {
+          const { setAutoUpdate } = await import("./update-state.js");
+          await setAutoUpdate(paths.stateDir, mode === "on");
+          out(`Idle auto-prepare: ${mode}.`);
+          return 0;
+        }
+        out(`Idle auto-prepare: ${(await autoUpdateEnabled(paths.stateDir)) ? "on" : "off"}.`);
+        return 0;
+      }
+      default:
+        err(`Unknown desktop command: ${command}`);
+        return usage(out) === 0 ? 2 : 2;
+    }
+  } catch (error) {
+    err(error instanceof Error ? error.message : "Desktop command failed");
+    return 1;
+  }
+}
+
+async function readSessionFile(file: string): Promise<{ pid: number } | null> {
+  try {
+    const { lstat } = await import("node:fs/promises");
+    const st = await lstat(file);
+    if (!st.isFile() || st.isSymbolicLink()) return null;
+    const v = JSON.parse(await readFile(file, "utf8")) as { pid?: unknown; version?: unknown };
+    if (v.version !== 1 || !Number.isSafeInteger(v.pid)) return null;
+    return { pid: v.pid as number };
+  } catch {
+    return null;
+  }
+}
+
+// Bin entrypoint (package `bin`). Delay-loads so `--help` never compiles natives.
+import { fileURLToPath } from "node:url";
+
+const invokedAs = process.argv[1] ? path.resolve(process.argv[1]) : "";
+if (invokedAs === fileURLToPath(import.meta.url)) {
+  runDesktopCli(process.argv.slice(2)).then(
+    (code) => {
+      process.exitCode = code;
+    },
+    (error) => {
+      console.error(error instanceof Error ? error.message : error);
+      process.exitCode = 1;
+    },
+  );
+}

@@ -9,6 +9,8 @@
  * - approvals are explicit, once-only and expire;
  * - tray/shortcut/chime are best-effort by platform with a documented skip.
  */
+
+export { autostartStatus, cliEntry, setAutostart, startupSpec } from "./autostart.js";
 export type {
   ApprovalRequest,
   BrokerHandle,
@@ -34,6 +36,26 @@ export {
   sweepExpired,
   touchActive,
 } from "./broker.js";
+export type { DesktopCliOptions } from "./cli.js";
+export { runDesktopCli } from "./cli.js";
+export type {
+  DesktopController,
+  DesktopPaths,
+  DesktopStatus,
+  LaunchOptions,
+  NativeStamp,
+  SessionValue,
+} from "./lifecycle.js";
+export {
+  countPending,
+  desktopPaths,
+  desktopStateDir,
+  launch,
+  prepare,
+  rollbackLocal,
+  status,
+  updateLocal,
+} from "./lifecycle.js";
 export type { ApprovalPreview } from "./locale.js";
 export {
   brand,
@@ -66,4 +88,16 @@ export {
   safeNativeEnv,
   staleNativeReason,
 } from "./native-build.js";
+export type { TrayAction, TrayState } from "./tray.js";
+export { isTrayAction, startTray, TRAY_ACTIONS, trayCommand, trayStatus } from "./tray.js";
+export type { UpdateResultState } from "./update-state.js";
+export {
+  acquireUpdateLock,
+  assertUpdateAllowed,
+  autoUpdateEnabled,
+  readUpdateResult,
+  recordUpdate,
+  recoverUpdateLock,
+  setAutoUpdate,
+} from "./update-state.js";
 export { deleteSealed, hasSealed, loadSealed, saveSealed } from "./vault.js";

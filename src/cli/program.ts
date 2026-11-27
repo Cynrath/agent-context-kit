@@ -6,6 +6,7 @@ import { getPackageIdentity } from "../shared/version.js";
 import { runCacheCleanCommand } from "./commands/cache.js";
 import { registerCheckpointCommands } from "./commands/checkpoint.js";
 import { runConfigCheck } from "./commands/config.js";
+import { registerDesktopCommands } from "./commands/desktop.js";
 import { runDoctorCommand } from "./commands/doctor.js";
 import { registerDriftCommands } from "./commands/drift.js";
 import { registerEvidenceCommands } from "./commands/evidence.js";
@@ -368,6 +369,7 @@ function buildProgram(invocation: CliInvocation): Command {
     });
 
   registerMcpCommands(program, invocation);
+  registerDesktopCommands(program, invocation);
 
   const reportCommand = program.command("report").description("report utilities");
   reportCommand
