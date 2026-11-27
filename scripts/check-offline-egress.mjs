@@ -16,8 +16,15 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..");
 
-// Files to audit: shipped runtime
-const AUDIT_GLOBS = ["src", "extensions/vscode/src", "templates", "dist/action"];
+// Files to audit: shipped runtime (TASK-0112: local-tools/desktop included)
+const AUDIT_GLOBS = [
+  "src",
+  "packages/local-tools",
+  "packages/desktop",
+  "extensions/vscode/src",
+  "templates",
+  "dist/action",
+];
 
 const ALLOWED_HTTP_MODULES = new Set([
   "src/core/dashboard/server.ts",
@@ -296,7 +303,7 @@ async function main() {
         });
       }
 
-      if (rel.startsWith("src/") || rel.startsWith("extensions/")) {
+      if (rel.startsWith("src/") || rel.startsWith("packages/") || rel.startsWith("extensions/")) {
         for (const re of GIT_NETWORK) {
           const gRe = new RegExp(re.source, re.flags);
           for (const gm of content.matchAll(gRe)) {

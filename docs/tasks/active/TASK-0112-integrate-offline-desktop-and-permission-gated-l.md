@@ -1,7 +1,7 @@
 ---
 id: "TASK-0112"
 title: "Integrate offline Desktop and permission-gated local tools"
-status: pending
+status: active
 schemaVersion: 2
 dependencies:
   - "TASK-0111"
@@ -39,7 +39,7 @@ Bring the reviewed local tool and approval capabilities into ACKit as optional, 
 
 ## Implementation checklist
 
-- [ ] Execute and verify the scoped work.
+- [~] Execute and verify the scoped work.
 
 ## Acceptance criteria
 

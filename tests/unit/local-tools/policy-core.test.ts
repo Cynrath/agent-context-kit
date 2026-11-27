@@ -1,0 +1,148 @@
+import { mkdir, mkdtemp, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  atomicWrite,
+  boundedBytes,
+  equal,
+  evaluate,
+  hash,
+  LocalCore,
+  PolicyFault,
+  parsePattern,
+  showCommand,
+  validateTokens,
+  within,
+} from "../../../packages/local-tools/src/index.js";
+
+function envFor(
+  root: string,
+  extra: Record<string, string | undefined> = {},
+  fakeAppData?: string,
+): NodeJS.ProcessEnv {
+  const base = {
+    ...process.env,
+    ACKIT_LOCAL_ROOT: root,
+    ACKIT_LOCAL_ENABLE_WRITE: "1",
+    ACKIT_LOCAL_STATE_DIR: path.join(root, ".ackit-test-state"),
+    ...extra,
+  } as NodeJS.ProcessEnv;
+  // Isolate protected-path checks: point APPDATA/LOCALAPPDATA at a disposable
+  // fixture so the test root (under the real Temp) is not treated as inside a
+  // protected system path. Mirrors the source isolated-preparation strategy.
+  if (fakeAppData !== undefined) {
+    base["APPDATA"] = fakeAppData;
+    base["LOCALAPPDATA"] = fakeAppData;
+  }
+  delete base["ACKIT_LOCAL_MANAGED"];
+  delete base["ACKIT_LOCAL_APPROVAL_DIR"];
+  delete base["LOCAL_MCP_MANAGED"];
+  delete base["LOCAL_MCP_APPROVAL_DIR"];
+  return base;
+}
+
+describe("ackit local-tools policy core (isolated)", () => {
+  let dir = "";
+  let stateDir = "";
+  let fakeAppData = "";
+  let scratchBase = "";
+
+  function scratchRoot(): string {
+    // Windows: tmpdir() lives under AppData\Local, which policy roots reject
+    // by design (protected segment + LOCALAPPDATA containment). Use an
+    // isolated sibling on the working drive instead; POSIX keeps tmpdir().
+    if (process.platform === "win32") return "O:\\ackit-isolated-tmp";
+    return tmpdir();
+  }
+
+  beforeEach(async () => {
+    scratchBase = scratchRoot();
+    await mkdir(scratchBase, { recursive: true });
+    dir = await mkdtemp(path.join(scratchBase, "ackit-local-core-"));
+    stateDir = path.join(dir, ".ackit-test-state");
+    await mkdir(stateDir, { recursive: true });
+    fakeAppData = await mkdtemp(path.join(scratchBase, "ackit-local-appdata-"));
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+    await rm(fakeAppData, { recursive: true, force: true });
+  });
+
+  it("opens a canonical root and rejects traversal", async () => {
+    const core = await LocalCore.open(envFor(dir, {}, fakeAppData));
+    expect(equal(core.root, dir) || within(dir, core.root) || within(core.root, dir)).toBe(true);
+    await expect(core.safePath("../escape")).rejects.toBeInstanceOf(PolicyFault);
+    await expect(core.safePath("/etc/passwd", { absolute: true })).rejects.toBeInstanceOf(
+      PolicyFault,
+    );
+  });
+
+  it("denies symlinks, hard-links and sensitive names", async () => {
+    const core = await LocalCore.open(envFor(dir, {}, fakeAppData));
+    const real = path.join(dir, "real.txt");
+    await writeFile(real, "hello");
+    const linkPath = path.join(dir, "link.txt");
+    await symlink(real, linkPath).catch(() => undefined);
+    const st = await stat(linkPath).catch(() => null);
+    if (st) {
+      await expect(core.safePath("link.txt")).rejects.toBeInstanceOf(PolicyFault);
+    }
+    await expect(core.safePath("id_rsa")).rejects.toBeInstanceOf(PolicyFault);
+    await expect(core.safePath(".hidden")).rejects.toBeInstanceOf(PolicyFault);
+  });
+
+  it("atomicWrite + boundedBytes round-trip with digest", async () => {
+    const file = path.join(dir, "doc.txt");
+    await atomicWrite(file, "hello ackit");
+    const bytes = await boundedBytes(file, 1024);
+    expect(bytes.toString("utf8")).toBe("hello ackit");
+    expect(hash(bytes)).toHaveLength(64);
+  });
+
+  it("deny wins and last match wins in evaluate()", () => {
+    const allow = {
+      id: "a".repeat(32),
+      pattern: "node *",
+      decision: "allow" as const,
+      enabled: true,
+    };
+    const deny = {
+      id: "b".repeat(32),
+      pattern: "node *",
+      decision: "deny" as const,
+      enabled: true,
+    };
+    expect(evaluate(["node", "x"], [allow, deny])?.decision).toBe("deny");
+    expect(evaluate(["node", "x"], [deny, allow])?.decision).toBe("deny");
+    const ask = { id: "c".repeat(32), pattern: "node", decision: "ask" as const, enabled: true };
+    expect(evaluate(["node"], [allow, ask])?.decision).toBe("ask");
+  });
+
+  it("validateTokens rejects shell metacharacters", () => {
+    expect(() => validateTokens(["node", "a|b"])).toThrow(PolicyFault);
+    expect(() => validateTokens(["node;rm"])).toThrow(PolicyFault);
+    expect(parsePattern("node script.js")).toEqual(["node", "script.js"]);
+    expect(showCommand(["node", "a b"])).toContain("a b");
+  });
+
+  it("writeText fails closed and preserves original on digest mismatch", async () => {
+    const core = await LocalCore.open(envFor(dir, {}, fakeAppData));
+    const target = path.join(dir, "notes.txt");
+    await writeFile(target, "original");
+    const before = await stat(target);
+    await expect(core.writeText(target, "replaced", "0".repeat(64))).rejects.toBeInstanceOf(
+      PolicyFault,
+    );
+    const after = await stat(target);
+    expect(after.mtimeMs).toBe(before.mtimeMs);
+  });
+
+  it("authorize fails closed without an active approval broker", async () => {
+    const core = await LocalCore.open(envFor(dir, {}, fakeAppData));
+    const target = path.join(dir, "ask.txt");
+    await writeFile(target, "x");
+    await expect(core.authorize("WRITE FILE", target, "preview")).rejects.toThrow();
+  });
+});

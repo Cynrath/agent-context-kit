@@ -19,10 +19,17 @@ async function collectFiles(dir: string): Promise<string[]> {
 describe("offline-egress contract — static", () => {
   it("no outbound primitives in shipped src runtime except allowlisted node:http", async () => {
     const srcFiles = await collectFiles(path.join(repoRoot, "src"));
+    const localToolsFiles = await collectFiles(path.join(repoRoot, "packages/local-tools")).catch(
+      () => [],
+    );
+    const desktopFiles = await collectFiles(path.join(repoRoot, "packages/desktop")).catch(
+      () => [],
+    );
+    const allFiles = [...srcFiles, ...localToolsFiles, ...desktopFiles];
     const allowlisted = new Set(["src/core/dashboard/server.ts", "src/core/reporting/serve.ts"]);
     let violations: string[] = [];
 
-    for (const full of srcFiles) {
+    for (const full of allFiles) {
       const rel = path.relative(repoRoot, full).split(path.sep).join("/");
       if (rel.endsWith(".d.ts")) continue;
       const content = await fsp.readFile(full, "utf8");
