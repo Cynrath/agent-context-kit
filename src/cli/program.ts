@@ -383,6 +383,36 @@ function buildProgram(invocation: CliInvocation): Command {
       });
     });
 
+  mcpCommand
+    .command("setup")
+    .description("preview or manage one local MCP client registration")
+    .option("--client <name>", "select a client. Omit to detect supported local clients")
+    .option("--scope <scope>", "project or global", "project")
+    .option("--dry-run", "preview configuration without writing")
+    .option("--status", "show the existing registration status")
+    .option("--apply", "install or update the owned registration")
+    .option("--uninstall", "remove the owned registration")
+    .action(
+      async (options: {
+        client?: string;
+        scope: string;
+        dryRun?: boolean;
+        status?: boolean;
+        apply?: boolean;
+        uninstall?: boolean;
+      }) => {
+        const { runMcpSetupCommand } = await import("./commands/mcp-setup.js");
+        const parentOptions = program.opts() as Partial<GlobalOptions>;
+        invocation.exitCode = await runMcpSetupCommand({
+          ...options,
+          root: parentOptions.root,
+          json: parentOptions.json ?? false,
+          quiet: parentOptions.quiet ?? false,
+          debug: parentOptions.debug ?? false,
+        });
+      },
+    );
+
   const reportCommand = program.command("report").description("report utilities");
   reportCommand
     .command("serve")

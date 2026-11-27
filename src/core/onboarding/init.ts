@@ -30,6 +30,7 @@ const MANAGED_INNER: Record<InitProvider, string> = {
     "",
     "- Docs-first, task-first: keep one active task under docs/tasks/ with a single `[~]` checklist item.",
     "- Complete tasks only with recorded evidence; then continue with the next dependency-ready task.",
+    "- Prefer ACKit MCP for project queries. Use the repository-built CLI for operations the active profile does not expose.",
     "- Run `ackit doctor` and `ackit scan --ci` as standing quality gates.",
     "- Offline-first: never send repository content to external services.",
   ].join("\n"),

@@ -1,7 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { loadAckitConfig } from "../core/config/index.js";
-import { buildCanonicalContextSections, buildContextPack } from "../core/context/index.js";
 import { buildInstructionGraph } from "../core/instructions/index.js";
 import { policyDigest, resolvePolicy } from "../core/policy/index.js";
 import { renderScanJson } from "../core/reporting/json.js";
@@ -14,6 +13,7 @@ import {
 import { validateSkills } from "../core/skills/validate.js";
 import { TaskStore } from "../core/tasks/store.js";
 import { getPackageIdentity } from "../shared/version.js";
+import { buildProjectPack, registerProjectQueries } from "./project-tools.js";
 import { createToolRegistry } from "./tool-registry.js";
 import { bindMcpWorkspace } from "./workspace.js";
 
@@ -123,25 +123,11 @@ export async function createAckitMcpServer(
       format: z.enum(["markdown", "json"]).default("markdown").optional(),
     },
     async (args, extra) => {
-      const configResult = await loadAckitConfig(repositoryRoot);
-      const maxTokens =
-        args.maxTokens ?? (configResult.ok ? configResult.config.context.maxTokens : 100_000);
-
-      // Canonical orchestration shared with the CLI `ackit pack` command.
-      const sections = await buildCanonicalContextSections(
-        { canonicalPath: repositoryRoot },
-        { signal: extra.signal },
-      );
-
-      const pack = await buildContextPack(
-        { canonicalPath: repositoryRoot },
-        {
-          format: args.format ?? "markdown",
-          maxTokens,
-          contextSections: sections,
-          signal: extra.signal,
-        },
-      );
+      const pack = await buildProjectPack(workspace.root, {
+        maxTokens: args.maxTokens,
+        format: args.format,
+        signal: extra.signal,
+      });
       return textResult(pack.format === "json" ? pack.json : pack.markdown);
     },
   );
@@ -393,6 +379,8 @@ export async function createAckitMcpServer(
   );
 
   // ---- Resources (REQ-MCP-003) -------------------------------------------
+  registerProjectQueries(registry, workspace);
+
   server.resource(
     "workspace-capabilities",
     "repo://workspace",

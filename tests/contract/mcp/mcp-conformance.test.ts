@@ -47,14 +47,16 @@ describe("ackit MCP conformance (REQ-MCP-004)", () => {
     }
   });
 
-  it("tools/list exposes the sixteen read-only tools; write tools absent", async () => {
+  it("tools/list exposes the project read-only tools", async () => {
     const session = await connect();
     try {
       const { tools } = await session.client.listTools();
       const names = tools.map((tool) => tool.name).sort();
       expect(names).toEqual([
+        "ackit_capabilities",
         "ackit_doctor",
         "ackit_drift_check",
+        "ackit_evidence_status",
         "ackit_get_checkpoint",
         "ackit_get_intent",
         "ackit_get_task",
@@ -63,8 +65,12 @@ describe("ackit MCP conformance (REQ-MCP-004)", () => {
         "ackit_list_skills",
         "ackit_list_tasks",
         "ackit_pack",
+        "ackit_pack_summary",
         "ackit_policy_check",
+        "ackit_readiness",
         "ackit_scan",
+        "ackit_scan_summary",
+        "ackit_scope_instructions",
         "ackit_status",
         "ackit_validate_skills",
         "ackit_verification_bundle",
@@ -140,6 +146,11 @@ describe("ackit MCP conformance (REQ-MCP-004)", () => {
         arguments: { taskId },
       });
       expect(evidence.isError ?? false).toBe(false);
+      const evidenceStatus = await session.client.callTool({
+        name: "ackit_evidence_status",
+        arguments: { taskId },
+      });
+      expect(evidenceStatus.structuredContent).toMatchObject({ taskId, status: "incomplete" });
 
       const bundle = await session.client.callTool({
         name: "ackit_verification_bundle",

@@ -45,6 +45,56 @@ async function session(options: { finding?: boolean; suppress?: boolean } = {}) 
 }
 
 describe("MCP documented inputs and severity hints", () => {
+  it("returns compact, paginated scan, readiness and context results", async () => {
+    const current = await session({ finding: true, suppress: true });
+    try {
+      const calls = current.client;
+      const scan = await calls.callTool({ name: "ackit_scan_summary", arguments: { ci: true } });
+      expect(scan.structuredContent).toMatchObject({
+        suppressed: 1,
+        audit: 0,
+        total: 0,
+        gate: { severityPassed: true, readinessPassed: true },
+      });
+      const detail = await calls.callTool({
+        name: "ackit_scan_summary",
+        arguments: { group: "suppressed", offset: 0, limit: 1 },
+      });
+      expect(detail.structuredContent).toMatchObject({
+        total: 1,
+        nextOffset: null,
+        rows: [{ ruleId: "ACKIT020" }],
+      });
+      const readiness = await calls.callTool({ name: "ackit_readiness", arguments: {} });
+      const full = await calls.callTool({ name: "ackit_readiness", arguments: { details: true } });
+      const readinessSummary = readiness.structuredContent as { overall: number };
+      expect(full.structuredContent).toMatchObject({
+        version: "ackit.readiness.v1",
+        overall: readinessSummary.overall,
+      });
+      const pack = await calls.callTool({
+        name: "ackit_pack_summary",
+        arguments: { maxTokens: 120, limit: 1 },
+      });
+      const packSummary = pack.structuredContent as {
+        maxTokens: number;
+        totalIncludedTokens: number;
+        rows: unknown[];
+      };
+      expect(packSummary.maxTokens).toBe(120);
+      expect(packSummary.totalIncludedTokens).toBeLessThanOrEqual(120);
+      expect(packSummary.rows).toHaveLength(1);
+      const guard = await calls.callTool({
+        name: "ackit_scope_instructions",
+        arguments: { provider: "codex", path: "../outside" },
+      });
+      expect(guard.isError).toBe(true);
+      expect(guard.structuredContent).toMatchObject({ code: "INVALID_SCOPE" });
+    } finally {
+      await current.close();
+    }
+  });
+
   it("the reference table matches all live tool schema properties", async () => {
     const current = await session();
     try {
@@ -100,7 +150,7 @@ describe("MCP documented inputs and severity hints", () => {
         expect(findings.some((item) => item.ruleId === "ACKIT020")).toBe(finding);
         if (suppress)
           expect(findings.find((item) => item.ruleId === "ACKIT020")?.suppressed).toBe(true);
-        expect((await current.client.listTools()).tools.length).toBe(16);
+        expect((await current.client.listTools()).tools.length).toBe(22);
       } finally {
         await current.close();
       }

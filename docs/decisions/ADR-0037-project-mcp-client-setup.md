@@ -31,13 +31,22 @@ connection. Start from the following reference contracts:
 | Claude Code | `.mcp.json`, `mcpServers` |
 | Claude Desktop | User-scoped config with `mcpServers`; manual flow unless explicitly selected |
 | Cursor | `.cursor/mcp.json`, `mcpServers` |
-| VS Code | `.vscode/mcp.json`, `servers`; verify the installed version and profile |
+| VS Code native Copilot | Workspace `.mcp.json`, `mcpServers` |
+| VS Code editor-managed | Compatibility adapter for `.vscode/mcp.json`, `servers` |
 | OpenCode | `opencode.json` or `opencode.jsonc`, match the installed client's versioned shape |
 | Gemini CLI | `.gemini/settings.json`, `mcpServers` |
 
 The argv specifies the already installed Node and ACKit entrypoint with the
 explicit root. Never start a hosted connection, install runtime dependencies,
 start an agent or trust a client workspace as a permission grant.
+
+Use the pinned jsonc-parser and smol-toml implementations for input
+validation. The JSONC adapter applies targeted edits; the TOML adapter
+maintains an owned block after parsing the complete file. Store the backup
+and ownership records in private local user application state, keyed to the
+canonical configuration location. Uninstall restores the original bytes
+when the full file still matches the managed version. Otherwise it removes
+the owned entry and preserves other configuration.
 
 References: [Codex](https://learn.chatgpt.com/docs/extend/mcp?surface=cli),
 [Claude Code](https://code.claude.com/docs/en/mcp),
