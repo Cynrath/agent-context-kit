@@ -245,4 +245,32 @@ describe("ackit local-tools documents (isolated, fictional)", () => {
     const quiet = await LocalCore.open(envFor(root, path.join(root, "nope"), state));
     await expect(quiet.authorize("WRITE FILE", target, "preview")).rejects.toThrow();
   });
+
+  it("stages concurrent writers independently (no shared staging names)", async () => {
+    const { vi } = await import("vitest");
+    const core = await LocalCore.open(envFor(root, approval, state));
+    // Pin the clock so both writers derive the same legacy timestamp-based
+    // staging name: with shared names one writer consumes the other's staging
+    // file and the loser fails with a spurious transient error.
+    const fixed = Date.now();
+    const spy = vi.spyOn(Date, "now").mockReturnValue(fixed);
+    try {
+      const [a, b] = await Promise.all([
+        createWorkbookGated(core, "examples/race.xlsx", [{ name: "A", rows: [["a1"]] }], null),
+        createWorkbookGated(core, "examples/race.xlsx", [{ name: "B", rows: [["b1"]] }], null),
+      ]);
+      const final = await readFile(path.join(root, "examples/race.xlsx"));
+      const { hash } = await import("../../../packages/local-tools/src/index.js");
+      const finalSha = hash(final);
+      // Exactly one complete payload wins; nothing torn or mixed.
+      expect([a.sha256, b.sha256]).toContain(finalSha);
+      const { readdir } = await import("node:fs/promises");
+      const leftovers = (await readdir(path.join(root, "examples"))).filter((n) =>
+        n.startsWith(".ackit-stage-"),
+      );
+      expect(leftovers).toEqual([]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });

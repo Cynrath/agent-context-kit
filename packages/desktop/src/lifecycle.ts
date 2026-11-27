@@ -30,7 +30,9 @@ import {
   sweepExpired,
   touchActive,
 } from "./broker.js";
+import { startLegacyProducer } from "./legacy-producer.js";
 import type { ApprovalChoice, ApprovalItem } from "./native-approval.js";
+import { createApprovalNotifier } from "./native-approval.js";
 import {
   buildNativeApproval,
   currentNativeDigest,
@@ -325,8 +327,10 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
       // Heartbeat is best-effort; availability checks fail closed.
     }
   };
+  // The heartbeat stays referenced: it IS the resident loop. stop() clears it,
+  // so the process exits once the controller is stopped; all other timers
+  // (notifier, legacy producer, tray) are unref'd owned children.
   const heartbeat = setInterval(() => void touch(), 5000);
-  heartbeat.unref();
 
   const decideById = async (id: string, choice: ApprovalChoice): Promise<void> => {
     const req = await readRequest(handle, id);
@@ -334,8 +338,7 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
     await decide(handle, id, req.nonce, choice);
   };
 
-  const { createApprovalNotifier: create } = await import("./native-approval.js");
-  const notifier = create({
+  const notifier = createApprovalNotifier({
     pending: async (): Promise<ApprovalItem[]> => {
       if (!producerRunning || closed) return [];
       const list = await pending(handle).catch(() => []);
@@ -354,6 +357,17 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
     show,
     onError: () => {
       trayMessage = { id: randomBytes(8).toString("hex"), text: "Local operation failed" };
+    },
+  });
+
+  // The managed MCP profile authorizes through local-tools consent files;
+  // this producer presents each one in the native window via the real broker.
+  const legacy = startLegacyProducer({
+    dir: p.brokerDir,
+    handle,
+    show,
+    report: (message) => {
+      trayMessage = { id: randomBytes(8).toString("hex"), text: message.slice(0, 120) };
     },
   });
 
@@ -444,6 +458,7 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
       producerRunning = false;
       clearInterval(heartbeat);
       notifier.stop();
+      legacy.stop();
       await trayHandle?.stop().catch(() => {});
       await closeBroker(handle);
       const session = await readSession(p);

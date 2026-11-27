@@ -12,12 +12,15 @@
 
 ## Runtime dependencies (resolved via workspace lockfile)
 
-- `@modelcontextprotocol/sdk` — MIT (Model Context Protocol authors).
-- `zod` — MIT (Colin McDonnell and contributors).
 - `pizzip` — MIT (Stuk.io). DOCX zip handling (pure JS, offline).
 - `exceljs` — MIT (ExcelJS contributors). XLSX workbook handling (pure JS, offline).
 - `pdf-lib` — MIT (Andrew Dillon and contributors). PDF creation/manipulation (pure JS, offline, no browser).
 - `unpdf` — MIT (unjs contributors). PDF text parsing (PDF.js-based, offline, no browser).
+
+No MCP SDK or schema library is required here: this package validates with
+narrow hand-written checks at every schema boundary, keeping the optional
+install small and offline-friendly. The MCP transport and zod schemas live
+in the root package, which dynamically imports this one.
 
 Excluded per ADR-0036: `md-to-pdf` (downloads Chromium), `sharp` (native
 build), `tiptap`/`remark` editor stacks, hosted transport and telemetry

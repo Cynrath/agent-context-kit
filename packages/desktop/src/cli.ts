@@ -137,30 +137,41 @@ export async function runDesktopCli(
           out("ACKit Desktop is not running for this state directory.");
           return 0;
         }
-        let live = true;
-        try {
-          process.kill(session.pid, 0);
-        } catch (error) {
-          live = (error as NodeJS.ErrnoException).code !== "ESRCH";
+        const aliveNow = (pid: number): boolean => {
+          try {
+            process.kill(pid, 0);
+            return true;
+          } catch (error) {
+            return (error as NodeJS.ErrnoException).code !== "ESRCH";
+          }
+        };
+        if (aliveNow(session.pid)) {
+          try {
+            process.kill(session.pid, "SIGTERM");
+          } catch {
+            // The resident may already be gone; fall through to stale cleanup.
+          }
+          for (let i = 0; i < 100; i++) {
+            await new Promise((r) => setTimeout(r, 100));
+            if (!(await readSessionFile(paths.sessionFile))) break;
+          }
         }
-        if (!live) {
-          out(`Removing stale session (pid ${session.pid} is not running).`);
+        if (!(await readSessionFile(paths.sessionFile))) {
+          out("ACKit Desktop stopped.");
+          return 0;
+        }
+        // Windows terminates on SIGTERM without running handlers, so a dead
+        // resident can leave owned session state behind. Only the recorded
+        // pid's own files are ever touched here.
+        if (!aliveNow(session.pid)) {
           const { unlink } = await import("node:fs/promises");
           await unlink(paths.sessionFile).catch(() => {});
           await recoverUpdateLock(paths.stateDir).catch(() => false);
+          out("ACKit Desktop was not running; stale session state removed.");
           return 0;
         }
-        process.kill(session.pid, "SIGTERM");
-        for (let i = 0; i < 100; i++) {
-          await new Promise((r) => setTimeout(r, 100));
-          if (!(await readSessionFile(paths.sessionFile))) break;
-        }
-        if (await readSessionFile(paths.sessionFile)) {
-          err("Resident desktop did not stop; only test-owned processes may be signaled again.");
-          return 1;
-        }
-        out("ACKit Desktop stopped.");
-        return 0;
+        err("Resident desktop did not stop; only test-owned processes may be signaled again.");
+        return 1;
       }
       case "settings": {
         const s = await status(paths, env);
@@ -267,10 +278,20 @@ async function readSessionFile(file: string): Promise<{ pid: number } | null> {
 }
 
 // Bin entrypoint (package `bin`). Delay-loads so `--help` never compiles natives.
+import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-const invokedAs = process.argv[1] ? path.resolve(process.argv[1]) : "";
-if (invokedAs === fileURLToPath(import.meta.url)) {
+function invokedAsCli(): boolean {
+  if (!process.argv[1]) return false;
+  try {
+    // Installed consumers link the entry through symlinks (pnpm, npm);
+    // compare fully resolved paths on both sides.
+    return realpathSync(path.resolve(process.argv[1])) === fileURLToPath(import.meta.url);
+  } catch {
+    return false;
+  }
+}
+if (invokedAsCli()) {
   runDesktopCli(process.argv.slice(2)).then(
     (code) => {
       process.exitCode = code;

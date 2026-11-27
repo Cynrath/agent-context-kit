@@ -9,7 +9,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import ExcelJS from "exceljs";
-import { equal, hash, invalid, type LocalCore, rel } from "../policy/core.js";
+import { equal, hash, invalid, type LocalCore, rel, uniqueStagePath } from "../policy/core.js";
 
 export type CellValue = string | number | boolean | null;
 
@@ -45,8 +45,8 @@ export async function createWorkbookGated(
   );
   const rechecked = await core.safePath(relPath, { absolute: true, write: true });
   if (!equal(rechecked, p) || (await core.digest(p)) !== before) invalid();
-  const tmp = path.join(path.dirname(p), `.ackit-stage-${Date.now()}.tmp`);
-  await fs.writeFile(tmp, content, { mode: 0o600 });
+  const tmp = uniqueStagePath(path.dirname(p));
+  await fs.writeFile(tmp, content, { flag: "wx", mode: 0o600 });
   try {
     // Integrity proof: re-open before publication. The structural cast keeps
     // the method on its receiver; only the Buffer identity is normalized.

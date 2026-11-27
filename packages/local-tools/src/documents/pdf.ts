@@ -10,7 +10,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { PDFDocument, StandardFonts } from "pdf-lib";
-import { equal, hash, invalid, type LocalCore, rel } from "../policy/core.js";
+import { equal, hash, invalid, type LocalCore, rel, uniqueStagePath } from "../policy/core.js";
 
 const REMOTE_RE = /https?:\/\/|ftp:\/\/|www\.|\.js\b|javascript:/i;
 
@@ -56,8 +56,8 @@ export async function createPdfGated(
   );
   const rechecked = await core.safePath(relPath, { absolute: true, write: true });
   if (!equal(rechecked, p) || (await core.digest(p)) !== before) invalid();
-  const tmp = path.join(path.dirname(p), `.ackit-stage-${Date.now()}.tmp`);
-  await fs.writeFile(tmp, content, { mode: 0o600 });
+  const tmp = uniqueStagePath(path.dirname(p));
+  await fs.writeFile(tmp, content, { flag: "wx", mode: 0o600 });
   try {
     const proof = await PDFDocument.load(await fs.readFile(tmp));
     if (proof.getPageCount() !== doc.getPageCount()) throw new Error("PDF integrity check failed");

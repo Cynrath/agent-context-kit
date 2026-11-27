@@ -38,6 +38,8 @@ export {
 } from "./broker.js";
 export type { DesktopCliOptions } from "./cli.js";
 export { runDesktopCli } from "./cli.js";
+export type { LegacyDecision, LegacyProducerOptions } from "./legacy-producer.js";
+export { startLegacyProducer } from "./legacy-producer.js";
 export type {
   DesktopController,
   DesktopPaths,

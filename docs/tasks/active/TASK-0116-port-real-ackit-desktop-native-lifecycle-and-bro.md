@@ -1,7 +1,7 @@
 ---
 id: "TASK-0116"
 title: "Port real ACKit Desktop native lifecycle and broker"
-status: active
+status: blocked
 schemaVersion: 2
 dependencies:
   - "TASK-0115"
@@ -40,7 +40,7 @@ Source of truth: `<local-source-checkout>` revision `c399fd3` (read-only): `cont
 
 ## Implementation checklist
 
-- [~] Execute and verify the scoped work.
+- [!] Execute and verify the scoped work. (Blocked 2026-11-27: AC-001/AC-002 done+verified; AC-003 needs TASK-0117 broker integration + TASK-0118 distribution + interactive-session confirmation. Resumes after dependencies.)
 
 ## Acceptance criteria
 

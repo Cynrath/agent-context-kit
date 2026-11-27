@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -120,5 +120,32 @@ describe("ackit desktop lifecycle (isolated state, owned processes only)", () =>
     expect(lines.join("\n")).toContain("prepared: no");
     lines.length = 0;
     expect(await runDesktopCli(["nope"], { stateDir, out })).toBe(2);
+  });
+
+  it("cleans owned stale sessions without touching live processes", async () => {
+    const { spawnSync } = await import("node:child_process");
+    const { writeFile } = await import("node:fs/promises");
+    const paths = desktopPaths(stateDir);
+    await mkdir(path.dirname(paths.sessionFile), { recursive: true });
+    const dead = spawnSync(process.execPath, ["-e", ""], { encoding: "utf8" });
+    expect(dead.status).toBe(0);
+    const lines: string[] = [];
+    const out = (line: string) => void lines.push(line);
+    // Give the OS a beat so the reaped pid reads as dead.
+    await new Promise((r) => setTimeout(r, 250));
+    await writeFile(
+      paths.sessionFile,
+      JSON.stringify({
+        version: 1,
+        pid: dead.pid,
+        brokerDir: paths.brokerDir,
+        startedAt: new Date().toISOString(),
+      }),
+    );
+    const { runDesktopCli } = await import("../../../packages/desktop/src/cli.js");
+    expect(await runDesktopCli(["stop"], { stateDir, out })).toBe(0);
+    expect(lines.join("\n")).toMatch(/not running|stopped/i);
+    const { lstat } = await import("node:fs/promises");
+    await expect(lstat(paths.sessionFile)).rejects.toThrow();
   });
 });

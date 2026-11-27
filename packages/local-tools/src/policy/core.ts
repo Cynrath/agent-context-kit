@@ -287,6 +287,16 @@ export async function boundedBytes(file: string, limit: number): Promise<Buffer>
   }
 }
 
+/**
+ * Unique same-directory staging path for gated writers. Timestamp plus
+ * cryptographic randomness: concurrent writers never share a staging file,
+ * and publication below uses exclusive create so a collision fails closed
+ * instead of silently overwriting another writer's staging.
+ */
+export function uniqueStagePath(dir: string): string {
+  return path.join(dir, `.ackit-stage-${Date.now()}-${randomBytes(8).toString("hex")}.tmp`);
+}
+
 export async function atomicWrite(
   file: string,
   data: string | Buffer,

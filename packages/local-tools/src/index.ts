@@ -34,6 +34,7 @@ export {
   stateBase,
   statMaybe,
   string,
+  uniqueStagePath,
   validateComponent,
   validateRoot,
   within,

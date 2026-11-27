@@ -17,7 +17,15 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import PizZip from "pizzip";
-import { equal, hash, invalid, type LocalCore, rel, sensitivePattern } from "../policy/core.js";
+import {
+  equal,
+  hash,
+  invalid,
+  type LocalCore,
+  rel,
+  sensitivePattern,
+  uniqueStagePath,
+} from "../policy/core.js";
 import {
   compactXml,
   countOccurrences,
@@ -160,8 +168,10 @@ export async function writeDocxGated(
   const rechecked = await core.safePath(relPath, { absolute: true, write: true });
   if (!equal(rechecked, p) || (await core.digest(p)) !== before) invalid();
   // Same-directory staging + atomic publication; original preserved on failure.
-  const tmp = path.join(path.dirname(p), `.ackit-stage-${Date.now()}.tmp`);
-  await fs.writeFile(tmp, content, { mode: 0o600 });
+  // Unique staging names plus exclusive create: concurrent writers never share
+  // a staging file, and a collision fails closed instead of cross-publishing.
+  const tmp = uniqueStagePath(path.dirname(p));
+  await fs.writeFile(tmp, content, { flag: "wx", mode: 0o600 });
   try {
     const staged = await fs.readFile(tmp);
     outlineDocx(staged); // ZIP integrity proof before publication
@@ -231,8 +241,8 @@ export async function editDocxGated(
   zip.file(targetFile, compactXml(edited));
   const out = zip.generate({ type: "nodebuffer", compression: "DEFLATE" });
   outlineDocx(out); // integrity proof
-  const tmp = path.join(path.dirname(p), `.ackit-stage-${Date.now()}.tmp`);
-  await fs.writeFile(tmp, out, { mode: 0o600 });
+  const tmp = uniqueStagePath(path.dirname(p));
+  await fs.writeFile(tmp, out, { flag: "wx", mode: 0o600 });
   try {
     await fs.rename(tmp, p);
   } catch (e) {

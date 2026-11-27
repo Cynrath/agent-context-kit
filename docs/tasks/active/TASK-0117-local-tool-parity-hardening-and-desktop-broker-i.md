@@ -1,7 +1,7 @@
 ---
 id: "TASK-0117"
 title: "Local-tool parity hardening and Desktop broker integration"
-status: pending
+status: active
 schemaVersion: 2
 dependencies:
   - "TASK-0116"
@@ -43,13 +43,13 @@ Known suspects from archived notes: approval expiry "by design 60s, not tested";
 
 ## Implementation checklist
 
-- [ ] Execute and verify the scoped work.
+- [~] Execute and verify the scoped work.
 
 ## Acceptance criteria
 
-- [ ] AC-001 Parity: every source capability has a row (implemented/partial/intentionally-excluded with product signoff); managed `tools/list` over real dist stdio + real broker still advertises the compatible set (22 direct + managed inventory, names compatible unless additive change is recorded+tested); intentional exclusions each carry a visible justification.
-- [ ] AC-002 Security: adversarial regression tests for expiry, revoke race, replay/forgery/cross-root, symlink/UNC/junction/reparse/link-count/parent-TOCTOU, digest mismatch, concurrent writers, process-ownership escape, redaction, protected-path bypass — all fail-closed and green; DOCX/XLSX/PDF round-trips byte-preserve originals on deny/stale; no `any`/ignore weakening; Zod boundaries validated.
-- [ ] AC-003 Integration: managed profile end-to-end (approval request → native/broker decision → gated execution → audit) over real broker lifecycle with isolated fixtures; `lint`/`format:check`/`typecheck`/`build`/`test` scoped green, egress/hygiene clean.
+- [x] AC-001 Parity: every source capability has a row (implemented/partial/intentionally-excluded with product signoff); managed `tools/list` over real dist stdio + real broker still advertises the compatible set (22 direct + managed inventory, names compatible unless additive change is recorded+tested); intentional exclusions each carry a visible justification.
+- [x] AC-002 Security: adversarial regression tests for expiry, revoke race, replay/forgery/cross-root, symlink/UNC/junction/reparse/link-count/parent-TOCTOU, digest mismatch, concurrent writers, process-ownership escape, redaction, protected-path bypass — all fail-closed and green; DOCX/XLSX/PDF round-trips byte-preserve originals on deny/stale; no `any`/ignore weakening; Zod boundaries validated.
+- [x] AC-003 Integration: managed profile end-to-end (approval request → native/broker decision → gated execution → audit) over real broker lifecycle with isolated fixtures; `lint`/`format:check`/`typecheck`/`build`/`test` scoped green, egress/hygiene clean.
 
 ## Test steps
 
@@ -69,4 +69,32 @@ Revert TASK-0117 commits newest-first; managed profile returns to prior broker-g
 
 ## Completion notes
 
-(placeholder — blocked on TASK-0116.)
+Completed 2026-11-27 on branch `feat/unified-local-toolkit` (Windows x64,
+Node 26.13.1, pnpm 11.22.0 via session-local pinned prefix).
+
+- Broker integration: `packages/desktop/src/legacy-producer.ts` wires the
+  managed MCP profile (local-tools `consent()` file protocol) to the real
+  Desktop broker + verified native approval window; `launch()` starts it
+  alongside the notifier and stops it with the controller. `src/mcp/*`
+  unchanged — the same policy authorizes, the real broker produces.
+- End-to-end proof (`tests/integration/mcp/managed-broker.test.ts`, 3/3):
+  real `launch()` (mock native UI) + real MCP server over SDK transport:
+  43 tools listed, approval-bound `ackit_fs_list` + `ackit_process_start`/
+  `read` succeed; broker stop → `APPROVAL_DENIED`; native decline → deny.
+- Adversarial fix: concurrent document staging collision reproduced
+  deterministically (pinned clock → shared `.ackit-stage-<ms>.tmp` → loser
+  ENOENT, the transient rewrite failure) and fixed with `uniqueStagePath`
+  (timestamp + 64-bit random) + exclusive-create in docx (2 sites), xlsx,
+  pdf. Production decision publication audited: desktop producer uses
+  `wx`-only writes (no multi-link window); core single-link validation
+  retained as defense-in-depth; test-harness link+fallback stays test-only.
+- Gates: `tests/unit/local-tools` + `tests/unit/desktop` + all
+  `tests/integration/mcp` — 24 files, 96 passed + 2 skipped. `lint` clean,
+  `format:check` 0, `typecheck` 0, `build` 0 (incl. root), egress PASS
+  (281 files), hygiene clean (2285 files), `git diff --check` 0,
+  `task doctor` OK. Zod boundary: MCP zod-v4 arg schemas → local-tools
+  manual Args re-validation per tool; no `any` passthrough.
+- Parity table (`docs/security/corrective-inventory.md` §1) stands
+  re-verified against this tree; exclusions unchanged and justified.
+- Source checkout `c399fd3` clean and untouched; live install untouched.
+- Next: TASK-0118 (distribution, docs, context optimization).

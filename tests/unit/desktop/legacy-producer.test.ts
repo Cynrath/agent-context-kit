@@ -1,0 +1,233 @@
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { type BrokerHandle, openBroker, readAudit } from "../../../packages/desktop/src/broker.js";
+import { startLegacyProducer } from "../../../packages/desktop/src/legacy-producer.js";
+import { LocalCore } from "../../../packages/local-tools/src/index.js";
+
+function scratchBase(): string {
+  // Managed roots under the OS temp dir are rejected by policy on Windows
+  // (protected LOCALAPPDATA containment); use an isolated sibling instead.
+  if (process.platform === "win32") return "O:\\ackit-isolated-tmp";
+  return tmpdir();
+}
+
+describe("ackit desktop legacy producer (consent file <-> real broker)", () => {
+  let base = "";
+  let root = "";
+  let brokerDir = "";
+  let fakeAppData = "";
+  let handle: BrokerHandle | null = null;
+
+  const showOnce = () => ({ result: Promise.resolve("once" as const), cancel: () => {} });
+  const showFail = () => ({
+    result: Promise.reject(new Error("no visible session")),
+    cancel: () => {},
+  });
+
+  async function waitForRequest(timeoutMs = 10000): Promise<void> {
+    const { readdir } = await import("node:fs/promises");
+    const start = Date.now();
+    for (;;) {
+      const names = await readdir(brokerDir);
+      if (names.some((n) => /^[a-f0-9]{48}\.request\.json$/.test(n))) return;
+      if (Date.now() - start > timeoutMs) throw new Error("Legacy request file never appeared");
+      await new Promise((r) => setTimeout(r, 25));
+    }
+  }
+
+  function envFor(): NodeJS.ProcessEnv {
+    return {
+      ...process.env,
+      ACKIT_LOCAL_ROOT: root,
+      ACKIT_LOCAL_ENABLE_WRITE: "1",
+      ACKIT_LOCAL_STATE_DIR: path.join(root, ".ackit-test-state"),
+      ACKIT_LOCAL_APPROVAL_DIR: brokerDir,
+      APPDATA: fakeAppData,
+      LOCALAPPDATA: fakeAppData,
+    } as NodeJS.ProcessEnv;
+  }
+
+  beforeEach(async () => {
+    base = scratchBase();
+    await mkdir(base, { recursive: true });
+    root = await mkdtemp(path.join(base, "ackit-leg-root-"));
+    brokerDir = await mkdtemp(path.join(base, "ackit-leg-broker-"));
+    fakeAppData = await mkdtemp(path.join(base, "ackit-leg-appdata-"));
+    handle = await openBroker({ dir: brokerDir });
+  });
+
+  afterEach(async () => {
+    if (handle) await (await import("../../../packages/desktop/src/broker.js")).closeBroker(handle);
+    handle = null;
+    await rm(root, { recursive: true, force: true });
+    await rm(brokerDir, { recursive: true, force: true });
+    await rm(fakeAppData, { recursive: true, force: true });
+  });
+
+  it("carries a real consent request to approval and back", { timeout: 30000 }, async () => {
+    const core = await LocalCore.open({ ...envFor(), ACKIT_LOCAL_ROOT: root });
+    const producer = startLegacyProducer({
+      dir: brokerDir,
+      handle: handle as BrokerHandle,
+      show: showOnce,
+      intervalMs: 60000,
+    });
+    try {
+      const consent = core.consent(
+        "operation",
+        "READ FILE",
+        path.join(root, "notes.txt"),
+        "Read-only fixture preview",
+        ["deny", "once"],
+      );
+      // The producer polls; wait for the request file before the manual tick.
+      await waitForRequest();
+      await producer.tick();
+      await expect(consent).resolves.toBe("once");
+      const audit = await readAudit(handle as BrokerHandle);
+      expect(audit.some((l) => l.includes('"requested"'))).toBe(true);
+      expect(audit.some((l) => l.includes('"decided"'))).toBe(true);
+    } finally {
+      producer.stop();
+    }
+  });
+
+  it("fails closed to deny when the native channel is unavailable", {
+    timeout: 30000,
+  }, async () => {
+    const core = await LocalCore.open({ ...envFor(), ACKIT_LOCAL_ROOT: root });
+    const producer = startLegacyProducer({
+      dir: brokerDir,
+      handle: handle as BrokerHandle,
+      show: showFail,
+      intervalMs: 60000,
+    });
+    try {
+      const consent = core.consent(
+        "operation",
+        "WRITE FILE",
+        path.join(root, "notes.txt"),
+        "Write fixture preview",
+        ["deny", "once"],
+      );
+      await waitForRequest();
+      await producer.tick();
+      await expect(consent).resolves.toBe("deny");
+    } finally {
+      producer.stop();
+    }
+  });
+
+  it("ignores malformed, expired and oversized legacy requests", async () => {
+    const producer = startLegacyProducer({
+      dir: brokerDir,
+      handle: handle as BrokerHandle,
+      show: showOnce,
+      intervalMs: 60000,
+    });
+    try {
+      const expired = "e".repeat(48);
+      await writeFile(
+        path.join(brokerDir, `${expired}.request.json`),
+        JSON.stringify({
+          id: expired,
+          kind: "operation",
+          action: "READ FILE",
+          target: "x",
+          preview: "p",
+          choices: ["deny", "once"],
+          expires: Date.now() - 1000,
+        }),
+      );
+      const mismatched = "f".repeat(48);
+      await writeFile(
+        path.join(brokerDir, `${mismatched}.request.json`),
+        JSON.stringify({
+          id: "0".repeat(48),
+          kind: "operation",
+          action: "READ FILE",
+          target: "x",
+          preview: "p",
+          choices: ["deny", "once"],
+          expires: Date.now() + 60000,
+        }),
+      );
+      await producer.tick();
+      await new Promise((r) => setTimeout(r, 500));
+      const { readdir } = await import("node:fs/promises");
+      const names = await readdir(brokerDir);
+      expect(names.some((n) => n === `${expired}.decision.json`)).toBe(false);
+      expect(names.some((n) => n === `${mismatched}.decision.json`)).toBe(false);
+    } finally {
+      producer.stop();
+    }
+  });
+
+  it("never overwrites an existing decision", async () => {
+    const id = "a".repeat(48);
+    const producer = startLegacyProducer({
+      dir: brokerDir,
+      handle: handle as BrokerHandle,
+      show: showOnce,
+      intervalMs: 60000,
+    });
+    try {
+      await writeFile(
+        path.join(brokerDir, `${id}.request.json`),
+        JSON.stringify({
+          id,
+          kind: "operation",
+          action: "READ FILE",
+          target: "x",
+          preview: "p",
+          choices: ["deny", "once"],
+          expires: Date.now() + 60000,
+        }),
+      );
+      const before = JSON.stringify({ id, choice: "deny" });
+      await writeFile(path.join(brokerDir, `${id}.decision.json`), before);
+      await producer.tick();
+      await new Promise((r) => setTimeout(r, 500));
+      expect(await readFile(path.join(brokerDir, `${id}.decision.json`), "utf8")).toBe(before);
+    } finally {
+      producer.stop();
+    }
+  });
+
+  it("publishes deny when the broker is closed", { timeout: 30000 }, async () => {
+    const { closeBroker } = await import("../../../packages/desktop/src/broker.js");
+    const closedHandle = handle as BrokerHandle;
+    await closeBroker(closedHandle);
+    handle = null;
+    const producer = startLegacyProducer({
+      dir: brokerDir,
+      handle: closedHandle,
+      show: showOnce,
+      intervalMs: 60000,
+    });
+    try {
+      const id = "b".repeat(48);
+      await writeFile(
+        path.join(brokerDir, `${id}.request.json`),
+        JSON.stringify({
+          id,
+          kind: "operation",
+          action: "READ FILE",
+          target: "x",
+          preview: "p",
+          choices: ["deny", "once"],
+          expires: Date.now() + 60000,
+        }),
+      );
+      await producer.tick();
+      await new Promise((r) => setTimeout(r, 500));
+      expect(await readFile(path.join(brokerDir, `${id}.decision.json`), "utf8")).toBe(
+        JSON.stringify({ id, choice: "deny" }),
+      );
+    } finally {
+      producer.stop();
+    }
+  });
+});

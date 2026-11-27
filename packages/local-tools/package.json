@@ -34,11 +34,9 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2",
     "exceljs": "^4.4.0",
     "pdf-lib": "^1.17.1",
     "pizzip": "^3.2.0",
-    "unpdf": "~1.8.1",
-    "zod": "^4.6.7"
+    "unpdf": "~1.8.1"
   }
 }
