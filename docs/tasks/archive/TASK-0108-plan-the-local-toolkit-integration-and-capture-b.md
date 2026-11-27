@@ -1,7 +1,7 @@
 ---
 id: "TASK-0108"
 title: "Plan the local toolkit integration and capture baselines"
-status: active
+status: completed
 schemaVersion: 2
 dependencies:
   []
@@ -10,7 +10,7 @@ decisionRefs:
   - "docs/decisions/ADR-0036-local-mcp-workspace-and-permission-boundary.md"
   - "docs/decisions/ADR-0037-project-mcp-client-setup.md"
 createdAt: "2026-11-27"
-completedAt: null
+completedAt: 2026-11-27
 ---
 
 ## Purpose
@@ -36,13 +36,13 @@ Establish an auditable integration plan and current behavioral, packaging, secur
 
 ## Implementation checklist
 
-- [~] Execute and verify the scoped work.
+- [x] Execute and verify the scoped work.
 
 ## Acceptance criteria
 
-- [ ] Record verified source and destination revisions, published contracts, source usage, immutable scope and import attribution.
-- [ ] Record the Windows baseline checks and actual source preparation outcomes; disclose independent platform or infrastructure limits.
-- [ ] Capture a repeatable local documentation, context pack and MCP stdio baseline and commit this complete dependency graph before implementation.
+- [x] Record verified source and destination revisions, published contracts, source usage, immutable scope and import attribution.
+- [x] Record the Windows baseline checks and actual source preparation outcomes; disclose independent platform or infrastructure limits.
+- [x] Capture a repeatable local documentation, context pack and MCP stdio baseline and commit this complete dependency graph before implementation.
 
 ## Test steps
 
@@ -147,3 +147,7 @@ Managed examples require an observed TASK-0112 or TASK-0114 smoke before
 publication claims. Local commits on `feat/unified-local-toolkit` are
 authorized. Remote changes, publishing and live client/operator migration
 have their own authorization boundary.
+The VS Code extension's typecheck, lint, build and unit test at the initial
+source state returned 0 (8/8 unit tests). The Git plan commit is 2e0cda4.
+Task doctor, doctor, staged diff check and the scanner gate passed before
+that commit. The normal remote CI authorization remains outside this task.
