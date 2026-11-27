@@ -126,10 +126,10 @@ offline, no API key.
 - [GitHub Action](#-github-action)
 - [VS Code](#-vs-code)
 - [MCP Setup](#-mcp-setup)
-- [Desktop & managed tools](#desktop--managed-tools-optional)
-- [Security boundaries](#security-boundaries)
+- [Desktop & managed tools](#-desktop--managed-tools-optional)
+- [Security boundaries](#-security-boundaries)
 - [Docs](#-docs)
-- [Development](#-development)
+- [Development](#-requirements--development)
 - [Versioning](#-versioning)
 
 ---
