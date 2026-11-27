@@ -1,5 +1,6 @@
-/** ACKit local-tools public surface (policy core only in this commit). */
+/** ACKit local-tools public surface (policy + offline documents). */
 
+export * from "./documents/index.js";
 export type { ProcessResult } from "./policy/commands.js";
 export {
   authorizeCommand,

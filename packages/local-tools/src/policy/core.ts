@@ -365,67 +365,75 @@ export class LocalCore {
     }
   }
 
+  /**
+   * True when a generic file/document write must be refused.
+   *
+   * Protected: installation artefacts (the service package itself),
+   * anything outside the authorized root, ACKit control paths (state, task,
+   * evidence, decisions, source, tests, schemas, templates, scripts, build
+   * output, dependencies) and control leaves (manifests, lockfiles, action,
+   * repo config). Typed ACKit state transitions use the canonical core
+   * stores instead and never pass through this gate.
+   *
+   * Writable (subject to extension/approval/digest gates): user project
+   * files, flat `examples/` document fixtures and current prose docs outside
+   * the guarded task/evidence/decision stores.
+   */
   protectedWrite(p: string): boolean {
-    let parts: string[];
-    if (within(SERVICE_ROOT, p)) {
-      parts = path.relative(SERVICE_ROOT, p).split(path.sep);
-    } else if (within(this.root, p)) {
-      parts = path.relative(this.root, p).split(path.sep);
-      const guarded = new Set([
-        ".git",
-        ".ackit",
-        ".agents",
-        "dist",
-        "node_modules",
-        "coverage",
-        "artifacts",
-        "docs",
-        "schemas",
-        "templates",
-        "scripts",
-        "src",
-        "tests",
-        "extensions",
-        "packages",
-        "benchmarks",
-      ]);
-      const first = parts[0]?.toLowerCase() ?? "";
-      if (guarded.has(first)) {
-        // Flat, explicitly approved document examples only.
-        if (first === "docs") return true;
-        if (parts.length === 1) return true;
-        return true;
-      }
-      if (parts[0] === "examples") {
-        if (parts.length === 1) return true;
-        if (
-          parts.length === 2 &&
-          EXAMPLE_EXT.has(path.extname(p).toLowerCase()) &&
-          ![...DOC_NAMES].some((name) => name.toLowerCase() === parts[1]?.toLowerCase()) &&
-          !/^instructions\.md$/i.test(parts[1] ?? "")
-        ) {
-          return false;
-        }
-        return true;
-      }
-      const leaf = parts[parts.length - 1]?.toLowerCase() ?? "";
-      if (
-        leaf === "package.json" ||
-        leaf === "pnpm-lock.yaml" ||
-        leaf === "pnpm-workspace.yaml" ||
-        leaf === "action.yml" ||
-        leaf === "ackit.yml" ||
-        parts.length === 1
-      ) {
-        const topDocs = new Set([...DOC_NAMES].map((d) => d.toLowerCase()));
-        if (parts.length === 1 && (DOC_NAMES.has(parts[0] ?? "") || topDocs.has(first)))
-          return true;
-      }
-      return !(parts.length === 1 && DOC_NAMES.has(parts[0] ?? ""));
-    } else {
+    if (within(SERVICE_ROOT, p)) return true;
+    if (!within(this.root, p)) return true;
+    const parts = path.relative(this.root, p).split(path.sep);
+    const first = parts[0]?.toLowerCase() ?? "";
+    const CONTROL_TOP = new Set([
+      ".git",
+      ".ackit",
+      ".agents",
+      "dist",
+      "node_modules",
+      "coverage",
+      "artifacts",
+      "packages",
+      "extensions",
+      "scripts",
+      "src",
+      "tests",
+      "schemas",
+      "templates",
+      "benchmarks",
+    ]);
+    if (CONTROL_TOP.has(first)) return true;
+    if (first === "docs") {
+      const second = parts[1]?.toLowerCase() ?? "";
+      // Task, evidence and decision stores bypass nothing via generic writes.
+      if (second === "tasks" || second === "evidence" || second === "decisions") return true;
+      if (parts.length >= 2 && path.extname(p).toLowerCase() === ".md") return false;
       return true;
     }
-    return !(parts.length === 1 && DOC_NAMES.has(parts[0] ?? ""));
+    if (parts[0] === "examples") {
+      if (parts.length === 1) return true;
+      if (
+        parts.length === 2 &&
+        EXAMPLE_EXT.has(path.extname(p).toLowerCase()) &&
+        ![...DOC_NAMES].some((name) => name.toLowerCase() === parts[1]?.toLowerCase()) &&
+        !/^instructions\.md$/i.test(parts[1] ?? "")
+      ) {
+        return false;
+      }
+      return true;
+    }
+    const leaf = parts[parts.length - 1]?.toLowerCase() ?? "";
+    if (
+      leaf === "package.json" ||
+      leaf === "pnpm-lock.yaml" ||
+      leaf === "pnpm-workspace.yaml" ||
+      leaf === "action.yml" ||
+      leaf === "ackit.yml"
+    ) {
+      return true;
+    }
+    if (parts.length === 1 && DOC_NAMES.has(parts[0] ?? "")) return false;
+    // All other in-root user files are writable through the gated path.
+    return false;
   }
 
   async safePath(

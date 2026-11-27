@@ -1,0 +1,6 @@
+/** Permission-gated document surface (offline). */
+
+export * from "./docx.js";
+export * from "./pdf.js";
+export * from "./xlsx.js";
+export * from "./xml.js";
