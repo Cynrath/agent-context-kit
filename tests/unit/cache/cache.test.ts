@@ -2,7 +2,13 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { cleanCache, computeCacheKey } from "../../../src/core/cache/cache.js";
+import {
+  cacheGet,
+  cacheSet,
+  cleanCache,
+  computeCacheKey,
+  RULE_SCHEMA_VERSION,
+} from "../../../src/core/cache/cache.js";
 import type { RepositoryRoot } from "../../../src/core/filesystem/root.js";
 
 let repo: { root: RepositoryRoot; cleanup(): Promise<void> };
@@ -20,13 +26,19 @@ afterAll(async () => {
 });
 
 describe("cache (REQ-BASE-004)", () => {
-  it("key binds content hash + rule version + engine version + digests", () => {
-    const base = { contentHash: "aaa", configDigest: "cfg", policyDigest: "pol" };
+  it("key binds content hash, file path, rule version, engine version and digests", () => {
+    const base = {
+      contentHash: "aaa",
+      configDigest: "cfg",
+      policyDigest: "pol",
+      relativePath: "a.js",
+    };
     const k1 = computeCacheKey(base);
     expect(k1).toBe(computeCacheKey({ ...base }));
     expect(computeCacheKey({ ...base, contentHash: "bbb" })).not.toBe(k1);
     expect(computeCacheKey({ ...base, configDigest: "other" })).not.toBe(k1);
     expect(computeCacheKey({ ...base, policyDigest: "other" })).not.toBe(k1);
+    expect(computeCacheKey({ ...base, relativePath: "b.js" })).not.toBe(k1);
   });
 
   it("clean removes only the ACKit cache subtree; siblings untouched", async () => {
@@ -49,16 +61,17 @@ describe("cache (REQ-BASE-004)", () => {
 
   it("round-trips entries and invalidates on rule-schema change", async () => {
     const key = computeCacheKey({ contentHash: "x", configDigest: "c", policyDigest: "p" });
-    const { cacheGet, cacheSet } = await import("../../../src/core/cache/cache.js");
-    await cacheSet(repo.root, {
+    const current = {
       key,
-      ruleSchemaVersion: 1,
+      ruleSchemaVersion: RULE_SCHEMA_VERSION,
       engineVersion: "test",
       configDigest: "c",
       policyDigest: "p",
       findings: [],
-    });
-    const entry = await cacheGet(repo.root, key);
-    expect(entry?.findings).toEqual([]);
+    };
+    await cacheSet(repo.root, current);
+    expect(await cacheGet(repo.root, key)).toEqual(current);
+    await cacheSet(repo.root, { ...current, ruleSchemaVersion: RULE_SCHEMA_VERSION - 1 });
+    expect(await cacheGet(repo.root, key)).toBeNull();
   });
 });
