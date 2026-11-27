@@ -1,0 +1,251 @@
+/**
+ * ACKit Desktop native approval invocation.
+ *
+ * Ported from the reviewed `chatgpt-local-mcp` `control/native-approval.mjs`
+ * (MIT, Eduard Ruzga and Desktop Commander Contributors). Deliberate
+ * differences (ADR-0036):
+ * - the helper identity is the ACKit digest-pinned executable
+ *   (`./native-build.js`); the standalone installation is never consulted;
+ * - the UI subset carries the offline-local `ackitApprovalNotice` catalog key
+ *   instead of the hosted tunnel sharing line;
+ * - `displayAction`/`preview` localization uses the ACKit catalog
+ *   (`./locale.js`); paths, commands, diffs, hashes and file text are never
+ *   transformed.
+ *
+ * A test-only decision writer is not a substitute for this module: approval
+ * is granted only by the verified GUI executable reporting a visible window
+ * (`NATIVE_SHOWN`) and printing a choice from the request's choice list.
+ */
+
+import { spawn } from "node:child_process";
+import { type ApprovalPreview, localizeAction, localizePreview, systemUi } from "./locale.js";
+import { approvalExecutable, isGuiExecutable, safeNativeEnv } from "./native-build.js";
+
+export type ApprovalChoice = "deny" | "once" | "ask" | "always" | "block";
+
+export type ApprovalItem = {
+  id: string;
+  kind?: string;
+  action: string;
+  target: string;
+  preview?: string;
+  displayAction?: string;
+  displayPreview?: string;
+  choices: ApprovalChoice[];
+  expires: number;
+};
+
+const UI_KEYS = [
+  "Reddet",
+  "Bir kez izin ver",
+  "Her seferinde sor",
+  "Kalıcı izin",
+  "Kalıcı engelle",
+  "ackitApprovalNotice",
+  "sn",
+  "Bu komut için kalıcı izin kaydedilsin mi?",
+  "Ctrl + Alt + Enter: Bir kez izin ver",
+  "Kısayol kullanılamıyor; düğmeleri kullanın.",
+  "Kısayol için tuşları bırakın.",
+] as const;
+
+export type ApprovalUi = ReturnType<typeof systemUi>;
+
+export function approvalUiStrings(ui: ApprovalUi = systemUi()): Record<string, string> {
+  return Object.fromEntries(UI_KEYS.map((k) => [k, ui.strings[k] ?? k]));
+}
+
+export function showNativeApproval(
+  item: ApprovalItem,
+  options: {
+    onShown?: () => void;
+    onHotkey?: (ready: boolean) => void;
+    validateShown?: boolean;
+    theme?: string;
+    ui?: ApprovalUi;
+  } = {},
+) {
+  const {
+    onShown = () => {},
+    onHotkey = () => {},
+    validateShown = false,
+    theme = "System",
+    ui = systemUi(),
+  } = options;
+  const exe = approvalExecutable();
+  if (!isGuiExecutable(exe))
+    throw new Error("Verified Windows GUI executable unavailable; run preparation");
+  const env = safeNativeEnv();
+  if (!["System", "Light", "Dark"].includes(theme)) throw new Error("Invalid theme");
+  const args = ["--theme", theme];
+  if (validateShown) args.push("--validate-shown");
+  // GUI-subsystem executable cannot allocate a PowerShell/console window. Do not
+  // apply SW_HIDE to its first form: the user must see the approval itself.
+  const child = spawn(exe, args, { env, windowsHide: false, stdio: ["pipe", "pipe", "pipe"] });
+  let output = "";
+  let diagnostic = "";
+  let shown = false;
+  let hotkeyReported = false;
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", (chunk: string) => {
+    // Only the fixed protocol marker is exposed. Never log raw PowerShell errors or previews.
+    diagnostic = (diagnostic + chunk).slice(-4096);
+    if (!shown && /(^|\r?\n)NATIVE_SHOWN\r?\n/.test(diagnostic)) {
+      shown = true;
+      onShown();
+    }
+    const hotkey = diagnostic.match(/(?:^|\r?\n)NATIVE_HOTKEY_(READY|UNAVAILABLE)\r?\n/);
+    if (!hotkeyReported && hotkey) {
+      hotkeyReported = true;
+      onHotkey(hotkey[1] === "READY");
+    }
+  });
+  const result = new Promise<ApprovalChoice>((resolve, reject) => {
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (v: string) => {
+      output += v;
+      if (output.length > 100) {
+        child.kill();
+        reject(new Error("Invalid native output"));
+      }
+    });
+    child.on("error", reject);
+    child.stdin.on("error", reject);
+    child.on("close", (code) => {
+      const value = output.trim();
+      if (code === 0 && shown && (item.choices as string[]).includes(value)) {
+        resolve(value as ApprovalChoice);
+      } else {
+        reject(
+          new Error(
+            shown
+              ? "Native dialog failed after opening"
+              : "Native dialog did not report a visible window",
+          ),
+        );
+      }
+    });
+    // ASCII JSON keeps the redirected GUI process protocol independent of console encoding.
+    const previewItem: ApprovalPreview = {
+      action: item.action,
+      preview: item.preview ?? "",
+    };
+    child.stdin.end(
+      JSON.stringify({
+        ...item,
+        preview: localizePreview(previewItem, ui),
+        ui: { brand: ui.brand, language: ui.language, strings: approvalUiStrings(ui) },
+        displayAction: item.displayAction ?? localizeAction(item.action, ui),
+      }).replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`),
+      "ascii",
+    );
+  });
+  const timeout = setTimeout(
+    () => {
+      try {
+        child.kill();
+      } catch {
+        // Owned child cleanup is best-effort after expiry.
+      }
+    },
+    Math.max(1000, Math.min(65000, item.expires - Date.now() + 1000)),
+  );
+  result.then(
+    () => clearTimeout(timeout),
+    () => clearTimeout(timeout),
+  );
+  return {
+    result,
+    cancel: () => {
+      clearTimeout(timeout);
+      try {
+        child.kill();
+      } catch {
+        // Owned child cleanup is best-effort on cancel.
+      }
+    },
+  };
+}
+
+export function createApprovalNotifier(options: {
+  pending: () => Promise<ApprovalItem[]>;
+  decide: (id: string, choice: ApprovalChoice) => Promise<void>;
+  show?: typeof showNativeApproval;
+  onError?: () => void;
+  onShown?: () => void;
+  interval?: number;
+}) {
+  const {
+    pending,
+    decide,
+    show = showNativeApproval,
+    onError = () => {},
+    onShown = () => {},
+    interval = 350,
+  } = options;
+  let active: { id: string; handle: ReturnType<typeof showNativeApproval> } | null = null;
+  let busy = false;
+  let closed = false;
+  const attempted = new Set<string>();
+  async function tick() {
+    if (closed || busy) return;
+    busy = true;
+    try {
+      const items = await pending();
+      if (closed) return;
+      const ids = new Set(items.map((x) => x.id));
+      for (const id of attempted) if (!ids.has(id)) attempted.delete(id);
+      if (active && !ids.has(active.id)) {
+        active.handle.cancel();
+        active = null;
+      }
+      if (active) return;
+      const item = items.find((x) => !attempted.has(x.id));
+      if (!item) return;
+      attempted.add(item.id);
+      let handle: ReturnType<typeof showNativeApproval>;
+      try {
+        handle = show(item, {
+          onShown: () => {
+            if (!closed) onShown();
+          },
+        });
+      } catch {
+        onError();
+        return;
+      }
+      const current = { id: item.id, handle };
+      active = current;
+      Promise.resolve(handle.result)
+        .then(
+          async (choice) => {
+            if (closed || active !== current) return;
+            if ((item.choices as string[]).includes(choice)) await decide(item.id, choice);
+          },
+          () => {
+            if (!closed && active === current) onError();
+          },
+        )
+        .finally(() => {
+          if (active === current) active = null;
+        });
+    } catch {
+      onError();
+    } finally {
+      busy = false;
+    }
+  }
+  const timer = setInterval(() => void tick(), interval);
+  timer.unref();
+  return {
+    async tick() {
+      await tick();
+    },
+    stop() {
+      closed = true;
+      clearInterval(timer);
+      if (active) active.handle.cancel();
+      active = null;
+    },
+  };
+}

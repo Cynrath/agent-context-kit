@@ -1,0 +1,104 @@
+import { describe, expect, it } from "vitest";
+import {
+  type ApprovalItem,
+  createApprovalNotifier,
+  showNativeApproval,
+} from "../../../packages/desktop/src/native-approval.js";
+
+function item(id: string): ApprovalItem {
+  return {
+    id,
+    action: "READ FILE",
+    target: "fixture",
+    preview: "Read-only fixture",
+    choices: ["deny", "once"],
+    expires: Date.now() + 60000,
+  };
+}
+
+describe("ackit desktop native approval channel", () => {
+  it("notifier queues once, passes the approved choice, cancels stale dialogs", async () => {
+    const items = [item("a".repeat(48)), item("b".repeat(48))];
+    const shown: {
+      id: string;
+      resolve: (c: "deny" | "once") => void;
+      reject: (e: Error) => void;
+    }[] = [];
+    const decisions: [string, string][] = [];
+    const cancelled: string[] = [];
+    let errors = 0;
+    const notifier = createApprovalNotifier({
+      interval: 60000,
+      pending: async () => [...items],
+      decide: async (id, choice) => {
+        decisions.push([id, choice]);
+        const at = items.findIndex((x) => x.id === id);
+        if (at >= 0) items.splice(at, 1);
+      },
+      show: (shownItem) => {
+        let resolve!: (c: "deny" | "once") => void;
+        let reject!: (e: Error) => void;
+        const result = new Promise<"deny" | "once">((a, b) => {
+          resolve = a;
+          reject = b;
+        });
+        shown.push({ id: shownItem.id, resolve, reject });
+        return { result, cancel: () => void cancelled.push(shownItem.id) };
+      },
+      onError: () => {
+        errors++;
+      },
+    });
+    try {
+      const pause = () => new Promise((r) => setImmediate(r));
+      await notifier.tick();
+      await notifier.tick();
+      expect(shown).toHaveLength(1);
+      shown[0]?.resolve("once");
+      await pause();
+      expect(decisions).toEqual([[`${"a".repeat(48)}`, "once"]]);
+      await notifier.tick();
+      expect(shown[1]?.id).toBe("b".repeat(48));
+      items.length = 0;
+      await notifier.tick();
+      expect(cancelled).toEqual(["b".repeat(48)]);
+      shown[1]?.resolve("once");
+      await pause();
+      expect(decisions).toHaveLength(1);
+      items.push(item("c".repeat(48)));
+      await notifier.tick();
+      shown[2]?.reject(new Error("no desktop"));
+      await pause();
+      await notifier.tick();
+      expect(shown).toHaveLength(3);
+      expect(errors).toBe(1);
+    } finally {
+      notifier.stop();
+    }
+  });
+
+  it.runIf(process.platform !== "win32")("refuses to spawn without a verified helper", () => {
+    expect(() => showNativeApproval(item("d".repeat(48)))).toThrow(/preparation/i);
+  });
+
+  it.runIf(process.platform === "win32")(
+    "never auto-approves: headless rejects, visible resolves deny-only",
+    { timeout: 30000 },
+    async () => {
+      const handle = showNativeApproval(item("e".repeat(48)), { validateShown: true });
+      try {
+        const outcome = await handle.result.then(
+          (value) => ({ value }),
+          (error: Error) => ({ error }),
+        );
+        if ("value" in outcome) {
+          expect(outcome.value).toBe("deny");
+        } else {
+          expect(outcome.error.message).toMatch(/visible window|failed after opening/i);
+        }
+      } finally {
+        handle.cancel();
+      }
+    },
+  );
+});

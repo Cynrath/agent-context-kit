@@ -31,6 +31,7 @@
     "prepare-native": "node ./scripts/prepare-native.mjs"
   },
   "dependencies": {
+    "@cynrath/ackit-local-tools": "workspace:*",
     "zod": "^4.6.7"
   }
 }

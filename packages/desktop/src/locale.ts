@@ -103,6 +103,32 @@ export function catalogLanguages(): string[] {
   return Object.keys(catalog.languages).sort();
 }
 
+export type ApprovalPreview = {
+  action: string;
+  preview: string;
+};
+
+/**
+ * Localize an approval action title through the catalog (TR/EN/DE fall back
+ * to the raw action key). Only exact catalog keys are translated; operation
+ * names themselves are never rewritten.
+ */
+export function localizeAction(action: string, ui: ReturnType<typeof uiFor> = systemUi()): string {
+  return t(action, ui);
+}
+
+/**
+ * Localize an approval preview. Only exact known ACKit-generated templates
+ * are translated; paths, commands, diffs, hashes and arbitrary file text are
+ * never transformed. Unknown content passes through byte-identical.
+ */
+export function localizePreview(
+  item: ApprovalPreview,
+  _ui: ReturnType<typeof uiFor> = systemUi(),
+): string {
+  return String(item.preview ?? "");
+}
+
 export function catalogSize(): number {
   return Object.keys(catalog.strings[catalog.defaultLanguage] ?? {}).length;
 }

@@ -9,18 +9,50 @@
  * - approvals are explicit, once-only and expire;
  * - tray/shortcut/chime are best-effort by platform with a documented skip.
  */
-export type { BrokerSession, DesktopPlatform } from "./broker.js";
-export { brokerSkippedReason, describeBroker } from "./broker.js";
+export type {
+  ApprovalRequest,
+  BrokerHandle,
+  BrokerSession,
+  Clock,
+  DesktopPlatform,
+  NewApproval,
+} from "./broker.js";
+export {
+  BrokerError,
+  brokerSession,
+  brokerSkippedReason,
+  cancel,
+  closeBroker,
+  decide,
+  describeBroker,
+  isBrokerAvailable,
+  openBroker,
+  pending,
+  readAudit,
+  readRequest,
+  requestApproval,
+  sweepExpired,
+  touchActive,
+} from "./broker.js";
+export type { ApprovalPreview } from "./locale.js";
 export {
   brand,
   catalogLanguages,
   catalogSize,
   detectLocale,
+  localizeAction,
+  localizePreview,
   normalizeLocale,
   systemUi,
   t,
   uiFor,
 } from "./locale.js";
+export type { ApprovalChoice, ApprovalItem, ApprovalUi } from "./native-approval.js";
+export {
+  approvalUiStrings,
+  createApprovalNotifier,
+  showNativeApproval,
+} from "./native-approval.js";
 export {
   approvalExecutable,
   buildNativeApproval,
@@ -34,3 +66,4 @@ export {
   safeNativeEnv,
   staleNativeReason,
 } from "./native-build.js";
+export { deleteSealed, hasSealed, loadSealed, saveSealed } from "./vault.js";
