@@ -1,14 +1,14 @@
 ---
 id: "TASK-0112"
 title: "Integrate offline Desktop and permission-gated local tools"
-status: active
+status: completed
 schemaVersion: 2
 dependencies:
   - "TASK-0111"
 decisionRefs:
   - "docs/decisions/ADR-0036-local-mcp-workspace-and-permission-boundary.md"
 createdAt: "2026-11-27"
-completedAt: null
+completedAt: 2026-11-27
 ---
 
 ## Purpose
