@@ -17,6 +17,7 @@
   },
   "files": [
     "dist",
+    "assets",
     "README.md",
     "LICENSE",
     "THIRD-PARTY-NOTICES.md"

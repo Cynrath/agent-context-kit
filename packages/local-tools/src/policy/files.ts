@@ -111,7 +111,13 @@ export async function filePolicy(core: LocalCore, request: Args): Promise<unknow
           const row = { name: item, type: st.isDirectory() ? "directory" : "file" };
           const idx = total++;
           if (idx < offset || full) continue;
-          const cost = JSON.stringify(row).replace(/[-￿]/g, "\\u0000").length + 2;
+          const raw = JSON.stringify(row);
+          // Conservative worst-case UTF-16 JSON escaping budget: each unit
+          // at/above U+007F counts as a 6-char escape (no control literals).
+          let cost = raw.length + 2;
+          for (let u = 0; u < raw.length; u++) {
+            if ((raw.charCodeAt(u) as number) >= 0x7f) cost += 5;
+          }
           if (entries.length >= limit || used + cost > 512 * 1024) {
             full = true;
             continue;

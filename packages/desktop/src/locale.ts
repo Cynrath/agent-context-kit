@@ -1,0 +1,108 @@
+/**
+ * ACKit desktop locale catalog (offline, provider-neutral).
+ *
+ * Ported from reviewed `chatgpt-local-mcp` `control/i18n.mjs` +LC
+ * `control/locales/catalog.json` (MIT, Eduard Ruzga and Desktop Commander
+ * Contributors). Deliberate differences (ADR-0036):
+ * - brand is `ACKit`;
+ * - 26 tunnel/hosted-transport/provider-credential preview labels are
+ *   excluded (their features do not exist in the offline profile; see
+ *   THIRD-PARTY-NOTICES.md). `t()` falls back to the key for unknown labels.
+ * - `localizeAction`/`localizePreview` tunnel templates are not ported; the
+ *   managed approval previews are provider-neutral by construction and paths,
+ *   commands, diffs, hashes and file text are never transformed.
+ */
+
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
+type Catalog = {
+  brand: string;
+  defaultLanguage: string;
+  languages: Record<string, string>;
+  strings: Record<string, Record<string, string>>;
+};
+
+function loadCatalog(): Catalog {
+  const file = new URL("../assets/locales/catalog.json", import.meta.url);
+  return JSON.parse(readFileSync(file, "utf8")) as Catalog;
+}
+
+const catalog: Catalog = loadCatalog();
+
+export const brand: string = catalog.brand;
+
+export function normalizeLocale(value: unknown): string {
+  const base = String(value ?? "")
+    .trim()
+    .toLowerCase()
+    .split(/[-_.@]/)[0];
+  return Object.hasOwn(catalog.languages, base ?? "") ? (base as string) : catalog.defaultLanguage;
+}
+
+export function detectLocale(env: NodeJS.ProcessEnv = process.env): string {
+  if (process.platform === "win32") {
+    try {
+      const win = env["SystemRoot"] ?? env["SYSTEMROOT"] ?? "C:\\Windows";
+      const r = spawnSync(
+        path.join(win, "System32", "reg.exe"),
+        ["query", "HKCU\\Control Panel\\Desktop", "/v", "PreferredUILanguages"],
+        {
+          encoding: "utf8",
+          windowsHide: true,
+          timeout: 3000,
+        },
+      );
+      const match = r.stdout?.match(/REG_MULTI_SZ\s+([a-z]{2,3}(?:-[a-z0-9]+)*)/i);
+      if (match?.[1]) return normalizeLocale(match[1]);
+    } catch {
+      // fall through to env/Intl detection
+    }
+  }
+  if (process.platform === "darwin") {
+    try {
+      const r = spawnSync("/usr/bin/defaults", ["read", "-g", "AppleLanguages"], {
+        encoding: "utf8",
+        timeout: 3000,
+      });
+      const match = r.stdout?.match(/\(\s*"?([a-z]{2,3}(?:[-_][a-z0-9]+)*)/i);
+      if (match?.[1]) return normalizeLocale(match[1]);
+    } catch {
+      // fall through
+    }
+  }
+  return normalizeLocale(
+    env["LC_ALL"] ??
+      env["LC_MESSAGES"] ??
+      env["LANG"] ??
+      Intl.DateTimeFormat().resolvedOptions().locale,
+  );
+}
+
+export function uiFor(locale: string = detectLocale()): {
+  brand: string;
+  language: string;
+  strings: Record<string, string>;
+} {
+  const language = normalizeLocale(locale);
+  return { brand, language, strings: catalog.strings[language] ?? {} };
+}
+
+let current: ReturnType<typeof uiFor> | undefined;
+export function systemUi(): ReturnType<typeof uiFor> {
+  current ??= uiFor();
+  return current;
+}
+
+export function t(key: string, ui: ReturnType<typeof uiFor> = systemUi()): string {
+  return Object.hasOwn(ui.strings, key) ? (ui.strings[key] as string) : key;
+}
+
+export function catalogLanguages(): string[] {
+  return Object.keys(catalog.languages).sort();
+}
+
+export function catalogSize(): number {
+  return Object.keys(catalog.strings[catalog.defaultLanguage] ?? {}).length;
+}

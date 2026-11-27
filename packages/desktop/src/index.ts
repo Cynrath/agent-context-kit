@@ -1,5 +1,5 @@
 /**
- * ACKit desktop broker contract (boundary only).
+ * ACKit desktop broker contract + offline locale catalog.
  *
  * Full native helpers (approval popup, tray, shortcut, DPAPI vault, locale
  * catalog, transactional update/rollback) land with the native verification
@@ -9,19 +9,15 @@
  * - approvals are explicit, once-only and expire;
  * - tray/shortcut/chime are best-effort by platform with a documented skip.
  */
-export type DesktopPlatform = "win32" | "darwin" | "linux";
-
-export type BrokerSession = {
-  approvalDir: string;
-  active: boolean;
-  platform: DesktopPlatform;
-};
-
-export function describeBroker(session: BrokerSession): string {
-  return `ackit-desktop broker (${session.platform}, ${session.active ? "active" : "inactive"}): ${session.approvalDir}`;
-}
-
-export function brokerSkippedReason(platform: string, visible: boolean): string {
-  if (visible) return "";
-  return `native ${platform} UI verification skipped (no visible session); broker contract holds headless`;
-}
+export type { BrokerSession, DesktopPlatform } from "./broker.js";
+export { brokerSkippedReason, describeBroker } from "./broker.js";
+export {
+  brand,
+  catalogLanguages,
+  catalogSize,
+  detectLocale,
+  normalizeLocale,
+  systemUi,
+  t,
+  uiFor,
+} from "./locale.js";
