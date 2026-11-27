@@ -1,4 +1,4 @@
-/** ACKit local-tools public surface (policy + offline documents). */
+/** ACKit local-tools public surface (policy + offline documents + processes). */
 
 export * from "./documents/index.js";
 export type { ProcessResult } from "./policy/commands.js";
@@ -61,3 +61,4 @@ export {
   validateTokens,
   withRuleLock,
 } from "./policy/settings.js";
+export * from "./process/index.js";

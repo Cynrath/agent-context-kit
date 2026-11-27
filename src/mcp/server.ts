@@ -16,6 +16,7 @@ import { getPackageIdentity } from "../shared/version.js";
 import { registerManagedTools } from "./managed.js";
 import { registerManagedDocumentTools } from "./managed-documents.js";
 import { registerManagedFileTools } from "./managed-fileops.js";
+import { registerManagedProcessTools } from "./managed-process.js";
 import { buildProjectPack, registerProjectQueries } from "./project-tools.js";
 import { createToolRegistry } from "./tool-registry.js";
 import { bindMcpWorkspace } from "./workspace.js";
@@ -388,6 +389,7 @@ export async function createAckitMcpServer(
   await registerManagedTools(registry, workspace);
   await registerManagedDocumentTools(registry, workspace);
   await registerManagedFileTools(registry, workspace);
+  await registerManagedProcessTools(registry, workspace);
 
   server.resource(
     "workspace-capabilities",

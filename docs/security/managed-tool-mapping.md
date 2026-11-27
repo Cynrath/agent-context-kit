@@ -2,8 +2,8 @@
 
 Status: working record for TASK-0112. Counts are observed via `tools/list`
 over the real SDK transport (InMemoryTransport pair, same protocol as stdio):
-direct profile **22 tools**, managed profile **37 tools**
-(22 project + 3 workflow/task + 7 document/text + 5 file/search).
+direct profile **22 tools**, managed profile **43 tools**
+(22 project + 3 workflow/task + 7 document/text + 5 file/search + 6 process).
 
 Source reference: `chatgpt-local-mcp` isolated baseline — 26 advertised
 capabilities (25 static `allTools` + 1 legacy policy-driven slot), exercised
@@ -13,11 +13,11 @@ connections; nothing here claims remote ChatGPT compatibility.
 
 Observed 2026-11-27 (Windows x64, Node 26.13.1, `pnpm build` 0, disposable
 fixtures, isolated approval/state dirs): built `dist/mcp/stdio.js` child
-process over real stdio (`ACKIT_ROOT` + managed env) lists **37 tools** and
+process over real stdio (`ACKIT_ROOT` + managed env) lists **43 tools** and
 `ackit_task_doctor` returns without error; without managed env the same entry
 lists the 22 project tools (existing `stdio-smoke` suite).
 
-## Retained with permission gating (10 full, 2 partial)
+## Retained with permission gating (16 full, 2 partial)
 
 | Source capability | Integrated managed tool(s) | Deliberate difference |
 |---|---|---|
@@ -33,26 +33,26 @@ lists the 22 project tools (existing `stdio-smoke` suite).
 | `get_file_info` | `ackit_doc_read` | metadata for txt/xlsx/docx/pdf; other extensions refused by `READ_EXT` |
 | `edit_block` (text) | `ackit_text_write` | full-content digest gate instead of substring sessions |
 | `edit_block` (docx) | `ackit_doc_edit_docx` | exhausts **all** header/footer parts incl. `header4+` (regression covered) |
+| `start_process` | `ackit_process_start` | exact argv tokens (`shell: false`), PATH-resolved program, controlled env, wait ceiling |
+| `read_process_output` | `ackit_process_read` | owned sessions only, paginated, origin revalidated |
+| `interact_with_process` | `ackit_process_interact` | bounded input, origin + permission rechecked, no shell |
+| `force_terminate` | `ackit_process_terminate` | owned tree kill (taskkill /T /F, POSIX SIGTERM→SIGKILL), revoke disposes |
+| `kill_process` | `ackit_process_kill` | owned sessions only; arbitrary-PID kill excluded as DoS surface |
+| `list_sessions` | `ackit_process_list` | owned sessions only; system-wide `list_processes` excluded (enumeration risk) |
 | legacy `ackit` bridge | `ackit_workflow_advance`, `ackit_workflow_verify`, `ackit_task_doctor` | typed canonical transitions only; no `force`, no generic CLI bridge |
 | `get_config` (read) | `ackit_doctor` (config health subset) | no live operator config surface |
 
-## Excluded by design (7)
+## Excluded by design (8)
 
 `set_config_value` (live operator mutation), `get_usage_stats`,
 `get_recent_tool_calls` (usage telemetry/operator history — ACKit evidence and
 audit logs are the project equivalent), `give_feedback_to_desktop_commander`
 (upstream widget), `get_more_search_results` / `stop_search` / `list_searches`
-(no persistent search sessions; `ackit_search` is one-shot).
+(no persistent search sessions; `ackit_search` is one-shot), `list_processes`
+(system-wide enumeration; owned `ackit_process_list` covers the retained need).
 
-## Pending terminal-manager port (7)
-
-`start_process`, `read_process_output`, `interact_with_process`,
-`force_terminate`, `list_sessions`, `list_processes`, `kill_process` share one
-process-lifecycle dependency (`terminal-manager` + exact-argv authorization +
-session ownership). Policy (`authorizeCommand`, `sessionPolicy`, exact argv,
-deny/ask/allow precedence, controlled environment, timeout/output bounds) is
-ported and unit-tested; the lifecycle runtime and its MCP exposure land next.
-No write capability is advertised without its enforcement.
+Shell REPLs, shell discovery, process-state heuristics and telemetry from the
+source lifecycle are not ported (ADR-0036: exact argv only).
 
 ## ACKit-native additions (no source equivalent)
 
