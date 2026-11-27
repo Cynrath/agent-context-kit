@@ -1,7 +1,7 @@
 ---
 id: "TASK-0116"
 title: "Port real ACKit Desktop native lifecycle and broker"
-status: pending
+status: active
 schemaVersion: 2
 dependencies:
   - "TASK-0115"
@@ -40,7 +40,7 @@ Source of truth: `<local-source-checkout>` revision `c399fd3` (read-only): `cont
 
 ## Implementation checklist
 
-- [ ] Execute and verify the scoped work.
+- [~] Execute and verify the scoped work.
 
 ## Acceptance criteria
 

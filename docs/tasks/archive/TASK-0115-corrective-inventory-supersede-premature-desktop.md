@@ -1,13 +1,13 @@
 ---
 id: "TASK-0115"
 title: "Corrective inventory: supersede premature desktop/context claims and plan real native port"
-status: active
+status: completed
 schemaVersion: 2
 dependencies:
   - "TASK-0112"
   - "TASK-0113"
 createdAt: "2026-11-27"
-completedAt: null
+completedAt: 2026-11-27
 ---
 
 ## Purpose
@@ -48,9 +48,9 @@ Verified trigger (2026-11-27, branch `feat/unified-local-toolkit` HEAD `457513c`
 
 ## Acceptance criteria
 
-- [ ] AC-001 Inventory: canonical reference lists every source tool + native helper with source path, destination path, status, and test/behavior delta; counts reconcile (25 static + 1 legacy, not hand-waved 26) and every prior 8-exclusion is re-justified or reopened.
-- [ ] AC-002 Correction: TASK-0112/TASK-0113 premature claims are explicitly marked superseded with links; new task chain 0115→0116→0117→0118→0114 is validated by `task doctor` with no dependency cycle; plan commit precedes any implementation commit.
-- [ ] AC-003 Hygiene: `task doctor` OK, `evidence validate TASK-0115` 3/3 after evidence sync, `git diff --check` 0, no secrets/paths/branding leakage in new docs.
+- [x] AC-001 Inventory: canonical reference lists every source tool + native helper with source path, destination path, status, and test/behavior delta; counts reconcile (25 static + 1 legacy, not hand-waved 26) and every prior 8-exclusion is re-justified or reopened.
+- [x] AC-002 Correction: TASK-0112/TASK-0113 premature claims are explicitly marked superseded with links; new task chain 0115→0116→0117→0118→0114 is validated by `task doctor` with no dependency cycle; plan commit precedes any implementation commit.
+- [x] AC-003 Hygiene: `task doctor` OK, `evidence validate TASK-0115` 3/3 after evidence sync, `git diff --check` 0, no secrets/paths/branding leakage in new docs.
 
 ## Test steps
 
@@ -70,11 +70,26 @@ Revert the plan commit(s) newest-first (`git revert`); task graph returns to 011
 
 ## Completion notes
 
-IN PROGRESS — plan commit `f08bc11` (task graph + specs) precedes all
-implementation per task-first rule. Canonical inventory
-`docs/security/corrective-inventory.md` drafted (25 static + 1 legacy source
-slots reconciled; native gap table confirms Approval/tray/vault/lifecycle
-missing; supersession record written); ADR-0036 addendum records the
-correction. Evidence: AC-001 + AC-002 verified (`evidence show TASK-0115`);
-AC-003 pending final hygiene + validate after this commit. TASK-0116+
-implementation not started.
+Completed 2026-11-27 on branch `feat/unified-local-toolkit` (Windows x64,
+Node 26.13.1, pnpm 11.22.0 via session-local pinned prefix).
+
+- Plan commit `f08bc11`: task graph corrected (TASK-0114 blocked final gate on
+  TASK-0115→0116→0117→0118; single-active restored; `task doctor` OK).
+- Inventory commit `3a42b04`: `docs/security/corrective-inventory.md` (25
+  static + 1 legacy source slots reconciled against `server.ts` registration;
+  native gap table confirms Approval/tray/vault/lifecycle absent — only the
+  17-line headless broker contract exists; policy module table; context
+  growth figures recorded without reduction claims) + ADR-0036 addendum.
+  Source checkout `c399fd3` verified clean and untouched (read-only); live
+  install untouched; archived TASK-0112/0113 unedited (superseded by
+  reference in §5 of the inventory).
+- Gates observed: `task doctor` OK (single active), `git diff --check` 0,
+  `check-text-hygiene` clean (3 files), working tree clean at commit,
+  `evidence validate TASK-0115` complete (AC-001 static-analysis, AC-002 git,
+  AC-003 static-analysis; manual refs supplementary only).
+- Code-affecting suites not re-run: both commits are docs/task-graph only
+  (no `src/`, `packages/*/src`, manifest, or lockfile change); last full
+  suite state at `457513c` (139/139 files, 840 passed, 3 skipped) stands
+  state-bound for code. Full matrix re-runs in TASK-0116+ after
+  implementation changes.
+- Next: TASK-0116 (real Desktop native lifecycle + broker).
