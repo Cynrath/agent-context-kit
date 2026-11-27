@@ -1,11 +1,15 @@
 ---
 id: "TASK-0114"
 title: "Verify and review the integrated offline toolkit"
-status: active
+status: blocked
 schemaVersion: 2
 dependencies:
   - "TASK-0112"
   - "TASK-0113"
+  - "TASK-0115"
+  - "TASK-0116"
+  - "TASK-0117"
+  - "TASK-0118"
 createdAt: "2026-11-27"
 completedAt: null
 ---
@@ -33,7 +37,7 @@ Prove compatibility, platform and authorization claims before considering any se
 
 ## Implementation checklist
 
-- [~] Execute and verify the scoped work.
+- [!] Execute and verify the scoped work. (Blocked 2026-11-27: held for corrective chain TASK-0115→0116→0117→0118; resumes as final gate after dependencies verify.)
 
 ## Acceptance criteria
 
