@@ -97,6 +97,17 @@ Status 2026-11-27 after corrective chain TASK-0115→0116→0117→0118
      without the session-local pinned prefix); all green runs above use
      `$env:TEMP\ackit-baseline-pnpm-11.22.0\node_modules\.bin` with the
      pinned 11.22.0 — no global change made.
+- Round-5 final matrix additions (final tree, session-local toolchain):
+  `pnpm install --frozen-lockfile` 0 · `gen:schemas` no drift ·
+  extension lint/typecheck/build 0 with 8 unit tests passing (prior record
+  said 7; observed 8) · `pnpm run smoke:action` PASS (external consumer:
+  scan/optimize/drift thresholds, SARIF) · `skills validate` 4/0 ·
+  `sync --check` exits 1 on pre-existing ownership refusals only
+  (AGENTS.md/CLAUDE.md/copilot-instructions.md have no managed block;
+  correctly refused per REQ-GOV-008, not modified) · `drift check-active`
+  clean · source checkout `c399fd3` clean · `master` at `874c553`
+  untouched · branch diff branding sweep clean (only required MIT
+  provenance comments and deliberate-difference notes).
 - Prior premature-completion record (TASK-0112 native half, TASK-0113
   efficiency claim) is explicitly superseded by TASK-0115+ with the audit
   trail preserved; archived records unedited.
