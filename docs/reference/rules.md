@@ -27,16 +27,28 @@ credential-shaped literals, root escapes).
 
 ## Suppression
 
-Inline marker on the finding's line or the line above:
+Use an exact rule ID and write a reason in a comment on the finding's line or
+the line immediately above it.
 
 ```
 # ackit-ignore:ACKIT003 reviewed: vendor sample, rotated upstream
 app_password = redacted-sample-value
 ```
 
-Suppressed findings keep `suppressed: true` + reason AND emit a visible
-ACKIT099 advisory that cannot itself be suppressed. File-level excludes come
-from config `scan.exclude`; policy-level suppressions require a reason and
-support expiry (see policy docs).
+The matcher reads `#` comments in dotenv files, `//` and `/* … */`
+comments in JavaScript, TypeScript and JSONC, and standalone HTML comments
+outside Markdown code fences. Multiple IDs must be comma-separated. Markers
+in unsupported formats and quoted data do not grant suppression. Invalid,
+unknown and unused eligible comments emit distinct diagnostics. Move older
+directives to a supported comment and add a reason if needed, or use a scoped
+policy suppression with reason and expiry.
+
+Applied directives keep the original finding and fingerprint with
+`suppressed: true`. Each application emits a non-suppressible ACKIT099
+advisory. The original and advisory stay visible in machine-readable reports.
+Terminal output shows their counts separately. Markdown, HTML, JSON and SARIF
+retain detail. The advisory is informational unless policy explicitly enables
+ACKIT099 or overrides its severity. Then it is checked against the effective
+severity threshold.
 
 Deterministic ordering everywhere: relativePath → ruleId → line → column.

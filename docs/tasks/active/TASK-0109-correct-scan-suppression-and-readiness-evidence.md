@@ -1,7 +1,7 @@
 ---
 id: "TASK-0109"
 title: "Correct scan suppression and Readiness evidence"
-status: pending
+status: active
 schemaVersion: 2
 dependencies:
   - "TASK-0108"
@@ -41,7 +41,7 @@ Give users consistent security gates and visible suppression audits. Make Readin
 
 ## Implementation checklist
 
-- [ ] Execute and verify the scoped work.
+- [~] Execute and verify the scoped work.
 
 ## Acceptance criteria
 

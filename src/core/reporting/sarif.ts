@@ -1,5 +1,6 @@
 import { getPackageIdentity } from "../../shared/version.js";
 import type { OptimizeSuggestion } from "../context/optimize.js";
+import { SUPPRESSION_ADVISORY_ID } from "../scanner/rules/catalog.js";
 import type { Finding } from "../scanner/types.js";
 
 /** Shared SARIF projection; optimizer categories are also valid properties. */
@@ -89,10 +90,27 @@ export function renderSarif(
         }
       : {}),
     fingerprints: { "ackit/v1": finding.fingerprint },
+    ...(finding.suppressed
+      ? {
+          suppressions: [
+            {
+              kind: finding.suppressionReason?.startsWith("inline ") ? "inSource" : "external",
+              status: "accepted",
+              ...(finding.suppressionReason ? { justification: finding.suppressionReason } : {}),
+            },
+          ],
+        }
+      : {}),
     properties: {
       severity: finding.severity,
       category: finding.category,
       suppressed: finding.suppressed,
+      classification:
+        finding.ruleId === SUPPRESSION_ADVISORY_ID
+          ? "suppression-audit"
+          : finding.suppressed
+            ? "suppressed"
+            : "active",
       ...(finding.suppressionReason !== null
         ? { suppressionReason: finding.suppressionReason }
         : {}),

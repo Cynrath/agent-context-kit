@@ -19,6 +19,7 @@ The programmatic SDK is the single supported import for embedding ACKit in Node.
 | `evaluateRulePacks(effectivePacks, context)` | function | Evaluates loaded declarative rules against repository files/configuration (exported since v0.2.0). |
 | `loadRulePacks(root, rulePackPaths)` | function | Loads the explicit repository-relative rule-pack paths. |
 | `scoreRepository(inputs, opts?)` | function | Scores collected graph/pack/scan/skills/policy/task inputs (exported since v0.2.0). |
+| `inspectRepository(root, opts?)` | async function | Returns the configured scan, active/suppressed/audit groups and the same Readiness projection as CLI. An unavailable assessment is `null`. |
 | `detectProfiles`, `loadBuiltInProfiles`, `resolveProfile` | functions | Stack/profile detection and resolution. |
 | `ProfileSchema` | constant | Stack-profile zod schema. |
 | `READINESS_ENGINE_VERSION` | constant | Readiness engine version marker. |

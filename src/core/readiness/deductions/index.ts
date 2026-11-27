@@ -1,3 +1,4 @@
+import { normalizeRelativePath } from "../../filesystem/paths.js";
 import type { Deduction, ReadinessInputs } from "../types.js";
 import { collectContextDeductions } from "./context.js";
 import { collectInstructionDeductions } from "./instructions.js";
@@ -9,12 +10,27 @@ import { collectTaskDeductions } from "./tasks.js";
 
 export function collectAllDeductions(inputs: ReadinessInputs): Deduction[] {
   const out: Deduction[] = [];
-  out.push(...collectInstructionDeductions(inputs.graph));
+  const instructions = collectInstructionDeductions(inputs.graph);
+  const instructionDuplicate = instructions.find(
+    (item) => item.id === "READINESS-INST-DUPLICATE-001",
+  );
+  out.push(...instructions);
   out.push(...collectSecurityDeductions(inputs.scan));
-  out.push(...collectContextDeductions(inputs.pack as never));
-  out.push(...collectTaskDeductions(inputs.tasks as never));
-  out.push(...collectSkillDeductions(inputs.skills as never));
-  out.push(...collectPolicyDeductions(inputs.policy as never));
+  out.push(
+    ...collectContextDeductions(inputs.pack).filter((item) => {
+      if (!instructionDuplicate || item.id !== "READINESS-CTX-DUPLICATE-001") return true;
+      const original = item.evidence.excerpt?.slice("duplicate of ".length);
+      return !(
+        (item.evidence.relativePath === instructionDuplicate.evidence.relativePath &&
+          original === instructionDuplicate.evidence.excerpt) ||
+        (item.evidence.relativePath === instructionDuplicate.evidence.excerpt &&
+          original === instructionDuplicate.evidence.relativePath)
+      );
+    }),
+  );
+  out.push(...collectTaskDeductions(inputs.tasks));
+  out.push(...collectSkillDeductions(inputs.skills));
+  out.push(...collectPolicyDeductions(inputs.policy));
 
   // Cap deductions per category at 500 (keep highest severity)
   const byCategory = new Map<string, Deduction[]>();
@@ -53,11 +69,12 @@ export function collectAllDeductions(inputs: ReadinessInputs): Deduction[] {
   // Also redact excerpts
   for (const d of capped) {
     // Validate relativePath is POSIX and not absolute
-    if (isAbsolutePath(d.evidence.relativePath)) {
-      throw new Error(`absolute path in evidence: ${d.evidence.relativePath}`);
+    const normalized = normalizeRelativePath(d.evidence.relativePath);
+    if (!normalized.ok || /^[A-Za-z]:/.test(d.evidence.relativePath)) {
+      throw new Error("Readiness evidence must be repository-relative.");
     }
-    d.evidence.relativePath = toPosix(d.evidence.relativePath);
-    if (d.evidence.excerpt) d.evidence.excerpt = redactExcerpt(d.evidence.excerpt.slice(0, 200));
+    d.evidence.relativePath = normalized.value || ".";
+    if (d.evidence.excerpt) d.evidence.excerpt = redactExcerpt(d.evidence.excerpt);
     // Ensure points matches severity table (allow variants already)
     // Validate id pattern
     if (!/^READINESS-[A-Z]+-[A-Z0-9-]+$/.test(d.id)) {
@@ -97,18 +114,4 @@ function categoryOrder(cat: string): number {
 function severityRank(s: string): number {
   const map: Record<string, number> = { critical: 5, high: 4, medium: 3, low: 2, info: 1 };
   return map[s] ?? 0;
-}
-
-function toPosix(p: string): string {
-  return p.split("\\").join("/");
-}
-
-function isAbsolutePath(p: string): boolean {
-  return (
-    /^[A-Z]:\\/.test(p) ||
-    p.startsWith("/") ||
-    p.startsWith("\\") ||
-    /^\\\\\?\\/.test(p) ||
-    /^[A-Z]:\//.test(p)
-  );
 }

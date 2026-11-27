@@ -37,7 +37,7 @@ export const ackit001TokenFormats: ScanRule = {
             severity: this.severity,
             category: this.category,
             message: `possible ${token.label} detected`,
-            offset: offsetOfLine(content, view.lineNumber) + (match.index ?? 0),
+            offset: view.offset + (match.index ?? 0),
             rawEvidence: match[0],
             remediation: this.remediation,
             documentationKey: this.documentationKey,
@@ -104,7 +104,7 @@ export const ackit003GenericCredentialAssignment: ScanRule = {
           severity: this.severity,
           category: this.category,
           message: "credential-like assignment with literal value",
-          offset: offsetOfLine(content, view.lineNumber) + (match.index ?? 0),
+          offset: view.offset + (match.index ?? 0),
           rawEvidence:
             valueGroup.length >= 6 ? `${match[1] ?? "key"}=${valueGroup}` : view.text.trim(),
           remediation: this.remediation,
@@ -137,7 +137,7 @@ export const ackit004ConnectionString: ScanRule = {
           severity: this.severity,
           category: this.category,
           message: "connection string with embedded credentials",
-          offset: offsetOfLine(content, view.lineNumber) + (match.index ?? 0),
+          offset: view.offset + (match.index ?? 0),
           rawEvidence: match[0],
           remediation: this.remediation,
           documentationKey: this.documentationKey,
@@ -168,7 +168,7 @@ export const ackit005EntropyAssisted: ScanRule = {
           severity: this.severity,
           category: this.category,
           message: "high-entropy quoted literal may be a secret (advisory confidence)",
-          offset: offsetOfLine(content, view.lineNumber) + (match.index ?? 0),
+          offset: view.offset + (match.index ?? 0),
           rawEvidence: match[2],
           remediation: this.remediation,
           documentationKey: this.documentationKey,
@@ -185,13 +185,4 @@ function looksHighEntropy(value: string): boolean {
   const hasUpper = /[A-Z]/.test(value);
   const hasLower = /[a-z]/.test(value);
   return unique >= 16 && (hasDigit ? 1 : 0) + (hasUpper ? 1 : 0) + (hasLower ? 1 : 0) >= 2;
-}
-
-function offsetOfLine(content: string, lineNumber: number): number {
-  let offset = 0;
-  const lines = content.split(/\r?\n/);
-  for (let index = 0; index < lineNumber - 1 && index < lines.length; index += 1) {
-    offset += (lines[index]?.length ?? 0) + 1;
-  }
-  return offset;
 }

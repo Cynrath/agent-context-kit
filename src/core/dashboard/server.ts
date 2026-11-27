@@ -1,13 +1,11 @@
 import { createHash } from "node:crypto";
 import http from "node:http";
 import path from "node:path";
-import { buildContextPack } from "../context/pack.js";
 import { resolveRepositoryRoot } from "../filesystem/root.js";
 import { buildInstructionGraph } from "../instructions/graph.js";
-import { scoreRepository } from "../readiness/index.js";
+import { assessRepositoryReadiness } from "../readiness/orchestrate.js";
 import { assertBindableHost } from "../reporting/serve.js";
 import { executeConfiguredScan } from "../scanner/orchestrate.js";
-import { validateSkills } from "../skills/validate.js";
 import { TaskStore } from "../tasks/store.js";
 
 function _escapeHtml(s: string): string {
@@ -48,7 +46,7 @@ export async function serveDashboard(options: {
 
   let cachedScan: Awaited<ReturnType<typeof executeConfiguredScan>> | null = null;
   let cachedGraph: Awaited<ReturnType<typeof buildInstructionGraph>> | null = null;
-  let cachedReadiness: ReturnType<typeof scoreRepository> | null = null;
+  let cachedReadiness: Awaited<ReturnType<typeof assessRepositoryReadiness>> | null = null;
 
   async function refreshCache() {
     try {
@@ -59,26 +57,7 @@ export async function serveDashboard(options: {
         const graph = await buildInstructionGraph(executed.root);
         cachedGraph = graph;
         try {
-          const pack = await buildContextPack(executed.root, { maxTokens: 100000 });
-          const skills = await validateSkills(executed.root);
-          const store = new TaskStore(executed.root.canonicalPath);
-          const tasks = await store.list(true).catch(() => []);
-          const policy = {
-            findings: executed.result.findings.filter((f) => f.category === "config-problem"),
-          } as unknown;
-          const taskHealth = { dirExists: true, totalTasks: tasks.length } as unknown;
-          const readiness = scoreRepository(
-            {
-              graph: graph as never,
-              pack: pack as never,
-              scan: executed.result,
-              skills: skills as never,
-              policy: policy as never,
-              tasks: taskHealth as never,
-            },
-            {},
-          );
-          cachedReadiness = readiness;
+          cachedReadiness = await assessRepositoryReadiness(executed, { graph });
         } catch {
           cachedReadiness = null;
         }

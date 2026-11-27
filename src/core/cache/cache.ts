@@ -3,9 +3,10 @@ import { promises as fsp } from "node:fs";
 import path from "node:path";
 import { getPackageIdentity } from "../../shared/version.js";
 import type { RepositoryRoot } from "../filesystem/root.js";
+import type { ScanDiagnostic } from "../scanner/types.js";
 
 export const CACHE_DIR_RELATIVE = ".ackit/cache/scan";
-export const RULE_SCHEMA_VERSION = 1;
+export const RULE_SCHEMA_VERSION = 2;
 
 export interface CacheEntry {
   key: string;
@@ -14,6 +15,7 @@ export interface CacheEntry {
   configDigest: string;
   policyDigest: string;
   findings: unknown[];
+  diagnostics?: ScanDiagnostic[];
 }
 
 /**
@@ -25,6 +27,7 @@ export function computeCacheKey(input: {
   contentHash: string;
   configDigest: string;
   policyDigest: string;
+  relativePath?: string;
 }): string {
   const identity = getPackageIdentity();
   return createHash("sha256")
@@ -35,6 +38,7 @@ export function computeCacheKey(input: {
         identity.version,
         input.configDigest,
         input.policyDigest,
+        input.relativePath ?? "",
       ].join("\u0000"),
     )
     .digest("hex");

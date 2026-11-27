@@ -115,7 +115,7 @@ function buildProgram(invocation: CliInvocation): Command {
         output: commandOptions.output,
         watch: commandOptions.watch ?? false,
         failBelow: commandOptions.failBelow,
-        strict: commandOptions.strict ?? false,
+        strict: parentOptions.strict === true || commandOptions.strict === true,
         compare: commandOptions.compare,
       });
     });
@@ -519,8 +519,7 @@ function buildProgram(invocation: CliInvocation): Command {
         quiet: parentOptions.quiet ?? false,
         debug: parentOptions.debug ?? false,
         failBelow: commandOptions.failBelow,
-        strict: commandOptions.strict ?? false,
-        ci: (parentOptions.strict ?? false) ? true : !!commandOptions.strict,
+        strict: parentOptions.strict === true || commandOptions.strict === true,
         baseline: commandOptions.baseline ?? commandOptions.writeBaseline,
         compare: commandOptions.compare,
         writeBaseline: commandOptions.writeBaseline,

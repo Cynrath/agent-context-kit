@@ -2,9 +2,9 @@ import { createHash } from "node:crypto";
 import type { RepositoryRoot } from "../filesystem/root.js";
 import { collectScanTargets } from "../filesystem/scan-targets.js";
 import { DEFAULT_CONCURRENCY } from "../filesystem/types.js";
+import { readInlineSuppressions } from "./inline-suppressions.js";
 import { computeFingerprint, redactEvidence } from "./redact.js";
 import { SUPPRESSION_ADVISORY_ID } from "./rules/catalog.js";
-import { collectSuppressions } from "./rules/shared.js";
 import type { Finding, FindingDraft, ScanDiagnostic, ScanResult, ScanRule } from "./types.js";
 import { FindingSchema } from "./types.js";
 
@@ -49,6 +49,7 @@ export async function runScan(
   const concurrency = Math.max(1, options.concurrency ?? DEFAULT_CONCURRENCY);
   const diagnostics: ScanDiagnostic[] = [];
   const findings: Finding[] = [];
+  const knownRules = new Set(options.rules.map((rule) => rule.id));
   let filesScanned = 0;
   let aborted = false;
 
@@ -89,7 +90,7 @@ export async function runScan(
     }
     const batch = textTargets.slice(offset, offset + concurrency);
     const batchResults = await Promise.all(
-      batch.map((target) => evaluateTarget(target, options.rules, options.cache)),
+      batch.map((target) => evaluateTarget(target, options.rules, knownRules, options.cache)),
     );
     for (const result of batchResults) {
       filesScanned += 1;
@@ -118,6 +119,7 @@ function sortFindings(findings: Finding[]): void {
 async function evaluateTarget(
   target: { relativePath: string; absolutePath: string; kind: string },
   rules: readonly ScanRule[],
+  knownRules: ReadonlySet<string>,
   cache?: { root: RepositoryRoot; configDigest: string; policyDigest: string } | undefined,
 ): Promise<{ findings: Finding[]; diagnostics: ScanDiagnostic[] }> {
   const findings: Finding[] = [];
@@ -139,19 +141,26 @@ async function evaluateTarget(
   // Cache hot path (audit item 10): check for valid cached results before
   // evaluating rules. Key binds content hash + config/policy digests +
   // rule schema version + engine version. mtime is never trusted.
+  let cacheKey: string | undefined;
   if (cache) {
     const contentHash = createHash("sha256").update(content).digest("hex");
     const { computeCacheKey, cacheGet } = await import("../cache/cache.js");
-    const key = computeCacheKey({
+    cacheKey = computeCacheKey({
       contentHash,
       configDigest: cache.configDigest,
       policyDigest: cache.policyDigest,
+      relativePath: target.relativePath,
     });
-    const cached = await cacheGet(cache.root, key);
+    const cached = await cacheGet(cache.root, cacheKey);
     if (cached !== null && Array.isArray(cached.findings)) {
-      return { findings: cached.findings as Finding[], diagnostics };
+      return {
+        findings: cached.findings as Finding[],
+        diagnostics: cached.diagnostics ?? diagnostics,
+      };
     }
   }
+  const suppressions = readInlineSuppressions(content, target.relativePath, knownRules);
+  diagnostics.push(...suppressions.diagnostics);
   for (const rule of rules) {
     if (!rule.appliesTo(target.relativePath)) continue;
     let drafts: FindingDraft[];
@@ -169,7 +178,12 @@ async function evaluateTarget(
       const position = offsetToLineColumn(content, draft.offset);
       const evidence = redactEvidence(draft.rawEvidence);
       const relativePath = target.relativePath;
-      const suppression = findSuppression(content, draft.ruleId, position.line);
+      const matchesRule = (directive: { ids: Set<string> }): boolean =>
+        directive.ids.has(draft.ruleId);
+      const suppression =
+        suppressions.directives.get(position.line)?.find(matchesRule) ??
+        suppressions.directives.get(position.line - 1)?.find(matchesRule);
+      if (suppression) suppression.used = true;
       const finding = FindingSchema.parse({
         ruleId: draft.ruleId,
         severity: draft.severity,
@@ -188,12 +202,12 @@ async function evaluateTarget(
         evidence,
         remediation: draft.remediation,
         documentationKey: draft.documentationKey,
-        suppressed: suppression !== null,
+        suppressed: suppression !== undefined,
         suppressionReason:
-          suppression !== null ? `inline ackit-ignore on line ${suppression.line}` : null,
+          suppression !== undefined ? `inline ackit-ignore on line ${suppression.line}` : null,
       });
       findings.push(finding);
-      if (suppression !== null) {
+      if (suppression !== undefined) {
         // Every applied bypass is itself a visible, non-suppressible advisory.
         findings.push(
           FindingSchema.parse({
@@ -223,45 +237,34 @@ async function evaluateTarget(
     }
   }
 
-  // Cache write: store findings for this file keyed by content hash + digests.
-  if (cache) {
-    const contentHash = createHash("sha256").update(content).digest("hex");
-    const { computeCacheKey, cacheSet } = await import("../cache/cache.js");
+  for (const markers of suppressions.directives.values()) {
+    for (const marker of markers) {
+      if (!marker.used) {
+        diagnostics.push({
+          code: "SCAN-SUPPRESSION-UNUSED",
+          relativePath: target.relativePath,
+          message: `line ${marker.line}: no matching finding on the directive or next line`,
+        });
+      }
+    }
+  }
+
+  // Findings and suppression diagnostics belong to this path as well as to its content.
+  if (cache && cacheKey) {
+    const { RULE_SCHEMA_VERSION, cacheSet } = await import("../cache/cache.js");
     const { getPackageIdentity } = await import("../../shared/version.js");
     const identity = getPackageIdentity();
-    const key = computeCacheKey({
-      contentHash,
-      configDigest: cache.configDigest,
-      policyDigest: cache.policyDigest,
-    });
-    const { RULE_SCHEMA_VERSION } = await import("../cache/cache.js");
     await cacheSet(cache.root, {
-      key,
+      key: cacheKey,
       ruleSchemaVersion: RULE_SCHEMA_VERSION,
       engineVersion: identity.version,
       configDigest: cache.configDigest,
       policyDigest: cache.policyDigest,
       findings,
+      diagnostics: diagnostics.filter((item) => item.code.startsWith("SCAN-SUPPRESSION-")),
     }).catch(() => undefined); // cache write failures never block scanning
   }
   return { findings, diagnostics };
-}
-
-function findSuppression(
-  content: string,
-  ruleId: string,
-  lineNumber: number,
-): { line: number } | null {
-  if (ruleId === SUPPRESSION_ADVISORY_ID) return null;
-  const map = collectSuppressions(content);
-  const occurrences = map.get(ruleId.toUpperCase());
-  if (occurrences === undefined) return null;
-  for (const occurrence of occurrences) {
-    if (occurrence.line === lineNumber || occurrence.line === lineNumber - 1) {
-      return { line: occurrence.line };
-    }
-  }
-  return null;
 }
 
 function offsetToLineColumn(content: string, offset: number): LineColumn {

@@ -73,6 +73,7 @@ export async function createAckitMcpServer(requestedRoot?: string | undefined): 
         const executed: ExecutedScan = await executeConfiguredScan(repositoryRoot, {
           changed: args.changed,
           signal: extra.signal,
+          cache: false,
         });
         const reportJson = renderScanJson(executed.result);
         return textResult(

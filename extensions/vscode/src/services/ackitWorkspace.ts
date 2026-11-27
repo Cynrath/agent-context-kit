@@ -1,13 +1,15 @@
-import type { InstructionGraph, ScanResult, ScoreReport } from "@cynrath/agent-context-kit";
+import type {
+  InstructionGraph,
+  RepositoryInspection,
+  ScanResult,
+  ScoreReport,
+} from "@cynrath/agent-context-kit";
 import {
   analyzeOptimize,
-  buildContextPack,
   buildInstructionGraph,
   buildStatusReport,
+  inspectRepository,
   loadAckitConfig,
-  scanRepository,
-  scoreRepository,
-  validateSkills,
 } from "@cynrath/agent-context-kit";
 import * as vscode from "vscode";
 
@@ -24,6 +26,7 @@ export interface ActiveTaskStatus {
 export interface WorkspaceSnapshot {
   root: string;
   scan: ScanResult | null;
+  findingGroups: RepositoryInspection["findings"] | null;
   readiness: ScoreReport | null;
   graph: InstructionGraph | null;
   diagnostics: { config: unknown; tasks: unknown; policy: unknown } | null;
@@ -138,6 +141,7 @@ export class AckitWorkspaceService implements vscode.Disposable {
       : {
           root,
           scan: null,
+          findingGroups: null,
           readiness: null,
           graph: null,
           diagnostics: null,
@@ -150,32 +154,13 @@ export class AckitWorkspaceService implements vscode.Disposable {
     try {
       // Avoid scanning own cache/dist
       if (signal.aborted) throw new DOMException("aborted", "AbortError");
-      const scan = await scanRepository({ canonicalPath: root }, { signal });
-      snapshot.scan = scan;
+      const inspection = await inspectRepository(root, { signal });
+      snapshot.scan = inspection.scan;
+      snapshot.findingGroups = inspection.findings;
+      snapshot.readiness = inspection.readiness;
       if (signal.aborted) throw new DOMException("aborted", "AbortError");
       const graph = await buildInstructionGraph({ canonicalPath: root }, { signal });
       snapshot.graph = graph;
-      if (signal.aborted) throw new DOMException("aborted", "AbortError");
-      // Readiness: need pack, skills, etc.
-      try {
-        const pack = await buildContextPack({ canonicalPath: root }, { maxTokens: 50000, signal });
-        const skills = await validateSkills({ canonicalPath: root });
-        // Use scoreRepository with minimal inputs
-        const readiness = scoreRepository(
-          {
-            graph,
-            pack,
-            scan,
-            skills,
-            policy: { findings: [] },
-            tasks: { dirExists: true, totalTasks: 0 },
-          },
-          {},
-        );
-        snapshot.readiness = readiness;
-      } catch {
-        snapshot.readiness = null;
-      }
       if (signal.aborted) throw new DOMException("aborted", "AbortError");
       // Optimize via SDK
       try {

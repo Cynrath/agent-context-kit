@@ -11,8 +11,10 @@ import {
   policyDigest,
   resolvePolicy,
 } from "../policy/index.js";
+import { isActionableFinding } from "./classify-findings.js";
 import { runScan } from "./pipeline.js";
 import { defaultRegistry } from "./registry.js";
+import { SUPPRESSION_ADVISORY_ID } from "./rules/catalog.js";
 import type { Finding, ScanResult } from "./types.js";
 import { severityAtLeast } from "./types.js";
 
@@ -29,6 +31,7 @@ export interface ExecuteScanOptions {
   since?: string | undefined;
   range?: string | undefined;
   signal?: AbortSignal | undefined;
+  cache?: boolean | undefined;
 }
 
 export class ScanContractError extends Error {
@@ -135,11 +138,10 @@ export async function executeConfiguredScan(
       userExcludeGlobs: config.scan.exclude,
       filterPaths,
       signal: options.signal,
-      cache: {
-        root,
-        configDigest,
-        policyDigest: pd,
-      },
+      cache:
+        config.cache.enabled && options.cache !== false
+          ? { root, configDigest, policyDigest: pd }
+          : undefined,
     });
 
     // Rule packs integration (TASK-0012): pure evaluation over repoFiles already in memory.
@@ -218,8 +220,17 @@ export async function executeConfiguredScan(
     });
 
     const threshold = resolvedPolicy.policy.thresholds.severity ?? config.scan.severityThreshold;
+    const auditRule = resolvedPolicy.policy.rules.find(
+      (rule) => rule.ruleId === SUPPRESSION_ADVISORY_ID,
+    );
+    const includeAudit =
+      auditRule?.enabled === true ||
+      (auditRule?.enabled !== false && auditRule?.severity !== undefined);
     const exceededThreshold = result.findings.some(
-      (finding) => !finding.suppressed && severityAtLeast(finding.severity, threshold),
+      (finding) =>
+        (isActionableFinding(finding) ||
+          (includeAudit && finding.ruleId === SUPPRESSION_ADVISORY_ID)) &&
+        severityAtLeast(finding.severity, threshold),
     );
 
     return {

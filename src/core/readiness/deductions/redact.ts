@@ -10,7 +10,7 @@ const SECRET_PATTERNS: RegExp[] = [
 
 export function redactExcerpt(excerpt: string | undefined): string | undefined {
   if (!excerpt) return excerpt;
-  let out = excerpt.slice(0, 200);
+  let out = scrubAbsolutePaths(sanitizeTerminalText(excerpt)).content;
   for (const pattern of SECRET_PATTERNS) {
     out = out.replace(pattern, "[REDACTED]");
   }
@@ -19,7 +19,7 @@ export function redactExcerpt(excerpt: string | undefined): string | undefined {
   // We keep it simple: already handled above patterns covers required 5 shapes.
   // Additionally detect private key block continuation
   if (out.includes("PRIVATE KEY")) out = out.replace(/PRIVATE KEY/g, "[REDACTED]");
-  return out;
+  return out.slice(0, 200);
 }
 
 export function containsSecretPlaintext(text: string): boolean {
@@ -29,3 +29,6 @@ export function containsSecretPlaintext(text: string): boolean {
   }
   return false;
 }
+
+import { sanitizeTerminalText } from "../../../shared/diagnostics.js";
+import { scrubAbsolutePaths } from "../../context/pack.js";

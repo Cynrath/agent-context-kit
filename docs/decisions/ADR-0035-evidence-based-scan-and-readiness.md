@@ -32,6 +32,11 @@ unrecognized markers cannot grant suppression. Existing directives accepted
 by the wider historical matcher may need to move or add a reason. Examples
 of supported comment syntax belong in the rule reference.
 
+Use the existing lockfile-pinned MIT js-tokens package for JavaScript-family
+lexical tokens. Its regex and template handling prevents an ad hoc scanner
+from misclassifying later valid comments. This adds a direct dependency
+on the already resolved version without an install script or subprocess.
+
 Readiness deductions use actual rule category and severity, accepted
 instruction graph relationships and diagnostics, and measured pack decisions.
 Normal scope or budget saturation does not establish a defect. Deduplicate
@@ -39,6 +44,11 @@ related evidence and preserve stable relative references. CLI surfaces use
 the same input collector and reuse the configured scan result when available.
 An unavailable required input fails the configured gate using an existing
 non-success exit class. A report-only scan can emit an explicit diagnostic.
+
+Add an SDK `inspectRepository` projection for the VS Code extension and
+other configured consumers. It returns the complete scan, the three finding
+groups and the corresponding Readiness report when available. Keep the
+existing `scanRepository` and `scoreRepository` signatures and defaults.
 
 ## Security and rollback
 

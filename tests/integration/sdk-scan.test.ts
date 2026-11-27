@@ -1,11 +1,35 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { ScanRule } from "../../src/core/scanner/types.js";
-import { scanRepository } from "../../src/index.js";
+import { inspectRepository, scanRepository } from "../../src/index.js";
 
 describe("SDK scan built-in catalog contract", () => {
+  it("uses configured policy, returns finding groups and leaves the repository read-only", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "ackit-sdk-inspect-"));
+    try {
+      await writeFile(path.join(root, "AGENTS.md"), "# Instructions\nRun the local checks.\n");
+      await writeFile(
+        path.join(root, "example.ts"),
+        "// ackit-ignore:ACKIT020 sample code\n// TODO: example\n",
+      );
+      await writeFile(
+        path.join(root, "alternate.yml"),
+        "schemaVersion: 1\nscan:\n  severityThreshold: high\nreadiness:\n  weights:\n    instructions: 90\n",
+      );
+      const result = await inspectRepository(root, { configPath: "alternate.yml" });
+      expect(result.findings.active).toHaveLength(0);
+      expect(result.findings.suppressed.map((f) => f.ruleId)).toEqual(["ACKIT020"]);
+      expect(result.findings.audit.map((f) => f.ruleId)).toEqual(["ACKIT099"]);
+      expect(
+        result.readiness?.categories.find((category) => category.id === "instructions")?.weight,
+      ).toBe(90);
+      expect(await readdir(root)).not.toContain(".ackit");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
   it("runs built-in rules by default and appends extra rules", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "ackit-sdk-catalog-"));
     try {
