@@ -1,14 +1,14 @@
 ---
 id: "TASK-0113"
 title: "Consolidate public docs and measure context efficiency"
-status: active
+status: completed
 schemaVersion: 2
 dependencies:
   - "TASK-0111"
 decisionRefs:
   - "docs/decisions/ADR-0037-project-mcp-client-setup.md"
 createdAt: "2026-11-27"
-completedAt: null
+completedAt: 2026-11-27
 ---
 
 ## Purpose
