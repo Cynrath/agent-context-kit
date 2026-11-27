@@ -131,4 +131,14 @@ Fixing the machine toolchain (or running hosted CI) unblocks these;
 the smoke-fixture allowlists were fixed for `packages/*` in this task
 (`scripts/isolated-package.mjs`, `scripts/action-consumer-smoke.mjs`).
 4. Installed-client matrix beyond the archived TASK-0111 Claude Code
-stdio connection: no other live client run; no overclaim.
+stdio connection: second family verified 2026-11-27 with real
+codex-cli 0.172.0, fully isolated (disposable project + empty
+CODEX_HOME, no provider login, no live writes) — `ackit mcp setup
+--dry-run/--apply` writes a valid `[mcp_servers.ackit]` project block
+(shape-identical to codex's native format; ACKit pins absolute
+node/entrypoint paths where codex writes bare `command = "node"`);
+`codex mcp add/list/remove` round-trip offline; `ackit mcp setup
+--uninstall` restores the fixture to byte-absent and the fixture is
+deleted. Codex management commands are user-scoped in this version
+(the project block is session-runtime scope) — live hosted session
+still not run, no overclaim.
