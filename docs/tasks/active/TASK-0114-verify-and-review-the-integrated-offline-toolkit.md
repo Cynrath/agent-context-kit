@@ -1,7 +1,7 @@
 ---
 id: "TASK-0114"
 title: "Verify and review the integrated offline toolkit"
-status: blocked
+status: active
 schemaVersion: 2
 dependencies:
   - "TASK-0112"
@@ -37,7 +37,7 @@ Prove compatibility, platform and authorization claims before considering any se
 
 ## Implementation checklist
 
-- [!] Execute and verify the scoped work. (Blocked 2026-11-27: held for corrective chain TASK-0115→0116→0117→0118; resumes as final gate after dependencies verify.)
+- [~] Execute and verify the scoped work. (Reactivated 2026-11-27 after TASK-0115→0118 completed; re-evaluating all criteria on the final tree.)
 
 ## Acceptance criteria
 
@@ -61,10 +61,45 @@ Follow the focused-commit and per-client owned rollback paths. Keep the original
 
 ## Completion notes
 
-IN PROGRESS — held open per this task's own rule (mandatory unknowns stay
-unchecked; no forced completion). AC-002 and AC-003 verified with evidence
-(`evidence validate` confirms 2/3; AC-001 correctly missing). All locally
-achievable work is done; branch left in recoverable committed state.
+HELD OPEN per this task's own rule (mandatory unknowns stay unchecked).
+Status 2026-11-27 after corrective chain TASK-0115→0116→0117→0118
+(completed + archived, 3/3 evidence each):
+
+- AC-002 re-verified on the final tree (see evidence): full `pnpm test`
+  151/152 files, 889 passed + 5 skipped; single failure is
+  `handoff.test.ts` "tampered digests" timing out at 60 s under parallel
+  load — 10/10 green in isolation (51 s), same load-flake signature as the
+  prior round, no regression. `lint` 0 · `format:check` 0 · `typecheck` 0 ·
+  `build` 0 · `smoke:cli` PASS · `smoke:package`/tarball e2e PASS (packed
+  root installs and passes smoke in a temp consumer) · `scan --ci` 0
+  (1091 files, 8 low findings) · `readiness` 98 · `doctor` green ·
+  `task doctor` OK · egress PASS (281 files) · hygiene clean (2286 files) ·
+  `check-readme-parity` PASS · `doc-verify` OK · `git diff --check` 0.
+  Direct tools 22 + managed 43 over real dist stdio; managed MCP ↔ real
+  Desktop broker end-to-end (approval-bound fs/process, fail-closed revoke
+  and deny); DOCX/XLSX/PDF fixtures read back with metadata/ZIP integrity;
+  DPAPI round-trip + tamper rejection; native exe GUI-validated headless.
+- AC-003 holds: every task in the chain agrees with its evidence
+  (`task doctor` OK, no completed-in-active, no cycles); no history rewrite;
+  `master` (`874c553`) and source checkout (`c399fd3`, clean) untouched;
+  live install untouched. Rollback: revert round commits newest-first;
+  per-client owned uninstall restores exact bytes; standalone service
+  remains the fallback.
+- BLOCKED (unchanged by further local work):
+  1. AC-001 exact-head CI: no push/PR authorization in this assignment;
+     hosted CI cannot run.
+  2. AC-001 visible Windows native UI (popup/tray/shortcut/chime) and
+     macOS/Linux native runtime: implementation + build + headless proofs
+     exist (GUI exe, `--validate` → validated, tray ValidateOnly, DPAPI,
+     never-auto-approve); a visible desktop session is still required for
+     the click/see confirmation.
+  3. Machine pnpm launcher still broken (`"<path>" is not recognized`
+     without the session-local pinned prefix); all green runs above use
+     `$env:TEMP\ackit-baseline-pnpm-11.22.0\node_modules\.bin` with the
+     pinned 11.22.0 — no global change made.
+- Prior premature-completion record (TASK-0112 native half, TASK-0113
+  efficiency claim) is explicitly superseded by TASK-0115+ with the audit
+  trail preserved; archived records unedited.
 
 Verified locally on 2026-11-27 (Windows x64, Node 26.13.1, pnpm 11.22.0 via
 isolated prefix; `dist/` rebuilt from this branch):

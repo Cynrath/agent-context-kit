@@ -1,12 +1,12 @@
 ---
 id: "TASK-0118"
 title: "MCP-first distribution docs and measurable context optimization"
-status: active
+status: completed
 schemaVersion: 2
 dependencies:
   - "TASK-0117"
 createdAt: "2026-11-27"
-completedAt: null
+completedAt: 2026-11-27
 ---
 
 ## Purpose
