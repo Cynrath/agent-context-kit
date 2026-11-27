@@ -109,6 +109,14 @@ published releases untouched. Rollback: revert the focused commits
 uninstall restores exact backup bytes; original standalone service
 remains the fallback.
 
+Addendum 2026-11-27 (HEAD fcf1ec1): README TOC anchors corrected to the
+GitHub-slugger form and verified — all 15 resolve (including one fixed
+pre-existing `#-development` break); `doc-verify.mjs` re-run OK. Content
+sweep over all 128 branch-changed files: no credentials, personal paths,
+or legacy product branding — only source-attribution comments, the
+pre-existing secret-redaction logic, and one fictional fixture secret
+(proves the sensitive-output guard by design).
+
 BLOCKED (precise, unchanged by further local work):
 1. Visible Windows native UI (popup/tray/shortcut) + macOS/Linux tray:
 headless session, no visible desktop; broker contract + locale + builds
