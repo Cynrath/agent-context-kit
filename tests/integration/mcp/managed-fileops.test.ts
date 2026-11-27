@@ -1,0 +1,221 @@
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createAckitMcpServer } from "../../../src/mcp/server.js";
+
+function scratchRoot(): string {
+  return process.platform === "win32" ? "O:\\ackit-isolated-tmp" : "/tmp";
+}
+
+function startAutoApprover(approvalDir: string, choice = "once"): () => Promise<void> {
+  let stopped = false;
+  const seen = new Set<string>();
+  async function loop(): Promise<void> {
+    while (!stopped) {
+      try {
+        const { readdir, link, unlink } = await import("node:fs/promises");
+        const entries = await readdir(approvalDir).catch(() => [] as string[]);
+        for (const entry of entries) {
+          if (!entry.endsWith(".request.json") || seen.has(entry)) continue;
+          seen.add(entry);
+          const id = entry.slice(0, -".request.json".length);
+          const payload = JSON.stringify({ id, choice });
+          try {
+            await writeFile(path.join(approvalDir, `${id}.tmp`), payload, { mode: 0o600 });
+            try {
+              await link(
+                path.join(approvalDir, `${id}.tmp`),
+                path.join(approvalDir, `${id}.decision.json`),
+              );
+              await unlink(path.join(approvalDir, `${id}.tmp`)).catch(() => undefined);
+            } catch {
+              await writeFile(path.join(approvalDir, `${id}.decision.json`), payload, {
+                mode: 0o600,
+              });
+            }
+          } catch {
+            // fail closed
+          }
+        }
+      } catch {
+        // ignore
+      }
+      await new Promise((r) => setTimeout(r, 25));
+    }
+  }
+  void loop();
+  return async () => {
+    stopped = true;
+  };
+}
+
+type TextResult = { isError?: boolean; content: Array<{ text?: string }> };
+
+function parse(result: TextResult): { error?: string; data?: Record<string, unknown> } {
+  const text = result.content[0]?.text ?? "";
+  try {
+    const data = JSON.parse(text) as Record<string, unknown>;
+    if (result.isError === true) return { error: String(data["code"] ?? data["message"] ?? text) };
+    return { data };
+  } catch {
+    return { error: text };
+  }
+}
+
+describe("managed file/search tools over real SDK transport (isolated, fictional)", () => {
+  let repo = "";
+  let approval = "";
+  let state = "";
+  let stopApprover: (() => Promise<void>) | null = null;
+  const saved = new Map<string, string | undefined>();
+
+  beforeEach(async () => {
+    const scratch = scratchRoot();
+    await mkdir(scratch, { recursive: true });
+    repo = await mkdtemp(path.join(scratch, "ackit-mfile-repo-"));
+    approval = await mkdtemp(path.join(scratch, "ackit-mfile-approval-"));
+    state = path.join(repo, ".ackit-test-state");
+    await mkdir(state, { recursive: true });
+    await writeFile(path.join(repo, "AGENTS.md"), "# test\n");
+    await writeFile(path.join(approval, "active"), "ok");
+    for (const k of [
+      "ACKIT_LOCAL_ENABLE_MANAGED",
+      "ACKIT_LOCAL_ENABLE_WRITE",
+      "ACKIT_LOCAL_ENABLE_SEARCH",
+      "ACKIT_LOCAL_APPROVAL_DIR",
+      "ACKIT_LOCAL_STATE_DIR",
+      "ACKIT_LOCAL_MANAGED",
+    ]) {
+      saved.set(k, process.env[k]);
+    }
+    process.env["ACKIT_LOCAL_ENABLE_MANAGED"] = "1";
+    process.env["ACKIT_LOCAL_ENABLE_WRITE"] = "1";
+    process.env["ACKIT_LOCAL_ENABLE_SEARCH"] = "1";
+    process.env["ACKIT_LOCAL_APPROVAL_DIR"] = approval;
+    process.env["ACKIT_LOCAL_STATE_DIR"] = state;
+    stopApprover = startAutoApprover(approval, "once");
+  });
+
+  afterEach(async () => {
+    if (stopApprover) await stopApprover();
+    for (const [k, v] of saved) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    await rm(repo, { recursive: true, force: true }).catch(() => undefined);
+    await rm(approval, { recursive: true, force: true }).catch(() => undefined);
+  });
+
+  it("round-trips mkdir, text, move, list, read-many and search", async () => {
+    const { server } = await createAckitMcpServer(repo);
+    const [clientT, serverT] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "t", version: "0" }, { capabilities: {} });
+    await Promise.all([server.connect(serverT), client.connect(clientT)]);
+    try {
+      const names = (await client.listTools()).tools.map((t) => t.name);
+      for (const name of [
+        "ackit_fs_list",
+        "ackit_fs_read_many",
+        "ackit_fs_mkdir",
+        "ackit_fs_move",
+        "ackit_search",
+      ]) {
+        expect(names).toContain(name);
+      }
+
+      const made = parse(
+        (await client.callTool({
+          name: "ackit_fs_mkdir",
+          arguments: { path: "inbox" },
+        })) as TextResult,
+      );
+      expect(made.error).toBeUndefined();
+
+      const wrote = parse(
+        (await client.callTool({
+          name: "ackit_text_write",
+          arguments: {
+            path: "inbox/field-note.txt",
+            content: "fictional sparrow count 7\n",
+            expectedSha256: null,
+          },
+        })) as TextResult,
+      );
+      expect(wrote.error).toBeUndefined();
+
+      const listed = parse(
+        (await client.callTool({
+          name: "ackit_fs_list",
+          arguments: { path: "inbox" },
+        })) as TextResult,
+      );
+      expect(listed.error).toBeUndefined();
+      expect(JSON.stringify(listed.data)).toContain("field-note.txt");
+
+      const moved = parse(
+        (await client.callTool({
+          name: "ackit_fs_move",
+          arguments: {
+            source: "inbox/field-note.txt",
+            destination: "inbox/field-note-archived.txt",
+          },
+        })) as TextResult,
+      );
+      expect(moved.error).toBeUndefined();
+      expect(
+        (await readFile(path.join(repo, "inbox", "field-note-archived.txt"), "utf8")).trim(),
+      ).toBe("fictional sparrow count 7");
+
+      const many = parse(
+        (await client.callTool({
+          name: "ackit_fs_read_many",
+          arguments: { paths: ["inbox/field-note-archived.txt"] },
+        })) as TextResult,
+      );
+      expect(many.error).toBeUndefined();
+      expect(JSON.stringify(many.data)).toContain("sparrow");
+
+      const found = parse(
+        (await client.callTool({
+          name: "ackit_search",
+          arguments: { path: ".", pattern: "sparrow", searchType: "content", maxResults: 50 },
+        })) as TextResult,
+      );
+      expect(found.error).toBeUndefined();
+      expect(JSON.stringify(found.data)).toContain("field-note-archived.txt");
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("refuses cross-extension moves and revoked brokers", async () => {
+    const { server } = await createAckitMcpServer(repo);
+    const [clientT, serverT] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "t", version: "0" }, { capabilities: {} });
+    await Promise.all([server.connect(serverT), client.connect(clientT)]);
+    try {
+      await client.callTool({ name: "ackit_fs_mkdir", arguments: { path: "inbox" } });
+      await client.callTool({
+        name: "ackit_text_write",
+        arguments: { path: "inbox/a.txt", content: "x\n", expectedSha256: null },
+      });
+      const bad = parse(
+        (await client.callTool({
+          name: "ackit_fs_move",
+          arguments: { source: "inbox/a.txt", destination: "inbox/a.md" },
+        })) as TextResult,
+      );
+      expect(bad.error).toBeDefined();
+
+      await rm(path.join(approval, "active"), { force: true });
+      const revoked = parse(
+        (await client.callTool({ name: "ackit_fs_list", arguments: { path: "." } })) as TextResult,
+      );
+      expect(revoked.error).toMatch(/APPROVAL_DENIED|MANAGED_REVOKED|POLICY_DENIED/);
+    } finally {
+      await client.close();
+    }
+  });
+});
