@@ -1,7 +1,7 @@
 ---
 id: "TASK-0118"
 title: "MCP-first distribution docs and measurable context optimization"
-status: pending
+status: active
 schemaVersion: 2
 dependencies:
   - "TASK-0117"
@@ -41,7 +41,7 @@ Baseline (TASK-0108): 53 docs files, 291591 B, 72505 est. tokens, 4/6 anchors, 3
 
 ## Implementation checklist
 
-- [ ] Execute and verify the scoped work.
+- [~] Execute and verify the scoped work.
 
 ## Acceptance criteria
 

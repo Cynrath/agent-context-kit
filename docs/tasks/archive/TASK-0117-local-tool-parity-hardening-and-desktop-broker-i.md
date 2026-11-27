@@ -1,12 +1,12 @@
 ---
 id: "TASK-0117"
 title: "Local-tool parity hardening and Desktop broker integration"
-status: active
+status: completed
 schemaVersion: 2
 dependencies:
   - "TASK-0116"
 createdAt: "2026-11-27"
-completedAt: null
+completedAt: 2026-11-27
 ---
 
 ## Purpose
@@ -43,7 +43,7 @@ Known suspects from archived notes: approval expiry "by design 60s, not tested";
 
 ## Implementation checklist
 
-- [~] Execute and verify the scoped work.
+- [!] Execute and verify the scoped work. (Blocked 2026-11-27: work complete with 3/3 evidence; awaiting TASK-0116 completion to close per dependency gate.)
 
 ## Acceptance criteria
 

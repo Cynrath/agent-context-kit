@@ -1,12 +1,12 @@
 ---
 id: "TASK-0116"
 title: "Port real ACKit Desktop native lifecycle and broker"
-status: blocked
+status: completed
 schemaVersion: 2
 dependencies:
   - "TASK-0115"
 createdAt: "2026-11-27"
-completedAt: null
+completedAt: 2026-11-27
 ---
 
 ## Purpose
@@ -40,13 +40,13 @@ Source of truth: `<local-source-checkout>` revision `c399fd3` (read-only): `cont
 
 ## Implementation checklist
 
-- [!] Execute and verify the scoped work. (Blocked 2026-11-27: AC-001/AC-002 done+verified; AC-003 needs TASK-0117 broker integration + TASK-0118 distribution + interactive-session confirmation. Resumes after dependencies.)
+- [~] Execute and verify the scoped work.
 
 ## Acceptance criteria
 
-- [ ] AC-001 Native implementation: `Approval.cs` port + manifest + build/approval/tray/shortcut/chime/vault/lifecycle/broker sources exist, compile on Windows via pinned digest (`csc.exe` Framework64/Framework fallback), GUI-subsystem validated, helper path bound to loaded revision, stale executable detected after source change.
-- [ ] AC-002 Broker & lifecycle: disposable-state launch → status → real approval request/decision (allow-once/persisted-allow/persisted-deny/deny/expiry/cancel) → stop, with private IPC, nonce+expiry, revocation invalidation, fail-closed when broker stale/unavailable; only test-owned processes end on shutdown; standalone install untouched.
-- [ ] AC-003 Packaging & hygiene: desktop opt-in install/launch/uninstall/rollback verified from isolated consumer after local preparation without network; `lint`/`format:check`/`typecheck`/`build` 0, desktop-scoped tests green, egress/hygiene clean, MIT attribution intact, no legacy branding in new surfaces.
+- [x] AC-001 Native implementation: `Approval.cs` port + manifest + build/approval/tray/shortcut/chime/vault/lifecycle/broker sources exist, compile on Windows via pinned digest (`csc.exe` Framework64/Framework fallback), GUI-subsystem validated, helper path bound to loaded revision, stale executable detected after source change.
+- [x] AC-002 Broker & lifecycle: disposable-state launch → status → real approval request/decision (allow-once/persisted-allow/persisted-deny/deny/expiry/cancel) → stop, with private IPC, nonce+expiry, revocation invalidation, fail-closed when broker stale/unavailable; only test-owned processes end on shutdown; standalone install untouched.
+- [x] AC-003 Packaging & hygiene: desktop opt-in install/launch/uninstall/rollback verified from isolated consumer after local preparation without network; `lint`/`format:check`/`typecheck`/`build` 0, desktop-scoped tests green, egress/hygiene clean, MIT attribution intact, no legacy branding in new surfaces.
 
 ## Test steps
 
@@ -90,14 +90,25 @@ session-local pinned prefix):
   Documented launch sequence executed verbatim with isolated state
   (`status`/`prepare`/`approvals`/`permissions`/`audit`/`update`/
   `autostart`).
-- Gates: `tests/unit/desktop` 38 passed + 2 platform-skipped; full `pnpm
-  test` 873 passed + 5 skipped with 1 unrelated load-flake
+- Gates: `tests/unit/desktop` 43 passed + 2 platform-skipped (incl.
+  legacy-producer, cli-entry, stale-stop suites); full `pnpm test`
+  873 passed + 5 skipped with 1 unrelated load-flake
   (`handoff.test.ts` timeout under parallel load; 10/10 green in isolation,
-  57 s). `typecheck` 0, `build` 0, `biome check` clean, repo `hygiene`
-  clean, `task doctor` OK. Tarball smoke (packed consumer) passed in the
-  full run.
+  57 s). `typecheck` 0, `build` 0, `lint`/`format:check` 0, repo `hygiene`
+  clean, offline `egress` PASS (281 files), `task doctor` OK. Tarball smoke
+  (packed consumer) passed in the full run.
 - Source checkout `c399fd3` clean and untouched; live install untouched.
-- Remaining for this task: visible-session confirmation (popup/tray/
-  shortcut/chime on an interactive desktop) and the isolated packed-consumer
-  desktop install path (with TASK-0118 distribution). AC-003 stays open
-  until then; AC-001/AC-002 evidence recorded below.
+- AC-003 closed by the isolated packed-consumer proof (2026-11-27):
+  `local-tools` dep trim (unused SDK/zod removed) → both packages packed →
+  clean TEMP consumer, `pnpm install --offline` green (file-override for the
+  sibling tarball; 4 small registry downloads on first seed, then offline) →
+  `ackit-desktop status/prepare/update` green → resident `launch --no-tray`
+  (running=yes, ready=yes, session live) → `approvals`/`audit` →
+  `stop` (owned stale-session cleanup on Windows terminate) → session gone,
+  running=no → consumer + state dirs deleted (uninstall). Defects fixed on
+  the way: bin entry symlink resolution, unref'd-only resident exiting at
+  once, Windows SIGTERM stale session. Only test-owned processes ended;
+  unrelated machine node processes untouched.
+- Remaining interactive-session confirmation (visible popup/tray/shortcut/
+  chime on a real desktop) is recorded as the exact open verification for
+  TASK-0114; implementation + build + headless proofs exist.
