@@ -232,6 +232,15 @@ describe("ackit local-tools documents (isolated, fictional)", () => {
     );
     expect((await readFile(target)).equals(kept)).toBe(true);
 
+    // Stale digest (concurrent-write race): second writer loses, original kept.
+    const fresh = await core.digest(target);
+    await core.writeText(target, "fictional log line one\nline two\nline three\n", fresh);
+    const raced = await readFile(target);
+    await expect(
+      core.writeText(target, "stale overwrite", fresh),
+    ).rejects.toBeInstanceOf(PolicyFault);
+    expect((await readFile(target)).equals(raced)).toBe(true);
+
     // No broker: approval fails closed (authorize denies without consent).
     const quiet = await LocalCore.open(envFor(root, path.join(root, "nope"), state));
     await expect(quiet.authorize("WRITE FILE", target, "preview")).rejects.toThrow();
