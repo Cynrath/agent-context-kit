@@ -69,6 +69,31 @@ independent AI client sends to its model provider.
 
 Protocol reference: [MCP Roots](https://modelcontextprotocol.io/specification/2025-11-25/client/roots).
 
+## Addendum 2026-11-27 (TASK-0115 corrective plan)
+
+The archived TASK-0112 closure overstated native readiness: `packages/desktop`
+holds only the headless broker contract + offline locale catalog (verified
+2026-11-27 against source revision `c399fd3`). The native approval window,
+tray, shortcut, chime, DPAPI vault, lifecycle launcher, and transactional
+prepare/update/rollback do not exist in the integrated tree and are not
+satisfied by headless verification. This addendum records the correction
+without altering the accepted decision above:
+
+- Real native helpers land in TASK-0116 under `packages/desktop/` with ACKit
+  branding and an ACKit state namespace, reusing the reviewed source behavior
+  (digest-pinned build, GUI-subsystem validation, private broker channel,
+  fail-closed semantics). A mock broker or decision-writer file is not an
+  acceptable substitute.
+- Tool-parity and security hardening land in TASK-0117 against the canonical
+  inventory (`docs/security/corrective-inventory.md`): 25 static + 1 legacy
+  source slots mapped explicitly; prior exclusion claims are re-justified or
+  reopened; adversarial regressions precede fixes.
+- Distribution, docs, and measured context improvement land in TASK-0118; the
+  TASK-0113 growth figures stand as observed, not as an optimization.
+- TASK-0114 remains the final gate, now blocked on TASK-0115 → TASK-0116 →
+  TASK-0117 → TASK-0118. No archived record is edited; supersession is by
+  reference from the corrective tasks.
+
 ## Rollback
 
 Keep the original service available and leave user configurations unchanged

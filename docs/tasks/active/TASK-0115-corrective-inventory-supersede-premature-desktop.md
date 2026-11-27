@@ -70,4 +70,11 @@ Revert the plan commit(s) newest-first (`git revert`); task graph returns to 011
 
 ## Completion notes
 
-IN PROGRESS — task graph created (TASK-0115..0118 allocated 2026-11-27). Inventory drafting underway; evidence not yet synced.
+IN PROGRESS — plan commit `f08bc11` (task graph + specs) precedes all
+implementation per task-first rule. Canonical inventory
+`docs/security/corrective-inventory.md` drafted (25 static + 1 legacy source
+slots reconciled; native gap table confirms Approval/tray/vault/lifecycle
+missing; supersession record written); ADR-0036 addendum records the
+correction. Evidence: AC-001 + AC-002 verified (`evidence show TASK-0115`);
+AC-003 pending final hygiene + validate after this commit. TASK-0116+
+implementation not started.
