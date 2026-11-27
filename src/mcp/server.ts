@@ -121,15 +121,17 @@ export async function createAckitMcpServer(
 
   registry.tool(
     "ackit_pack",
-    "Build a budgeted deterministic context pack with safety gates",
+    "Build a budgeted deterministic context pack with safety gates. Manifest defaults to compact (identity fields + digest, ~half the bytes); pass manifest=full to drill down into per-file reasons and hashes.",
     {
       maxTokens: z.number().int().positive().optional(),
       format: z.enum(["markdown", "json"]).default("markdown").optional(),
+      manifest: z.enum(["compact", "full"]).default("compact").optional(),
     },
     async (args, extra) => {
       const pack = await buildProjectPack(workspace.root, {
         maxTokens: args.maxTokens,
         format: args.format,
+        manifest: args.manifest ?? "compact",
         signal: extra.signal,
       });
       return textResult(pack.format === "json" ? pack.json : pack.markdown);

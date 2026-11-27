@@ -4,9 +4,9 @@
   "platform": "win32",
   "node": "v26.13.1",
   "corpus": {
-    "files": 57,
-    "bytes": 319216,
-    "estimatedTokens": 79405,
+    "files": 56,
+    "bytes": 326073,
+    "estimatedTokens": 81102,
     "duplicateTokens": 0
   },
   "anchors": {
@@ -15,24 +15,32 @@
     "task start (ackit task start)": true,
     "suppression (ackit-ignore)": true,
     "mcp launch (ackit mcp serve)": true,
-    "workspace security (mcp roots)": true
+    "workspace security (mcp roots)": true,
+    "desktop install (ackit-desktop prepare)": true,
+    "desktop approval (60-second expiry)": true,
+    "desktop state dir (ACKIT_DESKTOP_STATE_DIR)": true,
+    "desktop rollback (rollback restores)": true,
+    "desktop vault (DPAPI vault)": true
   },
   "pack3200": {
     "maxTokens": 3200,
-    "includedTokens": 3198,
+    "includedTokens": 3200,
     "includedFiles": 7,
-    "manifestEntries": 1076,
-    "jsonBytes": 350143
+    "manifestEntries": 1113,
+    "jsonBytes": 361388,
+    "compactJsonBytes": 211977,
+    "compactManifestEntries": 1113,
+    "compactManifestDigest": "6edbdfa56a2f404edb5300e58a703ea1817871cc06fbfb766ac3ccbf2d69067d"
   },
   "mcpToolsList": {
     "direct": {
       "count": 22,
-      "bytes": 7419,
+      "bytes": 7636,
       "namesBytes": 449
     },
     "managed": {
       "count": 43,
-      "bytes": 16761,
+      "bytes": 16978,
       "namesBytes": 883
     }
   }

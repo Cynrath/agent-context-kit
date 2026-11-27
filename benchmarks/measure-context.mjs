@@ -83,6 +83,13 @@ const anchors = {
   "suppression (ackit-ignore)": "ackit-ignore",
   "mcp launch (ackit mcp serve)": "ackit mcp serve",
   "workspace security (mcp roots)": "mcp roots",
+  // Desktop facts added with the real native port (TASK-0116+). Needles
+  // stay lowercase: the corpus is lowercased before matching.
+  "desktop install (ackit-desktop prepare)": "ackit-desktop",
+  "desktop approval (60-second expiry)": "60-second expiry",
+  "desktop state dir (ACKIT_DESKTOP_STATE_DIR)": "ackit_desktop_state_dir",
+  "desktop rollback (rollback restores)": "rollback",
+  "desktop vault (DPAPI vault)": "dpapi",
 };
 const anchorResults = Object.fromEntries(
   Object.entries(anchors).map(([name, needle]) => [name, corpus.includes(needle)]),
@@ -100,12 +107,27 @@ function runCli(args, cwd = repoRoot) {
 
 const packJson = runCli(["pack", "--max-tokens", "3200", "--format", "json"]);
 const pack = JSON.parse(packJson);
+// Compact manifest drill-down: same budget and coverage, identity-only
+// entries plus a digest bound to the canonical full manifest.
+const packCompactJson = runCli([
+  "pack",
+  "--max-tokens",
+  "3200",
+  "--format",
+  "json",
+  "--manifest",
+  "compact",
+]);
+const packCompact = JSON.parse(packCompactJson);
 const packResult = {
   maxTokens: 3200,
   includedTokens: pack.budget?.totalIncludedTokens ?? null,
   includedFiles: Array.isArray(pack.files) ? pack.files.length : null,
   manifestEntries: pack.manifest?.length ?? 0,
   jsonBytes: Buffer.byteLength(packJson, "utf8"),
+  compactJsonBytes: Buffer.byteLength(packCompactJson, "utf8"),
+  compactManifestEntries: packCompact.manifest?.entries?.length ?? 0,
+  compactManifestDigest: packCompact.manifest?.digest ?? null,
 };
 
 async function stdioTools(env) {

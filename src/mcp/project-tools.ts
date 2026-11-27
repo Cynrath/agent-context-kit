@@ -47,6 +47,7 @@ export async function buildProjectPack(
   options: {
     maxTokens?: number | undefined;
     format?: "json" | "markdown" | undefined;
+    manifest?: "full" | "compact" | undefined;
     signal: AbortSignal;
   },
 ) {

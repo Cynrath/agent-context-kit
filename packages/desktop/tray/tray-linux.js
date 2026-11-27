@@ -33,7 +33,7 @@ const indicator = Indicator.Indicator.new(
   Indicator.IndicatorCategory.APPLICATION_STATUS,
 );
 const menu = new Gtk.Menu();
-const state = new Gtk.MenuItem({ label: "ACKit: " + tr("Kapalı") });
+const state = new Gtk.MenuItem({ label: `ACKit: ${tr("Kapalı")}` });
 state.set_sensitive(false);
 menu.append(state);
 const actions = {};
@@ -59,7 +59,7 @@ menu.show_all();
 indicator.set_menu(menu);
 indicator.set_status(Indicator.IndicatorStatus.ACTIVE);
 GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1000, () => {
-  if (!GLib.file_test("/proc/" + pid, GLib.FileTest.EXISTS)) {
+  if (!GLib.file_test(`/proc/${pid}`, GLib.FileTest.EXISTS)) {
     Gtk.main_quit();
     return GLib.SOURCE_REMOVE;
   }
@@ -68,18 +68,18 @@ GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1000, () => {
     if (ok) {
       const s = JSON.parse(imports.byteArray.toString(bytes));
       state.set_label(
-        "ACKit: " + (s.ready ? tr("Hazır") : s.running ? tr("Başlatılıyor") : tr("Kapalı")),
+        `ACKit: ${s.ready ? tr("Hazır") : s.running ? tr("Başlatılıyor") : tr("Kapalı")}`,
       );
       actions.start.set_sensitive(!s.running && !s.busy);
       actions.stop.set_sensitive(s.running && !s.busy);
       actions.restart.set_sensitive(s.canRestart && !s.busy);
-      actions.approvals.set_label(tr("Bekleyen onaylar") + " (" + s.pending + ")");
+      actions.approvals.set_label(`${tr("Bekleyen onaylar")} (${s.pending})`);
       actions.autostart.set_label(
-        tr("Oturum açıldığında başlat") + " (" + tr(s.autostart ? "Açık" : "Kapalı") + ")",
+        `${tr("Oturum açıldığında başlat")} (${tr(s.autostart ? "Açık" : "Kapalı")})`,
       );
       actions.update.set_sensitive(!s.busy && s.pending === 0);
       actions["auto-update"].set_label(
-        tr("Otomatik güncelle (boştayken)") + " (" + tr(s.updateEnabled ? "Açık" : "Kapalı") + ")",
+        `${tr("Otomatik güncelle (boştayken)")} (${tr(s.updateEnabled ? "Açık" : "Kapalı")})`,
       );
     }
   } catch {}

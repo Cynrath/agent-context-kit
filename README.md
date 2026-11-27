@@ -468,7 +468,10 @@ expired or revoked approvals fail closed and preserve originals. The broker
 (`packages/desktop`: native approval, tray, shortcut, vault, locale catalog)
 and handlers (`packages/local-tools`: files, processes, search, XLSX/DOCX/PDF)
 are isolated workspace packages — the root install stays lightweight and
-offline-first with no browser downloads or silent updates.
+offline-first with no browser downloads or silent updates. Launch the real
+broker with disposable state (`ackit desktop status/prepare/launch/stop` or
+`ackit-desktop` from the packed optional distribution); the managed MCP
+server authorizes against it with zero test-only decision writers.
 
 Details: [`docs/reference/mcp.md`](docs/reference/mcp.md) ·
 [`docs/security/managed-tool-mapping.md`](docs/security/managed-tool-mapping.md)

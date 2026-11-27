@@ -17,7 +17,7 @@ Direct-profile tools (advertised without any opt-in):
 | ackit_scan | changed?, ci? | canonical scan report JSON + exit_code_hint |
 | ackit_scan_summary | changed?, ci?, group?, severity?, offset?, limit? | Counts, optional severity and Readiness gates, and a page of finding locations |
 | ackit_doctor | — | config ok/errors + task-doctor integrity |
-| ackit_pack | maxTokens?, format? | pack markdown or JSON |
+| ackit_pack | maxTokens?, format?, manifest? | pack markdown or JSON (manifest compact by default; full drills down) |
 | ackit_pack_summary | maxTokens?, offset?, limit? | Context budget usage and a page of manifest entries |
 | ackit_readiness | details? | Score and category summary, or canonical Readiness report |
 | ackit_instruction_graph | — | instruction graph nodes |
@@ -112,6 +112,41 @@ immediately before execution. Denied, expired, replayed, cross-root or
 revoked approvals fail closed. See
 [`docs/security/managed-tool-mapping.md`](../security/managed-tool-mapping.md)
 for the source-capability map and deliberate differences.
+
+### Desktop broker and approvals
+
+The managed profile authorizes through the optional ACKit Desktop broker
+(`packages/desktop`), never through a test decision-writer. Install it from
+local packed tarballs into an isolated directory (no workspace symlinks, no
+source-tree paths), then prepare and launch with disposable state:
+
+```powershell
+pnpm install --offline ./cynrath-ackit-local-tools-0.5.5.tgz ./cynrath-ackit-desktop-0.5.5.tgz
+$env:ACKIT_DESKTOP_STATE_DIR = "<disposable-state-dir>"
+node node_modules/@cynrath/ackit-desktop/dist/cli.js prepare
+node node_modules/@cynrath/ackit-desktop/dist/cli.js launch --no-tray
+```
+
+Point the managed MCP server at the live broker directory and enable the
+profile (`ACKIT_LOCAL_APPROVAL_DIR=<broker-dir>`,
+`ACKIT_LOCAL_ENABLE_MANAGED=1` plus `ACKIT_LOCAL_ENABLE_WRITE=1` /
+`ACKIT_LOCAL_ENABLE_SEARCH=1` as needed). `node
+node_modules/@cynrath/ackit-desktop/dist/cli.js status` reports preparation,
+broker liveness, pending approvals and the last local update; `stop` ends the
+resident producer, sweeps owned requests and removes only the owned session
+file. `update` re-prepares local artifacts and `rollback` restores the
+previous preparation — both explicit, local-only, no network.
+
+Each approval binds the canonical root, operation, exact typed arguments,
+input digest, policy state, a single-use nonce and a 60-second expiry.
+Allow-once, persisted allow/deny, denial, cancellation and expiry are decided
+by the user in the native Windows approval window (Ctrl+Alt+Enter approves
+once, with no repeat spillover); headless requests, stale markers, revoked or
+unavailable brokers fail closed to deny. Permissions persist under an
+ACKit-namespaced DPAPI vault with user-scoped private storage, immediate
+revocation and no permission widening on migration. See
+[`docs/security/corrective-inventory.md`](../security/corrective-inventory.md)
+for the full source-to-destination capability map.
 
 ## Client setup
 

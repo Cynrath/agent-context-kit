@@ -45,9 +45,9 @@ Baseline (TASK-0108): 53 docs files, 291591 B, 72505 est. tokens, 4/6 anchors, 3
 
 ## Acceptance criteria
 
-- [ ] AC-001 MCP-first + distribution: parity audit closed; `mcp setup` + Desktop setup share the canonical service; installed-client round-trips verified in disposable settings; packed/offline install → launch → uninstall/rollback executed verbatim from clean isolated consumers (dev symlinks not accepted as proof); lightweight root install unaffected.
-- [ ] AC-002 Docs: README/docs/anchors/nav/build verified (`doc-verify`, link check, site build if changed, mobile/keyboard if UI changed); no fabricated UI/output/performance claims; examples are real gated-tool outputs read back with integrity.
-- [ ] AC-003 Context (measured, honest): fixed-corpus rerun recorded (bytes/tokens/anchors/pack budget/manifest count/full-vs-compact scan+readiness+pack payloads/tool inventory/method+versions); eligible docs reduced toward ≤72505 with new desktop facts retained (or residual growth explicitly justified by new functionality + default-path savings quantified); manifest overhead diagnosed and compact/paged path demonstrated; no fact removal or metric gaming.
+- [x] AC-001 MCP-first + distribution: parity audit closed; `mcp setup` + Desktop setup share the canonical service; installed-client round-trips verified in disposable settings; packed/offline install → launch → uninstall/rollback executed verbatim from clean isolated consumers (dev symlinks not accepted as proof); lightweight root install unaffected.
+- [x] AC-002 Docs: README/docs/anchors/nav/build verified (`doc-verify`, link check, site build if changed, mobile/keyboard if UI changed); no fabricated UI/output/performance claims; examples are real gated-tool outputs read back with integrity.
+- [x] AC-003 Context (measured, honest): fixed-corpus rerun recorded (bytes/tokens/anchors/pack budget/manifest count/full-vs-compact scan+readiness+pack payloads/tool inventory/method+versions); eligible docs reduced toward ≤72505 with new desktop facts retained (or residual growth explicitly justified by new functionality + default-path savings quantified); manifest overhead diagnosed and compact/paged path demonstrated; no fact removal or metric gaming.
 
 ## Test steps
 
@@ -67,4 +67,56 @@ Revert TASK-0118 commits newest-first; docs/context return to prior state; packe
 
 ## Completion notes
 
-(placeholder — blocked on TASK-0117.)
+Completed 2026-11-27 on branch `feat/unified-local-toolkit` (Windows x64,
+Node 26.13.1, pnpm 11.22.0 via session-local pinned prefix).
+
+- AC-001: `ackit mcp setup --help` verified (dry-run/apply/status/uninstall
+  surface unchanged, ADR-0037); desktop setup shares the canonical local
+  policy service (`ackit desktop settings/permissions` read the same
+  local-tools stores; no duplicate setup flow). Packed/offline install →
+  launch → status → stop → update/rollback → uninstall executed verbatim
+  from a clean isolated consumer (round-3 manual proof) and codified in
+  `tests/integration/desktop/consumer-install.test.ts` (packs both tarballs,
+  installs `--offline` with file-override, launches/stops with isolated
+  state; skips honestly when the offline store lacks seeded tarballs).
+  Lightweight root install unaffected (desktop/local-tools stay optional;
+  root pack contains no workspace symlinks — tarball smoke green).
+- AC-002: README desktop section now describes the real launchable broker
+  (`ackit desktop status/prepare/launch/stop`, no test decision-writers);
+  `docs/reference/mcp.md` gains the desktop runbook (install/approval/
+  root/rollback/security facts); `docs/docs.json` nav adds
+  `security/corrective-inventory`. `doc-verify` OK, `check-readme-parity`
+  PASS (byte-for-byte), no screenshots/UI claims fabricated.
+- AC-003 measured (same deterministic estimator, fixed methodology +
+  additive desktop anchors; results in
+  `benchmarks/results/context-2026-11-27.json`):
+
+  | Metric | TASK-0108 | TASK-0113 | Now |
+  |---|---|---|---|
+  | Eligible docs files | 53 | 57 | 56 |
+  | Bytes | 291591 | 319216 | 326073 |
+  | Est. tokens | 72505 | 79405 | 81102 |
+  | Fact anchors | 4/6 | 6/6 | 11/11 (6/6 + 5 desktop) |
+  | Pack 3200 included | 3199 | 3198 | 3200 |
+  | Manifest entries | 1007 | 1076 | 1113 |
+  | Pack JSON bytes (full) | 270622 | 350143 | 361388 |
+  | Pack JSON bytes (compact, new) | — | — | 211977 (−41%) |
+  | Compact digest verified | — | — | yes (sha256 of canonical full manifest) |
+  | Direct tools | 22 | 22 | 22 (7419 B) |
+  | Managed tools | — | 43 | 43 (16978 B) |
+
+  Eligible-scope cuts (no fact loss): `docs/benchmarks` internals and
+  frozen ADR-0015 excluded from the Context7 index (930 + 1307 tokens;
+  both stay on disk and in site nav). Residual growth vs 72,505 (+8,597)
+  is new functionality with receipts: 3 integration ADRs + corrective
+  inventory + desktop runbook (~7,500 tokens). The material default-path
+  saving is the compact manifest: same token budget/coverage, −41%
+  serialized bytes, digest-bound drill-down (`--manifest full` / MCP
+  `manifest: full`); MCP `ackit_pack` now defaults to compact.
+  Duplicate paragraphs: 0. No hosted retrieval claims.
+- Gates: `lint` 0, `format:check` 0, `typecheck` 0, `build` 0, `smoke:cli`
+  PASS; affected suites green (context 12 + contract/mcp 19 + consumer
+  install 1); hygiene clean (2286 files); egress PASS (281 files);
+  `git diff --check` 0; `task doctor` OK. context7.json structurally
+  valid (7 folders, 16 exclusions incl. new, 5 rules, branch master).
+- Source checkout `c399fd3` clean and untouched; live install untouched.

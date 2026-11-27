@@ -239,6 +239,11 @@ function buildProgram(invocation: CliInvocation): Command {
     .option("--profile <name>", "provider profile (codex|claude|copilot|gemini|generic)")
     .option("--task <id>", "task-aware pack: rank declared scope, refs, and changed files")
     .option(
+      "--manifest <mode>",
+      "manifest verbosity for --format json: full (exact contract) or compact (identity fields + digest, drill down with full)",
+      "full",
+    )
+    .option(
       "--resume",
       "embed the latest checkpoint resume section (uses the single active task when --task is omitted)",
       false,
@@ -253,7 +258,9 @@ function buildProgram(invocation: CliInvocation): Command {
         profile?: string;
         task?: string;
         resume?: boolean;
+        manifest?: string;
       };
+      const manifest = commandOptions.manifest === "compact" ? "compact" : "full";
       invocation.exitCode = await runPackCommand({
         root: parentOptions.root,
         config: parentOptions.config,
@@ -267,6 +274,7 @@ function buildProgram(invocation: CliInvocation): Command {
         profile: commandOptions.profile,
         task: commandOptions.task,
         resume: commandOptions.resume ?? false,
+        manifest,
       });
     });
 
