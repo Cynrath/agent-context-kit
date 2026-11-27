@@ -1,10 +1,7 @@
-import path from "node:path";
-import process from "node:process";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { loadAckitConfig } from "../core/config/index.js";
 import { buildCanonicalContextSections, buildContextPack } from "../core/context/index.js";
-import { resolveRepositoryRoot } from "../core/filesystem/root.js";
 import { buildInstructionGraph } from "../core/instructions/index.js";
 import { policyDigest, resolvePolicy } from "../core/policy/index.js";
 import { renderScanJson } from "../core/reporting/json.js";
@@ -17,10 +14,13 @@ import {
 import { validateSkills } from "../core/skills/validate.js";
 import { TaskStore } from "../core/tasks/store.js";
 import { getPackageIdentity } from "../shared/version.js";
+import { createToolRegistry } from "./tool-registry.js";
+import { bindMcpWorkspace } from "./workspace.js";
 
 export interface AckitMcpContext {
   /** Canonical repository root — the ONLY root this server operates on. */
   repositoryRoot: string;
+  workspaceId?: string;
 }
 
 function textResult(text: string): { content: Array<{ type: "text"; text: string }> } {
@@ -33,18 +33,17 @@ function textResult(text: string): { content: Array<{ type: "text"; text: string
  * operates exclusively within that canonical boundary (audit 6D). Read-only
  * tools only (REQ-MCP-002).
  */
-export async function createAckitMcpServer(requestedRoot?: string | undefined): Promise<{
+export async function createAckitMcpServer(
+  requestedRoot?: string,
+  options: { workspaceHint?: string | undefined } = {},
+): Promise<{
   server: McpServer;
   context: AckitMcpContext;
 }> {
   const identity = getPackageIdentity();
-  const rootPath = path.resolve(requestedRoot ?? process.env["ACKIT_ROOT"] ?? process.cwd());
-  const rootResolution = await resolveRepositoryRoot(rootPath);
-  if (!rootResolution.ok) {
-    throw new Error(`MCP server root resolution failed: ${rootResolution.diagnostic.message}`);
-  }
-  const repositoryRoot = rootResolution.root.canonicalPath;
-  const context: AckitMcpContext = { repositoryRoot };
+  const workspace = await bindMcpWorkspace(requestedRoot, options.workspaceHint);
+  const repositoryRoot = workspace.root.canonicalPath;
+  const context: AckitMcpContext = { repositoryRoot, workspaceId: workspace.id };
 
   const server = new McpServer(
     { name: "ackit", version: identity.version },
@@ -56,12 +55,14 @@ export async function createAckitMcpServer(requestedRoot?: string | undefined): 
       },
     },
   );
+  workspace.connectRoots(server);
+  const registry = createToolRegistry(server, workspace);
 
   // ---- Tools -------------------------------------------------------------
   // Audit 6A/6B/6C/6D: no `root` parameter (root confined at construction);
   // `changed` wired to git; scan via canonical orchestrator; cancellation via
   // extra.signal propagated into pipeline.
-  server.tool(
+  registry.tool(
     "ackit_scan",
     "Run the ACKit scan pipeline and return the canonical JSON report",
     {
@@ -90,7 +91,7 @@ export async function createAckitMcpServer(requestedRoot?: string | undefined): 
     },
   );
 
-  server.tool(
+  registry.tool(
     "ackit_doctor",
     "Quick repository health summary (config + tasks integrity)",
     {},
@@ -114,7 +115,7 @@ export async function createAckitMcpServer(requestedRoot?: string | undefined): 
     },
   );
 
-  server.tool(
+  registry.tool(
     "ackit_pack",
     "Build a budgeted deterministic context pack with safety gates",
     {
@@ -145,7 +146,7 @@ export async function createAckitMcpServer(requestedRoot?: string | undefined): 
     },
   );
 
-  server.tool(
+  registry.tool(
     "ackit_instruction_graph",
     "Return the resolved instruction graph JSON",
     {},
@@ -155,12 +156,12 @@ export async function createAckitMcpServer(requestedRoot?: string | undefined): 
     },
   );
 
-  server.tool("ackit_list_skills", "List discovered agent skills", {}, async () => {
+  registry.tool("ackit_list_skills", "List discovered agent skills", {}, async () => {
     const result = await validateSkills({ canonicalPath: repositoryRoot });
     return textResult(JSON.stringify(result.skills));
   });
 
-  server.tool(
+  registry.tool(
     "ackit_validate_skills",
     "Validate agent skills and return tiered issues",
     {},
@@ -170,7 +171,7 @@ export async function createAckitMcpServer(requestedRoot?: string | undefined): 
     },
   );
 
-  server.tool(
+  registry.tool(
     "ackit_list_tasks",
     "List docs-first tasks",
     { all: z.boolean().default(false).optional() },
@@ -185,7 +186,7 @@ export async function createAckitMcpServer(requestedRoot?: string | undefined): 
     },
   );
 
-  server.tool(
+  registry.tool(
     "ackit_get_task",
     "Return one task document by id",
     { id: z.string() },
@@ -197,7 +198,7 @@ export async function createAckitMcpServer(requestedRoot?: string | undefined): 
     },
   );
 
-  server.tool(
+  registry.tool(
     "ackit_policy_check",
     "Resolve the effective offline policy (chain + digest)",
     {},
@@ -227,7 +228,7 @@ export async function createAckitMcpServer(requestedRoot?: string | undefined): 
   // CLI-only by explicit decision; a future write tool requires its own
   // architecture/security decision.
 
-  server.tool(
+  registry.tool(
     "ackit_workflow_status",
     "Workflow state for a task (profile, stage, required artifacts)",
     { taskId: z.string() },
@@ -271,7 +272,7 @@ export async function createAckitMcpServer(requestedRoot?: string | undefined): 
     },
   );
 
-  server.tool(
+  registry.tool(
     "ackit_get_intent",
     "Return one intent document by id (normalized contract + fingerprint)",
     { id: z.string() },
@@ -292,7 +293,7 @@ export async function createAckitMcpServer(requestedRoot?: string | undefined): 
     },
   );
 
-  server.tool(
+  registry.tool(
     "ackit_get_checkpoint",
     "Return the latest checkpoint of a task (with resume context)",
     { taskId: z.string() },
@@ -318,7 +319,7 @@ export async function createAckitMcpServer(requestedRoot?: string | undefined): 
     },
   );
 
-  server.tool(
+  registry.tool(
     "ackit_verification_bundle",
     "Build the deterministic verification bundle for a fresh verifier",
     { taskId: z.string() },
@@ -339,7 +340,7 @@ export async function createAckitMcpServer(requestedRoot?: string | undefined): 
     },
   );
 
-  server.tool(
+  registry.tool(
     "ackit_drift_check",
     "Deterministic workflow drift findings for a task",
     { taskId: z.string() },
@@ -362,7 +363,7 @@ export async function createAckitMcpServer(requestedRoot?: string | undefined): 
     },
   );
 
-  server.tool("ackit_list_roles", "List portable role contracts", {}, async () => {
+  registry.tool("ackit_list_roles", "List portable role contracts", {}, async () => {
     try {
       const { listRoles } = await import("../core/roles/index.js");
       const { roles } = await listRoles(repositoryRoot);
@@ -374,7 +375,7 @@ export async function createAckitMcpServer(requestedRoot?: string | undefined): 
     }
   });
 
-  server.tool(
+  registry.tool(
     "ackit_status",
     "Canonical read-only task status: stage, blockers, staleness, next actions (same snapshot as `ackit status`)",
     { taskId: z.string().optional() },
@@ -392,7 +393,27 @@ export async function createAckitMcpServer(requestedRoot?: string | undefined): 
   );
 
   // ---- Resources (REQ-MCP-003) -------------------------------------------
+  server.resource(
+    "workspace-capabilities",
+    "repo://workspace",
+    { mimeType: "application/json" },
+    async (uri) => ({
+      contents: [
+        {
+          uri: uri.href,
+          mimeType: "application/json",
+          text: JSON.stringify({
+            profile: "project",
+            workspace: workspace.describe(),
+            tools: registry.inventory(),
+          }),
+        },
+      ],
+    }),
+  );
+
   server.resource("repository-summary", "repo://summary", async () => {
+    await workspace.assertCurrent();
     const graph = await buildInstructionGraph({ canonicalPath: repositoryRoot });
     const tasks = new TaskStore(repositoryRoot);
     const activeTasks = (await tasks.list(false)).filter((doc) => doc.meta.status === "active");
@@ -410,16 +431,19 @@ export async function createAckitMcpServer(requestedRoot?: string | undefined): 
   });
 
   server.resource("instructions-graph", "repo://instructions-graph", async () => {
+    await workspace.assertCurrent();
     const graph = await buildInstructionGraph({ canonicalPath: repositoryRoot });
     return { contents: [{ uri: "repo://instructions-graph", text: JSON.stringify(graph.nodes) }] };
   });
 
   server.resource("skills-catalog", "repo://skills-catalog", async () => {
+    await workspace.assertCurrent();
     const result = await validateSkills({ canonicalPath: repositoryRoot });
     return { contents: [{ uri: "repo://skills-catalog", text: JSON.stringify(result.skills) }] };
   });
 
   server.resource("active-tasks", "repo://tasks-active", async () => {
+    await workspace.assertCurrent();
     const store = new TaskStore(repositoryRoot);
     const docs = (await store.list(false)).filter((doc) => doc.meta.status === "active");
     return {
@@ -428,6 +452,7 @@ export async function createAckitMcpServer(requestedRoot?: string | undefined): 
   });
 
   server.resource("effective-policy", "repo://policy", async () => {
+    await workspace.assertCurrent();
     const configResult = await loadAckitConfig(repositoryRoot);
     const resolved = await resolvePolicy(
       { canonicalPath: repositoryRoot },

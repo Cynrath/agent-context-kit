@@ -28,11 +28,28 @@ truth).
 | ackit_status | taskId? | canonical read-only task status snapshot (same `ackit.status.v1` contract as CLI `status`) |
 | ackit_list_roles | — | portable role contracts |
 
-The repository root is resolved once at server construction (`--root` for the
-CLI, `ACKIT_ROOT`, or `createAckitMcpServer(repositoryRoot)` for the SDK). Tools
-cannot override that boundary. Per-call `root` and pack `includeGlobs` are not
-supported inputs; repository configuration and the canonical pack safety gates
-control discovery.
+The launch root comes from `--root` (or the SDK's `createAckitMcpServer(root)`),
+then `ACKIT_ROOT`, then a project-specific working directory. The fallback
+requires a Git, ACKit configuration or `AGENTS.md` marker at that directory.
+Launches from the ACKit installation or an unrelated directory require an
+explicit project root. Home and protected system roots are refused.
+
+`ackit --root ./workspaces mcp serve --workspace ./project/src` selects the
+closest project marker at or above the hint, within the authorized
+`./workspaces` directory. Absolute local paths or local file URIs also work.
+UNC paths, drive-relative paths and hints that resolve outside the launch root
+are rejected. Select one project per process; tools never accept a per-call
+root or pack `includeGlobs`. If the bound directory is replaced or removed,
+the workspace is revoked and the client must start a new session.
+
+Clients that advertise MCP Roots can send workspace hints and change
+notifications. ACKit reports the count of valid hints within its selected
+workspace without returning their paths. Roots confer no authority and
+cannot redirect a running tool or select another repository.
+
+Scans and context discovery skip regular files with multiple hard links.
+The filesystem cannot establish that all paths to those files are within
+the selected repository.
 
 `ackit_scan.changed` defaults to `false`; `true` restricts the scan to Git changes.
 `ci` defaults to `false`: report-only scans append `exit_code_hint=0` even when
@@ -49,6 +66,9 @@ capability/permission gate design before registration.
 
 `repo://summary` · `repo://instructions-graph` · `repo://skills-catalog` ·
 `repo://tasks-active` · `repo://policy`
+
+`repo://workspace` reports the active project profile, opaque workspace ID,
+root source, root-discovery status, revocation and read-only tool inventory.
 
 ## Prompts
 

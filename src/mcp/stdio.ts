@@ -6,8 +6,8 @@ import { fileURLToPath } from "node:url";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { createAckitMcpServer } from "./server.js";
 
-export async function serveAckitMcp(requestedRoot?: string): Promise<void> {
-  const { server } = await createAckitMcpServer(requestedRoot);
+export async function serveAckitMcp(requestedRoot?: string, workspaceHint?: string): Promise<void> {
+  const { server } = await createAckitMcpServer(requestedRoot, { workspaceHint });
   const transport = new StdioServerTransport();
   await server.connect(transport);
   // Clean shutdown when stdio closes (REQ-MCP-004).

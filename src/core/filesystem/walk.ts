@@ -206,48 +206,40 @@ type InspectOutcome =
 async function inspectEntry(item: PendingStat, root: RepositoryRoot): Promise<InspectOutcome> {
   const absoluteJoined = path.join(root.canonicalPath, ...item.relativePath.split("/"));
   try {
-    if (item.isSymbolic) {
-      const realTarget = await fsp.realpath(absoluteJoined);
-      if (!isInsideRoot(root.canonicalPath, realTarget)) {
-        return {
-          kind: "skip",
-          diagnostic: {
-            code: "FS-SYMLINK-BLOCKED",
-            message: "symlink/junction target resolves outside the repository root; skipped",
-            relativePath: item.relativePath,
-          },
-        };
-      }
-      const stat = await fsp.stat(realTarget);
-      if (stat.isDirectory()) {
-        return {
-          kind: "directory",
-          absolutePath: realTarget,
-          relativePath: item.relativePath,
-          depth: item.depth,
-        };
-      }
+    const absolutePath = item.isSymbolic ? await fsp.realpath(absoluteJoined) : absoluteJoined;
+    if (!isInsideRoot(root.canonicalPath, absolutePath)) {
       return {
-        kind: "file",
-        entry: { relativePath: item.relativePath, absolutePath: realTarget, sizeBytes: stat.size },
+        kind: "skip",
+        diagnostic: {
+          code: "FS-SYMLINK-BLOCKED",
+          message: "symlink/junction target resolves outside the repository root; skipped",
+          relativePath: item.relativePath,
+        },
       };
     }
-    const lstat = await fsp.lstat(absoluteJoined);
-    if (lstat.isDirectory()) {
+    const info = await fsp.lstat(absolutePath);
+    if (info.isDirectory()) {
       return {
         kind: "directory",
-        absolutePath: absoluteJoined,
+        absolutePath,
         relativePath: item.relativePath,
         depth: item.depth,
       };
     }
-    if (lstat.isFile()) {
+    if (info.isFile() && info.nlink === 1) {
       return {
         kind: "file",
-        entry: {
+        entry: { relativePath: item.relativePath, absolutePath, sizeBytes: info.size },
+      };
+    }
+    if (info.isFile()) {
+      return {
+        kind: "skip",
+        diagnostic: {
+          code: "FS-HARDLINK-BLOCKED",
+          message:
+            "file has multiple hard links and its other paths cannot be confined to this repository",
           relativePath: item.relativePath,
-          absolutePath: absoluteJoined,
-          sizeBytes: lstat.size,
         },
       };
     }

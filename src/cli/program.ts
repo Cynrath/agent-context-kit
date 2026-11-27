@@ -372,10 +372,11 @@ function buildProgram(invocation: CliInvocation): Command {
   mcpCommand
     .command("serve")
     .description("serve the ACKit MCP server over stdio (protocol-pure stdout)")
-    .action(async () => {
+    .option("--workspace <directory>", "select a project within the authorized root")
+    .action(async (options: { workspace?: string }) => {
       // Bind the advertised startup root without reopening per-tool overrides.
       const { serveAckitMcp } = await import("../mcp/stdio.js");
-      await serveAckitMcp((program.opts() as Partial<GlobalOptions>).root);
+      await serveAckitMcp((program.opts() as Partial<GlobalOptions>).root, options.workspace);
       // stdio entry keeps the process alive until the transport closes.
       return new Promise<void>((resolve) => {
         process.on("exit", () => resolve());
