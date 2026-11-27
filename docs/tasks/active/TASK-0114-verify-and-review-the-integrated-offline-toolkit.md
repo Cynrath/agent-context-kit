@@ -70,12 +70,25 @@ frozen install 0 · lint 0 (395 files) · format:check 0 · typecheck 0
 0 (4/0) · `instructions` 0 · `scan --ci` 0 (Readiness 98) · `doctor` green ·
 `task doctor` OK · `drift check-active` 0 · hygiene clean (1688 files) ·
 offline egress PASS (232 files, packages included) · `git diff --check` 0.
-Full `pnpm test`: 836 passed, 3 skipped; 4 failed, all pre-existing or
-environmental (cli-architecture line-count/setup-import from handoff
-commits; tarball e2e needs working PATH pnpm — see blockers). New suites:
-35 TASK-0112 tests + 11 TASK-0113-adjacent tests, all green.
+Full `pnpm test` (2026-11-27 rerun after the layering fix): 838 passed,
+3 skipped, 2 failed — both in `tests/e2e/tarball/tarball-smoke.test.ts`
+and both the single environmental cause (nested `pnpm` resolves via the
+broken global launcher; proven green with a session-local PATH prefix:
+`smoke:package` and `smoke:action` PASS, including the installed-tarball
+MCP battery). 138/139 files green. New suites: 35 TASK-0112 tests + 11
+TASK-0113-adjacent tests, all green.
 Extension: typecheck 0, lint clean, build PASS
 (`extension.js` 1.65 MB, templates included), 7 unit tests pass.
+
+Layering fix (this task, committed): `src/cli/program.ts` 628 → 584 lines
+by extracting the inline `mcp serve`/`setup` block to
+`src/cli/commands/mcp.ts` `registerMcpCommands` (existing command-module
+pattern); CLI entrypoint resolution moved to `src/shared/entrypoint.ts`
+`getCliEntrypoint()` so `src/mcp/` no longer imports CLI modules. No
+behavior change (`mcp --help`, setup/client tests, MCP suites, CLI smoke
+green). Smoke fixtures (`isolated-package.mjs`, `action-consumer-smoke.mjs`)
+now include `packages/local-tools` + `packages/desktop`, required by the
+packages-first build.
 
 AC-002 contracts: package identity/exports/`ackit` bin preserved;
 tools/list 22 direct + 43 managed over real dist stdio (see TASK-0112
