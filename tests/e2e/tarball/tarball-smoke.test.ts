@@ -4,12 +4,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { packIsolatedProject } from "../../../scripts/isolated-package.mjs";
+import { runPnpm } from "../../../scripts/pnpm-launcher.mjs";
 import { renderMarkdownReport } from "../../../src/core/reporting/index.js";
 import { getPackageIdentity } from "../../../src/shared/version.js";
 
 const REPO_ROOT = process.cwd();
-const PNPM = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
-const PNPM_SHELL = process.platform === "win32";
 
 /** Packaging allowlist (REQ-PKG-001): everything in the tarball must fit these prefixes. */
 const ALLOWED_PREFIXES = [
@@ -89,12 +88,10 @@ describe("version identity triple-check (REQ-ARCH-009)", () => {
     const work = mkdtempSync(path.join(tmpdir(), "ackit-tar-e2e-"));
     const before = checkoutBuildStamps();
     try {
-      execFileSync(PNPM, ["run", "smoke:package"], {
-        cwd: REPO_ROOT,
-        encoding: "utf8",
-        shell: PNPM_SHELL,
-        timeout: 300000,
-      });
+      // Verified launcher (native-exe direct vs JS-via-Node, exact argv,
+      // no shell:true) — replaces the legacy `pnpm.cmd` + shell shim that
+      // routed the native binary through Node and emitted DEP0190.
+      runPnpm(["run", "smoke:package"], { cwd: REPO_ROOT, repoRoot: REPO_ROOT });
       expect(checkoutBuildStamps(), "package smoke must preserve the shared CLI build").toEqual(
         before,
       );

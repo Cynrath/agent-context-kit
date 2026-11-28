@@ -8,6 +8,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { runConsumerCommand } from "./consumer-command.mjs";
+import { assertPnpmLifecycle, runPnpm } from "./pnpm-launcher.mjs";
 
 /** Build and lifecycle-pack current source without rewriting a shared checkout. */
 export function packIsolatedProject(repoRoot, work) {
@@ -18,20 +19,17 @@ export function packIsolatedProject(repoRoot, work) {
     throw new Error("Package fixture must be outside the source checkout");
   const source = path.join(fixture, "package-source");
   mkdirSync(source);
-  const pnpmCli = process.env.npm_execpath;
+  // Lifecycle gate preserved: bare `pnpm exec` (no npm_execpath/user-agent)
+  // is refused rather than fabricated. The verified launcher below then
+  // distinguishes native executables (direct) from JS entrypoints (via Node).
+  assertPnpmLifecycle(root);
   const manifest = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
-  const expectedAgent = manifest.packageManager.replace("@", "/");
-  if (
-    !pnpmCli ||
-    !existsSync(pnpmCli) ||
-    !process.env.npm_config_user_agent?.startsWith(`${expectedAgent} `)
-  )
-    throw new Error("Run package validation through the repository's pinned pnpm");
+  const redactions = [
+    [fixture, "<fixture>"],
+    [root, "<source>"],
+  ];
   const run = (command, args, options = {}) =>
-    runConsumerCommand(command, args, { cwd: root, ...options }, [
-      [fixture, "<fixture>"],
-      [root, "<source>"],
-    ]);
+    runConsumerCommand(command, args, { cwd: root, ...options }, redactions);
   const inputs = [
     "src",
     "templates",
@@ -70,13 +68,13 @@ export function packIsolatedProject(repoRoot, work) {
   }
   if (existsSync(path.join(source, "dist")) || existsSync(path.join(source, "node_modules")))
     throw new Error("Package export must start without ignored runtime files");
-  run(
-    process.execPath,
-    [pnpmCli, "install", "--frozen-lockfile", "--ignore-scripts", "--filter", manifest.name],
-    { cwd: source },
+  runPnpm(
+    ["install", "--frozen-lockfile", "--ignore-scripts", "--filter", manifest.name],
+    { cwd: source, repoRoot: root },
+    redactions,
   );
   // Do not skip prepack: its real build/schema hooks run in the private export.
-  run(process.execPath, [pnpmCli, "pack", "--pack-destination", fixture], { cwd: source });
+  runPnpm(["pack", "--pack-destination", fixture], { cwd: source, repoRoot: root }, redactions);
   const tarball = readdirSync(fixture).find((file) => file.endsWith(".tgz"));
   if (!tarball) throw new Error("Isolated pack produced no tarball");
   return path.join(fixture, tarball);

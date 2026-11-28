@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { packIsolatedProject } from "./isolated-package.mjs";
+import { resolveNpmInvocation } from "./pnpm-launcher.mjs";
 
 const repoRoot = fileURLToPath(new URL("../", import.meta.url));
 const pkg = JSON.parse(readFileSync(path.join(repoRoot, "package.json"), "utf8"));
@@ -19,11 +20,13 @@ if (
   throw new Error("Unsafe package-smoke cleanup boundary");
 
 function run(cmd, args, opts = {}) {
-  const res = spawnSync(cmd, args, { encoding: "utf8", ...opts });
+  const res = spawnSync(cmd, args, { encoding: "utf8", windowsHide: true, shell: false, ...opts });
   if (res.status !== 0) {
-    throw new Error(
-      `${cmd} ${args.join(" ")} failed (${res.status}):\n${res.stdout}\n${res.stderr}`,
-    );
+    const out = String(res.stdout ?? "").slice(0, 2000);
+    const err = String(res.stderr ?? "").slice(0, 2000);
+    const safeOut = out.replace(/[A-Za-z]:[\\/][^\s"'<>]+/g, "<local-path>");
+    const safeErr = err.replace(/[A-Za-z]:[\\/][^\s"'<>]+/g, "<local-path>");
+    throw new Error(`${cmd} ${args.join(" ")} failed (${res.status}):\n${safeOut}\n${safeErr}`);
   }
   return res;
 }
@@ -40,10 +43,11 @@ writeFileSync(
   path.join(consumer, "package.json"),
   JSON.stringify({ name: "smoke-consumer", private: true }, null, 2),
 );
-const NPM = process.platform === "win32" ? "npm.cmd" : "npm";
-run(NPM, ["install", "--no-audit", "--no-fund", tarball], {
+// Exact argv via the verified npm CLI (no shell:true, no DEP0190).
+const npm = resolveNpmInvocation();
+run(npm.command, [...npm.prefixArgs, "install", "--no-audit", "--no-fund", tarball], {
   cwd: consumer,
-  shell: process.platform === "win32",
+  timeout: 300_000,
 });
 
 const pkgDir = path.join(consumer, "node_modules", "@cynrath", "agent-context-kit");
