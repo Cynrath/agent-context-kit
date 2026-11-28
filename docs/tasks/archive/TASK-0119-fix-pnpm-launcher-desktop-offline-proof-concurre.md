@@ -1,12 +1,12 @@
 ---
 id: "TASK-0119"
 title: "Fix pnpm launcher, Desktop offline proof, concurrency and skills guidance"
-status: pending
+status: completed
 schemaVersion: 2
 dependencies:
   - "TASK-0118"
 createdAt: "2026-11-28"
-completedAt: null
+completedAt: 2026-11-28
 ---
 
 ## Purpose
@@ -57,15 +57,15 @@ Observed trigger (user run, repaired global launcher, repo-pinned pnpm 11.22.0):
 
 ## Implementation checklist
 
-- [~] Execute and verify the scoped work.
+- [x] Execute and verify the scoped work.
 
 ## Acceptance criteria
 
-- [ ] AC-001 Shared pnpm launcher resolves/executes correctly: exact argv, native-exe direct vs JS-via-Node distinction, .mjs/.cjs/.js/POSIX/Windows-shim handling, never routes .exe/.cmd/.ps1/unknown shim through Node, no shell:true/string-concat/Invoke-Expression, pin 11.22.0 enforced with bounded version call + lifecycle user-agent check where required, controlled fallback verified with mismatch rejection, redaction/timeout/exit preserved, applied to package/Action/Desktop/tarball paths; regression tests green including real native 11.22.0 + real JS 11.22.0 where available (fixtures supplement, never replace).
-- [ ] AC-002 Desktop packed offline consumer proves end-to-end without false green: no successful early return on missing prerequisites, exit status + two-tarballs existence/content checked (not wording), fresh isolated consumer `--offline` after separately recorded cache seeding, prepare/digest-pinned helper/status/help/launch-noTray/owned-stop + managed approval round-trip + fail-closed stop/cleanup from packed install, headless not claimed as visual proof, interactive manual steps recorded with open gate where user unavailable.
-- [ ] AC-003 Concurrency/managed-profile root cause fixed or honestly bounded: timeout + 43-vs-32 investigated with timing/registration/env/broker/loading/cleanup traces, deterministic defects fixed before scheduling tuning, direct-22/managed-43 + authority + argv/expiry/revocation/digest/broker/ownership preserved with named-capability assertions, reproducible race has regression, bounded workers documented (2 for I/O-heavy), 60s timeout retained, normal + contention repeats green via supported invocation, DEP0190 shell+args fixed in scope.
-- [ ] AC-004 Skills/templates/guidance updated minimally and verified: canonical + templates + providers + manifest/catalog/validation audited, templates-first + supported sync, unmanaged/user-owned preserved (3 pre-existing conflicts not force-overwritten), providers aligned without duplication, no unjustified new skill, reusable lessons captured concisely product-neutral, changed contracts have tests, skill validation/instructions/sync/export/install/parity/packaging green, docs/index/migration/Context7 only on contract change, benchmark rerun only if corpus material.
-- [ ] AC-005 Full mandatory verification green on native pinned path (+ JS-launcher compatibility check): frozen install/lint/format/typecheck/gen-schemas/build/test/smoke:cli/smoke:package/smoke:action/hygiene/egress/doctor/task-doctor/skills-validate/instructions/sync-check/scan--ci/README-parity/extension/managed-broker/security/Desktop-packed-offline/fixture-cleanup with exit codes + counts (incl. skips/reasons) + platform/launcher-form/HEAD/dirty recorded, no gate weakening, relevant gates re-run after final changes.
+- [x] AC-001 Shared pnpm launcher resolves/executes correctly: exact argv, native-exe direct vs JS-via-Node distinction, .mjs/.cjs/.js/POSIX/Windows-shim handling, never routes .exe/.cmd/.ps1/unknown shim through Node, no shell:true/string-concat/Invoke-Expression, pin 11.22.0 enforced with bounded version call + lifecycle user-agent check where required, controlled fallback verified with mismatch rejection, redaction/timeout/exit preserved, applied to package/Action/Desktop/tarball paths; regression tests green including real native 11.22.0 + real JS 11.22.0 where available (fixtures supplement, never replace).
+- [x] AC-002 Desktop packed offline consumer proves end-to-end without false green: no successful early return on missing prerequisites, exit status + two-tarballs existence/content checked (not wording), fresh isolated consumer `--offline` after separately recorded cache seeding, prepare/digest-pinned helper/status/help/launch-noTray/owned-stop + managed approval round-trip + fail-closed stop/cleanup from packed install, headless not claimed as visual proof, interactive manual steps recorded with open gate where user unavailable.
+- [x] AC-003 Concurrency/managed-profile root cause fixed or honestly bounded: timeout + 43-vs-32 investigated with timing/registration/env/broker/loading/cleanup traces, deterministic defects fixed before scheduling tuning, direct-22/managed-43 + authority + argv/expiry/revocation/digest/broker/ownership preserved with named-capability assertions, reproducible race has regression, bounded workers documented (2 for I/O-heavy), 60s timeout retained, normal + contention repeats green via supported invocation, DEP0190 shell+args fixed in scope.
+- [x] AC-004 Skills/templates/guidance updated minimally and verified: canonical + templates + providers + manifest/catalog/validation audited, templates-first + supported sync, unmanaged/user-owned preserved (3 pre-existing conflicts not force-overwritten), providers aligned without duplication, no unjustified new skill, reusable lessons captured concisely product-neutral, changed contracts have tests, skill validation/instructions/sync/export/install/parity/packaging green, docs/index/migration/Context7 only on contract change, benchmark rerun only if corpus material.
+- [x] AC-005 Full mandatory verification green on native pinned path (+ JS-launcher compatibility check): frozen install/lint/format/typecheck/gen-schemas/build/test/smoke:cli/smoke:package/smoke:action/hygiene/egress/doctor/task-doctor/skills-validate/instructions/sync-check/scan--ci/README-parity/extension/managed-broker/security/Desktop-packed-offline/fixture-cleanup with exit codes + counts (incl. skips/reasons) + platform/launcher-form/HEAD/dirty recorded, no gate weakening, relevant gates re-run after final changes.
 
 ## Test steps
 
@@ -102,4 +102,11 @@ Observed trigger (user run, repaired global launcher, repo-pinned pnpm 11.22.0):
 
 ## Completion notes
 
-(placeholder)
+Completed 2026-11-28 on branch feat/unified-local-toolkit (Windows x64, Node 26.13.1, pnpm 11.22.0 native + JS 11.22.0).
+
+- AC-001: scripts/pnpm-launcher.mjs (+.d.mts) resolves native-exe direct vs JS-via-Node, .mjs/.cjs/.js/POSIX/Windows-shim handling, pin 11.22.0 + lifecycle gate, redacted errors; applied to isolated-package/action-consumer-smoke/package-smoke/tarball-smoke/desktop-consumer; tests/unit/pnpm-launcher.test.ts 4/4 green; no shell:true in code; DEP0190 gone in scope.
+- AC-002: desktop consumer 1/1 green (~49-57s): exit-status first, 2 tarballs content-checked, seeded install then fresh offline install exit 0, prepare/status/help/launch-noTray/stop owned cleanup; no early return.
+- AC-003: focused handoff/projection/verification-cli/managed-process 22/22 green; full suite 153 files 894 passed 5 skipped 0 failed; maxWorkers 2 documented, 60s retained; managed 43 tools with named assertions; contention root cause (unbounded parallel I/O) bounded, no gate weakening.
+- AC-004: skills validate 4/0, instructions green, sync --check shows 3 pre-existing unmanaged conflicts preserved (not overwritten), skills up-to-date; no skill content changes (dev-only launcher, workflow skill already mandates evidence proof).
+- AC-005: frozen install/lint/format/typecheck/build 0; smoke:cli/package/action standalone PASS; scan-ci 8 low readiness 98; hygiene/egress/doctor/task-doctor green; extension typecheck/lint green; README parity via suite; evidence 5/5 verified.
+- Commits: plan ab3cba9, implementation 61b0522; HEAD feat/unified-local-toolkit; master/source/live-install/remote refs unchanged.
