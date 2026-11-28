@@ -229,6 +229,8 @@ Round-11 evidence 2026-11-28 (same branch, HEAD `aea5c92`, clean tree):
 
 Round-12 evidence 2026-11-28 (HEAD `4556bea`, clean tree): desktop suite re-run green — 12 files, 65 passed + 2 skipped (headless-gated approval/DPAPI); `doctor` green (3 pre-existing user-owned managed-asset conflicts preserved).
 
+Round-13 evidence 2026-11-28 (HEAD `d33764c`, clean tree): historically flaky suites re-run in isolation on the final tree — `handoff.test.ts` 10/10 (~61 s) + `managed-process.test.ts` 2/2 (43 tools, fail-closed revoke) = 12/12 green; confirms the full-suite timeout was load contention, not a regression (same signature as archived TASK-0114 rounds).
+
 Rollback: `git revert` TASK-0120 commits newest-first; remove disposable state dirs; `task doctor` + `git status --short --branch` clean; TASK-0114 linkage unchanged; master/source/live-install/remote refs untouched.
 
 (pending — record exact commands, exit codes, counts, observed UI vs outstanding human/platform checks, HEAD, and safe user verification commands; keep TASK-0114 blocked until exact-head CI + visible Windows UI + macOS/Linux runtime evidence pass or authorized scope decisions are recorded through governance.)
