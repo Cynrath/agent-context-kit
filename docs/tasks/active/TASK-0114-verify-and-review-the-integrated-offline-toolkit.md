@@ -1,7 +1,7 @@
 ---
 id: "TASK-0114"
 title: "Verify and review the integrated offline toolkit"
-status: active
+status: blocked
 schemaVersion: 2
 dependencies:
   - "TASK-0112"
@@ -10,6 +10,7 @@ dependencies:
   - "TASK-0116"
   - "TASK-0117"
   - "TASK-0118"
+  - "TASK-0119"
 createdAt: "2026-11-27"
 completedAt: null
 ---
