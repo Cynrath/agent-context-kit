@@ -146,6 +146,12 @@ Round-2 evidence 2026-11-28 (same branch, HEAD `53f551f` + working tree):
 - Space/non-ASCII path proof (isolated `TEMP\ackit boşluk-ğüşiç test`): `prepare` → `launch --detach --no-tray` exit 0 → `status running:yes ready:yes session live` → `stop` → `stopped`, `running:no`; temp dirs removed afterwards. Exact argv + env (no shell interpolation) holds for spaces and Turkish chars.
 - Focused gates re-green after export change: desktop typecheck 0, biome clean, `tests/unit/desktop` all files green.
 
+Round-3 evidence 2026-11-28 (same branch, HEAD `de35c2d`, clean tree):
+
+- Skill/drift parity: `skills validate` 4/0; `sync --check` shows only the 3 pre-existing unmanaged conflicts (AGENTS.md/CLAUDE.md/copilot-instructions.md, correctly refused per REQ-GOV-008, same as TASK-0119 — not overwritten, no new skill justified: BOM/detached lessons are product-specific, evidence-proof rule already lives in ackit-workflow); `drift check-active` 0.
+- Native entrypoint: `pnpm --filter @cynrath/ackit-desktop prepare-native` → ready `approval-9ac5be714476414ff0c0c234.exe`, exit 0.
+- Desktop suite re-green on final tree: all `tests/unit/desktop` files pass (lifecycle 11, tray 7 incl. PS5.1 `ValidateOnly`, broker 6, approval headless-safe 1 skip); `doctor` + `task doctor` OK; `git diff --check` 0.
+
 Rollback: `git revert` TASK-0120 commits newest-first; remove disposable state dirs; `task doctor` + `git status --short --branch` clean; TASK-0114 linkage unchanged; master/source/live-install/remote refs untouched.
 
 (pending — record exact commands, exit codes, counts, observed UI vs outstanding human/platform checks, HEAD, and safe user verification commands; keep TASK-0114 blocked until exact-head CI + visible Windows UI + macOS/Linux runtime evidence pass or authorized scope decisions are recorded through governance.)
