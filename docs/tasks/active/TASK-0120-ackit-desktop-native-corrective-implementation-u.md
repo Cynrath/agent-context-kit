@@ -1,0 +1,100 @@
+---
+id: "TASK-0120"
+title: "ACKit Desktop native corrective implementation - Unicode detached resident working tray UI"
+status: pending
+schemaVersion: 2
+dependencies:
+  - "TASK-0119"
+createdAt: "2026-11-28"
+completedAt: null
+---
+
+## Purpose
+
+Correct the three observed Windows 11 defects in the running ACKit Desktop application without restarting the wider integration: (1) tray-context-menu mojibake (`BaÄŸlantÄ±: HazÄ±r`, `BaÅŸlat`, `Ä°zinler`, `GÃ¼ncelle`, `Tamamen Ã§Ä±k`) caused by UTF-8 script bytes decoded as ANSI by Windows PowerShell 5.1; (2) foreground-only `launch` that dies with the launching terminal and prints `Press Ctrl+C to stop`; (3) tray actions that only write `noticeText()` balloons (`open`, `permissions`, `audit`, `approvals`) instead of real management UI, plus autostart that launches headless (`launch --no-tray`) instead of the usable tray app. Deliver a provider-neutral, offline, independently running desktop resident with verified native Unicode, detached lifetime, and working controls. TASK-0114 stays blocked until required exact-head CI and visible-platform evidence pass; this task records prior TASK-0114/TASK-0119 evidence as historical and does not rewrite archived facts.
+
+## Scope
+
+- Prove Unicode root cause with bytes/BOM/host/codepage evidence; fix end-to-end TR/EN/DE rendering in WinForms tray, status, settings, pending approvals, messages and native dialog without global codepage/registry hacks or lossy replacement.
+- Provide an ordinary user-facing detached launch (no visible console, bounded verified readiness, independent lifetime after terminal close) while retaining explicit foreground/debug and headless/no-tray modes for scripts/tests with documented compatibility.
+- Make every tray action real: click/double-click → WinForms event → bounded stdout/IPC → controller state or actual native UI → tray feedback, with accurate enable/disable, persisted validated state, and truthful offline update behavior.
+- Run the built app in isolated state with harmless fixtures: real managed MCP stdio client, explicit authorized root, resident broker handshake, discovery, approval request, visible native dialog path, deny/one-time approve, digest/replay/expiry/revocation, shortcut/chime/counter/audit, stop/restart fail-closed; packed optional Desktop artifact offline install proof.
+- Update canonical Desktop/managed MCP docs, package help, skill guidance only where a durable workflow rule is needed; validate parity, links and text hygiene.
+- Reconcile TASK-0114 via supported lifecycle: leave TASK-0114 blocked, append round evidence by reference, never force-complete.
+
+## Out of scope
+
+- No push, merge, tag, release, publish, deployment, history rewrite, workflow dispatch, or global pnpm/Node changes.
+- No hosted tunnel, provider branding, telemetry, external relay, browser download, silent remote update, or changes to the existing live operator (`<local-source-checkout>` is read-only parity reference at `c399fd38b19b280acf375387ec8448e648e650a3`; never modified, no history/state copied, MIT attribution preserved).
+- No unrelated blocked release/growth/marketplace tasks (TASK-0087/0092/0093 untouched); no re-validation of TASK-0115→0118 acceptance without concrete contradiction.
+- No new framework or web server unless an accepted ADR explicitly requires it; no broadening of security boundaries, no auto-approve, no arbitrary process termination, no real login-startup mutation for disposable test state.
+- No automated approval of live interactive prompts and no global hotkey changes without explicit user consent.
+
+## Dependencies
+
+- TASK-0119 (completed 2026-11-28: pinned launcher, offline proof, bounded workers; HEAD `358ac88` branch `feat/unified-local-toolkit`).
+
+## Affected files / expected areas
+
+- `packages/desktop/tray/tray-windows.ps1` — BOM + catalog-env respect + ASCII-safe protocol + state rendering.
+- `packages/desktop/tray/brand.ps1` — BOM preservation.
+- `packages/desktop/assets/locales/catalog.json` — keys preserved byte-identical; no lossy rewrite (stable-ID migration only if proven necessary, otherwise BOM + explicit UTF-8 contract).
+- `packages/desktop/src/tray.ts` — env passthrough (`ACKIT_DESKTOP_UI_LANGUAGE/CATALOG`), spawn contract, stdout buffering, readiness/error reporting.
+- `packages/desktop/src/locale.ts` — explicit UTF-8 catalog load, fallback, TR/EN/DE parity.
+- `packages/desktop/src/lifecycle.ts` — detached resident, ownership/heartbeat/stale recovery, real action dispatch, settings/permissions/audit/approvals UI wiring, stop/restart/quit semantics.
+- `packages/desktop/src/cli.ts` — `launch` foreground vs detached flags (`--detach`/`--foreground` or equivalent), `start/stop/restart` user commands, help text, bounded readiness wait.
+- `packages/desktop/src/autostart.ts` — opt-in entry starts usable tray app detached (never headless, never visible terminal); owned-entry guard retained.
+- `packages/desktop/src/native-approval.ts`, `packages/desktop/native/Approval.cs`, `approval.manifest` — Unicode IPC, visible-dialog proof, shortcut/chime; settings/permissions/audit native UI (WinForms, provider-neutral) or explicitly ADR-justified alternative.
+- `packages/desktop/src/broker.ts`, `update-state.ts`, `vault.ts`, `legacy-producer.ts` — unchanged contracts unless defect requires it.
+- `packages/desktop/README.md`, `packages/desktop/package.json` (`files` keeps `tray/` with BOM), root docs only where Desktop contract changed.
+- `tests/unit/desktop/tray.test.ts`, `locale.test.ts`, `lifecycle.test.ts`, `autostart.test.ts`, `cli-entry.test.ts`, `native-approval.test.ts` + new regressions (BOM bytes, constructed Unicode strings, detached ownership, action→state/UI).
+- `tests/integration/desktop/consumer-install.test.ts` — extend for detached + offline artifact proof, no false-green skips.
+- `.gitattributes` — verify BOM preservation for `*.ps1` (no global conversion of unrelated files).
+- `docs/tasks/active/TASK-0120*.md`, `docs/tasks/active/TASK-0114*.md` (linkage note only), `docs/evidence/**` for TASK-0120.
+
+## Implementation checklist
+
+- [~] Prove Unicode root cause and fix end-to-end (bytes/BOM/host/catalog/PS5.1-vs-PS7 evidence, regression tests on rendered strings).
+- [ ] Provide detached resident launch with verified readiness and terminal-independent lifetime (exact argv, ownership, heartbeat, stale recovery, stop/restart/quit).
+- [ ] Make every tray action perform real work with native local UI and persisted validated state (no notice-only placeholders; truthful offline update).
+- [ ] Verify with isolated fixtures + packed offline artifact + full gates, update docs/skills, record evidence, keep TASK-0114 blocked pending CI/visible-platform proof.
+
+## Acceptance criteria
+
+- [ ] AC-001 Unicode: `tray-windows.ps1` + `brand.ps1` carry verifiable UTF-8 BOM (or proven equivalent ASCII-ID contract); `Get-Content -Encoding UTF8` catalog path respected via env override; menu labels, status (`Bağlantı: Hazır/Kapalı/Başlatılıyor/Güncelleniyor`), settings, pending counter, balloon messages and native dialog render correct TR/EN/DE glyphs under Windows PowerShell 5.1 and PowerShell 7 with dark/light/high-contrast and accessibility intact; regressions assert constructed/rendered Unicode strings, not just item counts or catalog existence; no global codepage/registry change, no lossy replacement, hygiene clean.
+- [ ] AC-002 Detached lifetime: `launch` default user path starts a detached resident with no visible console and returns only after bounded verified readiness; `--foreground`/`--no-tray` retained for debug/scripts/tests with documented compatibility; closing the launching terminal (or disposable shell) leaves the resident verified alive via session identity; duplicate-launch prevented, heartbeat + stale recovery bounded, explicit stop/restart/quit cleans tray + owned children with no orphan/PID-reuse kill; state survives restart; autostart opt-in starts the usable tray app (never headless/terminal); no real login entry mutated for disposable test state.
+- [ ] AC-003 Working actions: each of Settings, Start, Stop, Restart, Pending approvals, Permissions, Audit logs, Start at login, Update, Auto-update, Quit (+ double-click) traces click→event→stdout/IPC→controller/UI→feedback with bounded protocol handling; `stop` pauses managed operations fail-closed without false ready; `start` resumes safely; `restart` drops stale consent; `quit` shuts down owned resident+tray; controls enabled/disabled truthfully; Update respects offline local-artifact policy (no download, truthful result when no artifact); settings persist via validated owned state + same permission store as managed MCP with allow/ask/deny + exact argv + revocation; pending queue lists real items with safe review/deny/approve via existing consent path; audit viewer redacted + paginated; language/theme honored; localized actionable errors; no unrelated popups.
+- [ ] AC-004 Real approval/packaging: isolated-state run proves managed MCP stdio discovery, approval request, visible native dialog path, deny + one-time approve of benign file read/write, exact digest + replay/expiry/revocation, Ctrl+Alt+Enter scoped to visible prompt, chime, UI counter/audit, stop/restart fail-closed; packed optional Desktop artifact proves offline install + native/helper/catalog + broker handshake + operation + stop; no artificial approvals as native proof; interactive human checks requested only when automated gates are green and reported unverified until observed.
+- [ ] AC-005 Gates/docs: focused regressions green first, then frozen install, lint, format, typecheck, build, full suite (pinned pnpm, bounded workers, 60s retained), schema gen if touched, CLI/package/Action smoke, packed desktop consumer, offline egress, hygiene, docs/skill parity, config/doctor/task-doctor/instructions/scan --ci, `git diff --check`, `git status`; docs/help/mapping updated; TASK-0114 left blocked with evidence reference; no fabricated screenshot/test/CI proof.
+
+## Test steps
+
+1. Unicode proof: `python -c` BOM bytes of both ps1 + catalog; `chcp`/`[Text.Encoding]::Default` + `CurrentUICulture`; PS5.1 `powershell.exe -File tray-windows.ps1 -ValidateOnly` and PS7 `pwsh -File ... -ValidateOnly` render check; catalog key resolution for every `T '…'` literal; assert constructed menu/status strings equal `catalog.json` TR/EN/DE values.
+2. Detached proof: isolated `ACKIT_DESKTOP_STATE_DIR` temp; `prepare` → `launch --detach` (new flag) returns 0 after readiness poll; close launching shell / kill parent shell, re-`status` shows same session pid live + broker available; `stop` removes session; stale-session recovery path covered.
+3. Actions proof: matrix over idle/ready/stopped/busy/pending/failed/restart with real broker + fixtures; each tray action asserted on persisted state + UI completion (not stdout alone); permissions/audit/approvals/settings round-trips with revocation; update with no artifact asserts truthful `Already current`/unavailable, never downloads.
+4. Approval/packaging proof: managed MCP stdio client against resident broker with authorized root; benign read/write approve-once + deny paths; digest/replay/expiry/revocation negatives; packed tarballs offline install + `prepare/status/launch-noTray/stop` + broker round-trip from packed consumer.
+5. Final gates: `pnpm install --frozen-lockfile`, `lint`, `format:check`, `typecheck`, `gen:schemas` if needed, `build`, `test`, `smoke:cli`, `smoke:package`, `smoke:action`, hygiene, egress, `doctor`, `task doctor`, `skills validate`, `instructions`, `scan --ci`, `git diff --check`, `git status --short --branch`; record exit codes, counts, HEAD, platform.
+
+## Risks
+
+- BOM insertion interacting with `* text=auto eol=lf` normalization or `pnpm pack` byte fidelity → verify `git check-attr`, packed bytes and PS5.1 `ValidateOnly` before/after; keep change to the two ps1 files only.
+- ASCII stable-ID migration would churn catalog keys/locales/tests → prefer BOM + explicit UTF-8 contract unless proof shows insufficiency; no global conversion.
+- Detached-process tests flaking on CI (PID reuse, stale locks, AV delays) → session-identity checks, bounded waits, owned-state isolation, no arbitrary kill.
+- Native UI scope creep (new framework/server) → prefer WinForms + existing helper; any new dependency requires ADR decision, not silent addition.
+- Secret/path leakage in evidence → redaction + hygiene + egress gates before commit.
+
+## Security considerations
+
+- No shell interpolation: exact argv arrays, quoted paths with spaces/non-ASCII, `windowsHide:true`, no `shell:true`/`Invoke-Expression`; session file 0600, symlink-checked; broker nonce/expiry/single-use + fail-closed preserved; permission store same as managed MCP; audit redacted + bounded; autostart owned-entry only, never overwrites foreign entries; no network/telemetry/uploads in product code.
+
+## Risks and security
+
+- See Risks + Security considerations above; interactive native checks need explicit user consent and are never automated.
+
+## Rollback plan
+
+- Focused `git revert` newest-first of TASK-0120 commits; remove disposable state dirs and isolated pnpm prefix if created; `task doctor` + `git status --short --branch` clean; TASK-0114 returns to prior blocked linkage with historical evidence intact; master/source/live-install/remote refs unchanged; per-client owned uninstall restores exact bytes.
+
+## Completion notes
+
+(pending — record exact commands, exit codes, counts, observed UI vs outstanding human/platform checks, HEAD, and safe user verification commands; keep TASK-0114 blocked until exact-head CI + visible Windows UI + macOS/Linux runtime evidence pass or authorized scope decisions are recorded through governance.)
