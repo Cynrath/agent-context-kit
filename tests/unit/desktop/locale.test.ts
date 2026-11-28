@@ -40,6 +40,39 @@ describe("ackit desktop locale catalog (offline, provider-neutral)", () => {
     expect(systemUi().brand).toBe("ACKit");
   });
 
+  it("renders WinForms tray strings without mojibake in tr/en/de", () => {
+    const menuKeys = [
+      "Bağlantı",
+      "Hazır",
+      "Kapalı",
+      "Başlatılıyor",
+      "Güncelleniyor",
+      "Ayarlar",
+      "Başlat",
+      "Durdur",
+      "Yeniden başlat",
+      "Bekleyen onaylar",
+      "İzinler",
+      "Denetim kayıtları",
+      "Oturum açıldığında başlat",
+      "Güncelle",
+      "Otomatik güncelle (boştayken)",
+      "Tamamen çık",
+    ];
+    for (const key of menuKeys) {
+      const tr = t(key, uiFor("tr"));
+      const en = t(key, uiFor("en"));
+      const de = t(key, uiFor("de"));
+      for (const value of [tr, en, de]) {
+        expect(value).not.toContain("�");
+        expect(value).not.toMatch(/BaÄ|Ã§|Ä°|ÅŸ|GÃ¼/);
+      }
+      // Turkish source keys must resolve (never fall back to a mojibake key).
+      expect(tr).toBe(key);
+      expect(en).not.toBe(key);
+    }
+  });
+
   it("states offline-local data sharing in the approval notice", () => {
     for (const lang of catalogLanguages()) {
       const notice = t("ackitApprovalNotice", uiFor(lang));

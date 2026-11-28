@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   isTrayAction,
@@ -76,6 +79,54 @@ describe("ackit desktop tray host", () => {
       platform: "sunos",
     });
     expect(stopped).toBeNull();
+  });
+
+  it("ships Windows tray hosts as UTF-8 with BOM for PowerShell 5.1", () => {
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const trayDir = path.resolve(here, "../../../packages/desktop/tray");
+    for (const name of ["tray-windows.ps1", "brand.ps1"]) {
+      const bytes = readFileSync(path.join(trayDir, name));
+      expect(bytes[0]).toBe(0xef);
+      expect(bytes[1]).toBe(0xbb);
+      expect(bytes[2]).toBe(0xbf);
+      const text = bytes.subarray(3).toString("utf8");
+      expect(text).not.toContain("�");
+    }
+  });
+
+  it("resolves every WinForms Turkish literal through the offline catalog", () => {
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const trayDir = path.resolve(here, "../../../packages/desktop/tray");
+    const script = readFileSync(path.join(trayDir, "tray-windows.ps1"), "utf8");
+    const catalog = JSON.parse(
+      readFileSync(path.resolve(trayDir, "../assets/locales/catalog.json"), "utf8"),
+    ) as { strings: Record<string, Record<string, string>> };
+    // Literals passed to T '…' / Add-Action '…' must exist as catalog keys,
+    // otherwise PowerShell 5.1 falls back to the (mojibake) key itself.
+    const literals = [
+      ...script.matchAll(/T\s+'([^']+)'/g),
+      ...script.matchAll(/Add-Action\s+'([^']+)'/g),
+    ].map((m) => m[1]);
+    expect(literals.length).toBeGreaterThan(10);
+    for (const key of new Set(literals)) {
+      expect(catalog.strings["tr"]?.[key], `missing tr catalog key: ${key}`).toBeDefined();
+      expect(catalog.strings["en"]?.[key], `missing en catalog key: ${key}`).toBeDefined();
+      expect(catalog.strings["de"]?.[key], `missing de catalog key: ${key}`).toBeDefined();
+    }
+    for (const expected of [
+      "Bağlantı",
+      "Hazır",
+      "Başlat",
+      "İzinler",
+      "Güncelle",
+      "Tamamen çık",
+      "Bekleyen onaylar",
+    ]) {
+      expect(script).toContain(expected);
+    }
+    // The host must honor the catalog override instead of a fixed relative path only.
+    expect(script).toContain("ACKIT_DESKTOP_UI_CATALOG");
+    expect(script).toContain("-Encoding UTF8");
   });
 
   it.runIf(process.platform === "win32")("validates the Windows tray menu headless", async () => {

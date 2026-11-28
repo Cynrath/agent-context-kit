@@ -1,4 +1,4 @@
-# Shared ACKit tray icon (Windows). No external assets or network downloads.
+﻿# Shared ACKit tray icon (Windows). No external assets or network downloads.
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;

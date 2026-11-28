@@ -1,7 +1,7 @@
 ---
 id: "TASK-0120"
 title: "ACKit Desktop native corrective implementation - Unicode detached resident working tray UI"
-status: pending
+status: active
 schemaVersion: 2
 dependencies:
   - "TASK-0119"
@@ -54,8 +54,8 @@ Correct the three observed Windows 11 defects in the running ACKit Desktop appli
 
 ## Implementation checklist
 
-- [~] Prove Unicode root cause and fix end-to-end (bytes/BOM/host/catalog/PS5.1-vs-PS7 evidence, regression tests on rendered strings).
-- [ ] Provide detached resident launch with verified readiness and terminal-independent lifetime (exact argv, ownership, heartbeat, stale recovery, stop/restart/quit).
+- [x] Prove Unicode root cause and fix end-to-end (bytes/BOM/host/catalog/PS5.1-vs-PS7 evidence, regression tests on rendered strings).
+- [~] Provide detached resident launch with verified readiness and terminal-independent lifetime (exact argv, ownership, heartbeat, stale recovery, stop/restart/quit).
 - [ ] Make every tray action perform real work with native local UI and persisted validated state (no notice-only placeholders; truthful offline update).
 - [ ] Verify with isolated fixtures + packed offline artifact + full gates, update docs/skills, record evidence, keep TASK-0114 blocked pending CI/visible-platform proof.
 
@@ -96,5 +96,12 @@ Correct the three observed Windows 11 defects in the running ACKit Desktop appli
 - Focused `git revert` newest-first of TASK-0120 commits; remove disposable state dirs and isolated pnpm prefix if created; `task doctor` + `git status --short --branch` clean; TASK-0114 returns to prior blocked linkage with historical evidence intact; master/source/live-install/remote refs unchanged; per-client owned uninstall restores exact bytes.
 
 ## Completion notes
+
+Progress 2026-11-28 (Unicode phase, HEAD `caaac2b` plan + working tree):
+
+- Root cause proven: ACKit `tray-windows.ps1`/`brand.ps1` shipped UTF-8 without BOM (LF-only) while reference ships UTF-8 with BOM (CRLF); Windows PowerShell 5.1 decodes BOM-less scripts as ANSI (1254 on `tr-TR`, codepage 857). Node `windows-1254` decode of the shipped bytes reproduces the exact user mojibake (`BaÅŸlat`, `Ä°zinler`, `GÃ¼ncelle`, `Tamamen Ã§Ä±k`, `BaÄŸlantÄ±`); UTF-8 decode contains all Turkish literals. `Get-Content -Encoding UTF8` catalog reads were correct — the corruption happened before execution at script-source decode.
+- Fix: UTF-8 BOM restored on both ps1 (LF retained per `* text=auto eol=lf`; `git diff` preserves BOM, hygiene scope excludes ps1); `tray-windows.ps1` now honors `$env:ACKIT_DESKTOP_UI_CATALOG` with `Test-Path` fallback and retains explicit `-Encoding UTF8`; `brand.ps1` BOM for consistency. No global codepage/registry change, no catalog rewrite.
+- Evidence: `powershell.exe -File tray-windows.ps1 -ValidateOnly` → `validated` exit 0; `pwsh -File ... -ValidateOnly` fails on `System.Drawing.Color` (CS1069, pre-existing .NET Core WinForms gap, tray host remains 5.1-only by design via `powershell.exe`); `windows-1254` vs `utf-8` contrast logged; `tests/unit/desktop/tray.test.ts` 7/7 + `locale.test.ts` 6/6 green (BOM bytes, every `T`/`Add-Action` literal resolves in tr/en/de, no `�`/mojibake patterns, `ACKIT_DESKTOP_UI_CATALOG` + `-Encoding UTF8` asserted).
+- Outstanding: detached resident, working tray actions, isolated/packed verification, docs/skill parity, full gates; TASK-0114 stays blocked.
 
 (pending — record exact commands, exit codes, counts, observed UI vs outstanding human/platform checks, HEAD, and safe user verification commands; keep TASK-0114 blocked until exact-head CI + visible Windows UI + macOS/Linux runtime evidence pass or authorized scope decisions are recorded through governance.)

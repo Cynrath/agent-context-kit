@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][int]$ParentPid,[Parameter(Mandatory=$true)][string]$StateFile,[switch]$ValidateOnly)
+﻿param([Parameter(Mandatory=$true)][int]$ParentPid,[Parameter(Mandatory=$true)][string]$StateFile,[switch]$ValidateOnly)
 # ACKit Desktop system tray (Windows).
 #
 # Adapted from the reviewed `chatgpt-local-mcp` `control/tray-windows.ps1`
@@ -14,7 +14,8 @@ Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
 . (Join-Path $PSScriptRoot 'brand.ps1')
-$catalog=Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\assets\locales\catalog.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$catalogPath=if($env:ACKIT_DESKTOP_UI_CATALOG -and (Test-Path -LiteralPath $env:ACKIT_DESKTOP_UI_CATALOG -PathType Leaf)){$env:ACKIT_DESKTOP_UI_CATALOG}else{Join-Path $PSScriptRoot '..\assets\locales\catalog.json'}
+$catalog=Get-Content -LiteralPath $catalogPath -Raw -Encoding UTF8 | ConvertFrom-Json
 $lang=if($env:ACKIT_DESKTOP_UI_LANGUAGE){$env:ACKIT_DESKTOP_UI_LANGUAGE}else{[System.Globalization.CultureInfo]::CurrentUICulture.TwoLetterISOLanguageName}
 $dict=$null
 if($catalog.strings.PSObject.Properties[$lang]){$dict=$catalog.strings.PSObject.Properties[$lang].Value}
