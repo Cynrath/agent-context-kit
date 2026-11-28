@@ -129,6 +129,26 @@ describe("ackit desktop lifecycle (isolated state, owned processes only)", () =>
     expect(await runDesktopCli(["nope"], { stateDir, out })).toBe(2);
   });
 
+  it("restarts a detached resident from idle and from running with a new pid", async () => {
+    const lines: string[] = [];
+    const out = (line: string) => void lines.push(line);
+    expect(await runDesktopCli(["restart", "--no-tray"], { stateDir, out })).toBe(0);
+    let s = await status(desktopPaths(stateDir));
+    expect(s.running).toBe(true);
+    expect(s.ready).toBe(true);
+    const first = s.session?.pid;
+    expect(first).toBeGreaterThan(0);
+    lines.length = 0;
+    expect(await runDesktopCli(["restart", "--no-tray"], { stateDir, out })).toBe(0);
+    s = await status(desktopPaths(stateDir));
+    expect(s.running).toBe(true);
+    expect(s.session?.pid).not.toBe(first);
+    expect(await runDesktopCli(["stop"], { stateDir, out })).toBe(0);
+    const after = await status(desktopPaths(stateDir));
+    expect(after.running).toBe(false);
+    expect(after.session).toBeNull();
+  }, 90000);
+
   it("rejects a detached launch when the state directory is already owned", async () => {
     const first = await launch({ stateDir, noTray: true });
     try {

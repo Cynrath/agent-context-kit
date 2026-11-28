@@ -152,6 +152,13 @@ Round-3 evidence 2026-11-28 (same branch, HEAD `de35c2d`, clean tree):
 - Native entrypoint: `pnpm --filter @cynrath/ackit-desktop prepare-native` → ready `approval-9ac5be714476414ff0c0c234.exe`, exit 0.
 - Desktop suite re-green on final tree: all `tests/unit/desktop` files pass (lifecycle 11, tray 7 incl. PS5.1 `ValidateOnly`, broker 6, approval headless-safe 1 skip); `doctor` + `task doctor` OK; `git diff --check` 0.
 
+Round-4 evidence 2026-11-28 (same branch, HEAD `0c2bec6` + working tree):
+
+- CLI `restart [--no-tray]` added (`stopResident` helper extracted from `stop`, shared by both; owned stop then verified detached start with a new pid). Usage text updated.
+- `desktopCliEntry()` now falls back to `dist/cli.js` when the src-adjacent `cli.js` is absent, so in-repo tests and dev imports spawn the real built entry.
+- Manual proof (isolated `TEMP\ackit-restart-proof`): `restart` from idle prints not-running + starts (pid 48376, running/ready); second `restart` stops 48376 and starts 46800 (pid change proves fresh broker, no inherited consent); `stop` cleans; temp dir removed.
+- Regression: `restarts a detached resident from idle and from running with a new pid` (12/12 lifecycle green, ~31 s, inside the retained 60 s timeout); typecheck/build/biome clean.
+
 Rollback: `git revert` TASK-0120 commits newest-first; remove disposable state dirs; `task doctor` + `git status --short --branch` clean; TASK-0114 linkage unchanged; master/source/live-install/remote refs untouched.
 
 (pending — record exact commands, exit codes, counts, observed UI vs outstanding human/platform checks, HEAD, and safe user verification commands; keep TASK-0114 blocked until exact-head CI + visible Windows UI + macOS/Linux runtime evidence pass or authorized scope decisions are recorded through governance.)

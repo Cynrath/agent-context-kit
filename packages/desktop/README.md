@@ -61,6 +61,7 @@ node packages/desktop/dist/cli.js launch --detach     # same as start
 node packages/desktop/dist/cli.js launch --no-tray    # foreground headless (tests/scripts)
 node packages/desktop/dist/cli.js launch --detach --no-tray  # detached headless
 node packages/desktop/dist/cli.js stop                # owned stop (graceful, then stale recovery)
+node packages/desktop/dist/cli.js restart [--no-tray] # owned stop + detached start (new pid)
 ```
 
 What to expect:

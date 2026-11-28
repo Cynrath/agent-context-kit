@@ -54,6 +54,7 @@ function usage(out: (line: string) => void): number {
       "  launch [--detach] [--no-tray] run the resident approval producer",
       "                       (default foreground for debug; --detach = verified ready, no console)",
       "  stop                 signal a resident launch to stop",
+      "  restart [--no-tray]  stop, then start a detached resident (verified ready)",
       "  settings             roots, permissions and update preferences",
       "  permissions          allow/ask/deny rule summary",
       "  audit [--limit N]    bounded broker audit tail (default 20)",
@@ -147,53 +148,14 @@ export async function runDesktopCli(
         return 0;
       }
       case "stop": {
-        const session = await readSessionFile(paths.sessionFile);
-        if (!session) {
-          out("ACKit Desktop is not running for this state directory.");
-          return 0;
-        }
-        const aliveNow = (pid: number): boolean => {
-          try {
-            process.kill(pid, 0);
-            return true;
-          } catch (error) {
-            return (error as NodeJS.ErrnoException).code !== "ESRCH";
-          }
-        };
-        let signaled = false;
-        if (aliveNow(session.pid)) {
-          try {
-            process.kill(session.pid, "SIGTERM");
-            signaled = true;
-          } catch {
-            // The resident may already be gone; fall through to stale cleanup.
-          }
-          for (let i = 0; i < 100; i++) {
-            await new Promise((r) => setTimeout(r, 100));
-            if (!(await readSessionFile(paths.sessionFile))) break;
-          }
-        }
-        if (!(await readSessionFile(paths.sessionFile))) {
-          out("ACKit Desktop stopped.");
-          return 0;
-        }
-        // Windows terminates on SIGTERM without running handlers, so a dead
-        // resident can leave owned session state behind. Only the recorded
-        // pid's own files are ever touched here.
-        if (!aliveNow(session.pid)) {
-          const { unlink } = await import("node:fs/promises");
-          await unlink(paths.sessionFile).catch(() => {});
-          await unlink(paths.pausedFile).catch(() => {});
-          await recoverUpdateLock(paths.stateDir).catch(() => false);
-          out(
-            signaled
-              ? "ACKit Desktop stopped."
-              : "ACKit Desktop was not running; stale session state removed.",
-          );
-          return 0;
-        }
-        err("Resident desktop did not stop; only test-owned processes may be signaled again.");
-        return 1;
+        return (await stopResident(paths, out, err)) ? 0 : 1;
+      }
+      case "restart": {
+        const noTray = rest.includes("--no-tray");
+        if (!(await stopResident(paths, out, err))) return 1;
+        const resident = await launchDetached({ stateDir: paths.stateDir, env, noTray });
+        out(`ACKit Desktop running (detached pid ${resident.pid}). Terminal can be closed.`);
+        return 0;
       }
       case "settings": {
         const s = await status(paths, env);
@@ -284,6 +246,64 @@ export async function runDesktopCli(
     err(error instanceof Error ? error.message : "Desktop command failed");
     return 1;
   }
+}
+
+/**
+ * Stop the owned resident for isolated state, with stale-session recovery.
+ * Returns true when no owned resident remains (stopped or was already idle).
+ * Only the recorded pid's own files are ever touched.
+ */
+async function stopResident(
+  paths: { stateDir: string; sessionFile: string; pausedFile: string },
+  out: (line: string) => void,
+  err: (line: string) => void,
+): Promise<boolean> {
+  const session = await readSessionFile(paths.sessionFile);
+  if (!session) {
+    out("ACKit Desktop is not running for this state directory.");
+    return true;
+  }
+  const aliveNow = (pid: number): boolean => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch (error) {
+      return (error as NodeJS.ErrnoException).code !== "ESRCH";
+    }
+  };
+  let signaled = false;
+  if (aliveNow(session.pid)) {
+    try {
+      process.kill(session.pid, "SIGTERM");
+      signaled = true;
+    } catch {
+      // The resident may already be gone; fall through to stale cleanup.
+    }
+    for (let i = 0; i < 100; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      if (!(await readSessionFile(paths.sessionFile))) break;
+    }
+  }
+  if (!(await readSessionFile(paths.sessionFile))) {
+    out("ACKit Desktop stopped.");
+    return true;
+  }
+  // Windows terminates on SIGTERM without running handlers, so a dead
+  // resident can leave owned session state behind.
+  if (!aliveNow(session.pid)) {
+    const { unlink } = await import("node:fs/promises");
+    await unlink(paths.sessionFile).catch(() => {});
+    await unlink(paths.pausedFile).catch(() => {});
+    await recoverUpdateLock(paths.stateDir).catch(() => false);
+    out(
+      signaled
+        ? "ACKit Desktop stopped."
+        : "ACKit Desktop was not running; stale session state removed.",
+    );
+    return true;
+  }
+  err("Resident desktop did not stop; only test-owned processes may be signaled again.");
+  return false;
 }
 
 async function readSessionFile(file: string): Promise<{ pid: number } | null> {

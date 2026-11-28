@@ -15,6 +15,7 @@
 
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
 import { lstat, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -545,7 +546,9 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
 
 /** Built CLI entry used for detached spawn (dist when packaged, src-adjacent otherwise). */
 export function desktopCliEntry(): string {
-  return path.resolve(path.dirname(fileURLToPath(import.meta.url)), "cli.js");
+  const adjacent = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "cli.js");
+  if (existsSync(adjacent)) return adjacent;
+  return path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "dist", "cli.js");
 }
 
 export type LaunchDetachedOptions = {
