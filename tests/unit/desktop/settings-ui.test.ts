@@ -309,7 +309,7 @@ describe("ackit desktop native settings UI", () => {
   });
 
   it.runIf(process.platform === "win32" && existsSync(settingsExecutable()))(
-    "ships a GUI-subsystem settings executable that validates its layout",
+    "ships a GUI-subsystem settings executable that validates every tab layout",
     { timeout: 120000 },
     async () => {
       expect(guiProblem(settingsExecutable())).toBeNull();
@@ -318,22 +318,24 @@ describe("ackit desktop native settings UI", () => {
         "../../../packages/desktop/src/settings-ui.js"
       );
       const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
-      const snapshot = await snapFn(desktopPaths(stateDir), localEnv, {
-        initialTab: "settings",
-        pending: async () => [],
-      });
-      const input = JSON.stringify(snapshot).replace(
-        /[\u007f-\uffff]/g,
-        (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
-      );
-      const r = spawnSync(settingsExecutable(), ["--validate"], {
-        input,
-        encoding: "utf8",
-        timeout: 60000,
-        windowsHide: true,
-      });
-      expect(r.status).toBe(0);
-      expect(String(r.stdout ?? "").trim()).toBe("validated");
+      for (const tab of ["settings", "permissions", "approvals", "audit"] as const) {
+        const snapshot = await snapFn(desktopPaths(stateDir), localEnv, {
+          initialTab: tab,
+          pending: async () => [],
+        });
+        const input = JSON.stringify(snapshot).replace(
+          /[\u007f-\uffff]/g,
+          (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+        );
+        const r = spawnSync(settingsExecutable(), ["--validate", "--tab", tab], {
+          input,
+          encoding: "utf8",
+          timeout: 60000,
+          windowsHide: true,
+        });
+        expect(r.status).toBe(0);
+        expect(String(r.stdout ?? "").trim()).toBe("validated");
+      }
     },
   );
 });
