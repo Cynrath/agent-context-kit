@@ -139,6 +139,13 @@ node packages/desktop/dist/cli.js stop
 Remove-Item -Recurse -Force $env:ACKIT_DESKTOP_STATE_DIR
 ```
 
+Round-2 evidence 2026-11-28 (same branch, HEAD `53f551f` + working tree):
+
+- Root CLI passthrough verified: `desktop` forwards all args to `runDesktopCli`; `desktop help` lists new `start` + `launch --detach` commands. No wrapper change needed.
+- Public API completed: `packages/desktop/src/index.ts` now exports `launchDetached`, `dialogDetail`, `desktopCliEntry` + types (`DetachedResident`, `DialogDetail`, `DialogKind`, `LaunchDetachedOptions`).
+- Space/non-ASCII path proof (isolated `TEMP\ackit boşluk-ğüşiç test`): `prepare` → `launch --detach --no-tray` exit 0 → `status running:yes ready:yes session live` → `stop` → `stopped`, `running:no`; temp dirs removed afterwards. Exact argv + env (no shell interpolation) holds for spaces and Turkish chars.
+- Focused gates re-green after export change: desktop typecheck 0, biome clean, `tests/unit/desktop` all files green.
+
 Rollback: `git revert` TASK-0120 commits newest-first; remove disposable state dirs; `task doctor` + `git status --short --branch` clean; TASK-0114 linkage unchanged; master/source/live-install/remote refs untouched.
 
 (pending — record exact commands, exit codes, counts, observed UI vs outstanding human/platform checks, HEAD, and safe user verification commands; keep TASK-0114 blocked until exact-head CI + visible Windows UI + macOS/Linux runtime evidence pass or authorized scope decisions are recorded through governance.)
