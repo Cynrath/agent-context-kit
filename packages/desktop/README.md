@@ -43,14 +43,24 @@ pnpm --filter @cynrath/ackit-desktop prepare-native
 $env:ACKIT_DESKTOP_STATE_DIR = "$env:TEMP\ackit-desktop-demo"
 node packages/desktop/dist/cli.js status
 node packages/desktop/dist/cli.js prepare
-node packages/desktop/dist/cli.js launch --no-tray   # foreground; Ctrl+C stops
+node packages/desktop/dist/cli.js start   # detached resident, no console; verified ready before return
 ```
 
 Or through the root CLI (workspace checkout):
 
 ```powershell
 node dist/cli/index.js desktop status
-node dist/cli/index.js desktop launch --no-tray
+node dist/cli/index.js desktop start
+```
+
+Foreground/debug and headless modes are retained for scripts and tests:
+
+```powershell
+node packages/desktop/dist/cli.js launch              # foreground with tray; Ctrl+C stops
+node packages/desktop/dist/cli.js launch --detach     # same as start
+node packages/desktop/dist/cli.js launch --no-tray    # foreground headless (tests/scripts)
+node packages/desktop/dist/cli.js launch --detach --no-tray  # detached headless
+node packages/desktop/dist/cli.js stop                # owned stop (graceful, then stale recovery)
 ```
 
 What to expect:
@@ -59,13 +69,33 @@ What to expect:
   subsystem, validated) and records `native.json`; re-running is a no-op
   while the checkout digest matches.
 - `status` reports preparation, staleness, broker liveness, pending
-  approvals, autostart and the last local update result.
-- `launch` opens the private broker, starts the native approval producer
-  loop and heartbeats liveness; `stop` (or Ctrl+C) closes the broker,
+  approvals, autostart and the last local update result. After the tray
+  `Stop` action (or `stop` while paused) it reports `running: no,
+  ready: no` — never falsely ready while paused.
+- `start` (or `launch --detach`) spawns a detached resident with no visible
+  console (`detached:true, windowsHide:true, stdio:ignore`) and returns
+  only after bounded verified readiness; closing the launching terminal
+  leaves the resident alive (verified by session identity). `stop`
+  shuts down the owned resident and tray; stale state is removed only
+  for the recorded pid.
+- `launch` (foreground) opens the private broker, starts the native approval
+  producer loop and heartbeats liveness; `stop` (or Ctrl+C) closes the broker,
   sweeps owned requests and removes only the owned session file.
+- Tray actions `Settings`, `Permissions`, `Audit log` and `Pending approvals`
+  show native WinForms dialogs with live verified content (settings summary,
+  rule list from the managed permission store, bounded audit tail, pending
+  queue) plus a balloon summary; `Start`/`Stop`/`Restart` change the resident
+  state fail-closed; `Update` re-prepares local artifacts only (no network);
+  login-startup entry (opt-in `autostart on`) launches the usable tray app
+  detached (`start`), never headless and never a visible terminal.
 - Approval requests created under the broker directory pop the native
   window when a visible session exists; headless requests fail closed
   (`deny`) and are recorded in the bounded audit (`audit` command).
+- Windows tray scripts ship as UTF-8 with BOM so PowerShell 5.1 decodes
+  Turkish labels correctly (`tray-windows.ps1`, `brand.ps1`); the catalog
+  override (`ACKIT_DESKTOP_UI_CATALOG`) is honored with explicit UTF-8
+  decoding. Do not strip the BOM or edit these files with tools that
+  drop it — verify with `ValidateOnly` on PowerShell 5.1.
 
 ## Layout
 

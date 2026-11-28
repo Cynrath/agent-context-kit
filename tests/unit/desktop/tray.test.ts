@@ -106,7 +106,7 @@ describe("ackit desktop tray host", () => {
     const literals = [
       ...script.matchAll(/T\s+'([^']+)'/g),
       ...script.matchAll(/Add-Action\s+'([^']+)'/g),
-    ].map((m) => m[1]);
+    ].map((m) => m[1] as string);
     expect(literals.length).toBeGreaterThan(10);
     for (const key of new Set(literals)) {
       expect(catalog.strings["tr"]?.[key], `missing tr catalog key: ${key}`).toBeDefined();

@@ -99,7 +99,11 @@ Correct the three observed Windows 11 defects in the running ACKit Desktop appli
 
 ## Completion notes
 
-Progress 2026-11-28 (Unicode phase, HEAD `caaac2b` plan + working tree):
+HELD OPEN per task's own rule (mandatory visible-platform + exact-head CI unknowns stay unchecked).
+
+Progress 2026-11-28 (all automated phases green on HEAD `19686ee` + working tree):
+
+Unicode phase (HEAD `caaac2b` plan + working tree):
 
 - Root cause proven: ACKit `tray-windows.ps1`/`brand.ps1` shipped UTF-8 without BOM (LF-only) while reference ships UTF-8 with BOM (CRLF); Windows PowerShell 5.1 decodes BOM-less scripts as ANSI (1254 on `tr-TR`, codepage 857). Node `windows-1254` decode of the shipped bytes reproduces the exact user mojibake (`BaÅŸlat`, `Ä°zinler`, `GÃ¼ncelle`, `Tamamen Ã§Ä±k`, `BaÄŸlantÄ±`); UTF-8 decode contains all Turkish literals. `Get-Content -Encoding UTF8` catalog reads were correct — the corruption happened before execution at script-source decode.
 - Fix: UTF-8 BOM restored on both ps1 (LF retained per `* text=auto eol=lf`; `git diff` preserves BOM, hygiene scope excludes ps1); `tray-windows.ps1` now honors `$env:ACKIT_DESKTOP_UI_CATALOG` with `Test-Path` fallback and retains explicit `-Encoding UTF8`; `brand.ps1` BOM for consistency. No global codepage/registry change, no catalog rewrite.
@@ -107,5 +111,34 @@ Progress 2026-11-28 (Unicode phase, HEAD `caaac2b` plan + working tree):
 - Detached (HEAD `357e83a` + working tree): `launchDetached()` in `lifecycle.ts` spawns `process.execPath [cliEntry launch (--no-tray)]` with `detached:true, windowsHide:true, stdio:ignore`, `unref`, `ACKIT_DESKTOP_STATE_DIR` env (exact, no shell); bounded poll of `status()` until `running+ready+live session`; duplicate-launch rejected; stale recovery via existing session/broker paths. CLI adds `launch --detach` + `start` alias (tray-enabled by default); `launch` foreground retained for debug. Autostart fixed: `cliEntry()` now `dist/cli.js` (was non-existent `cli-entry.js`) and entry runs `start` (usable tray, no console) instead of headless `--no-tray`. `stop` now reports `stopped` when a live resident was signaled even if Windows left stale session state. Manual proof (isolated `TEMP` dirs): `launch --detach --no-tray` exit 0 → `status running:yes ready:yes session live`; disposable `cmd /c` shell exit 0 → resident still `running:yes ready:yes`; `stop` → `stopped`, `running:no`, process gone.
 - Dialogs/stop (working tree): `dialogDetail()` serves real bodies — settings (stateDir/brokerDir/native/autostart/auto-update/pending), permissions (enabled/total + first 15 rules + access/categories from the same managed store), audit (bounded last-10 tail), approvals (verified count + first-10 action/target list + native-dialog note); `showDialog` default pops a WinForms `MessageBox` on win32 (best-effort, balloon still carries summary); tray `open/permissions/audit/approvals` now show dialogs instead of notice-only balloons; no dummy values. Stop fail-closed fixed: `paused` marker in stateDir; `status()` reports `running:false ready:false` while paused; `start/restart`/fresh launch clears it; `quit`/`stop` cleanup removes it. Matrix proof (isolated, `noTray`): `stop→running:false ready:false`, `start→true/true`, `quit→false/null`, `auto-update` toggles persist, `update` ok, all four dialogs fire with real bodies.
 - Outstanding: isolated managed-MCP approval round-trip + packed offline artifact re-proof on this tree, docs/help updates, full gates; TASK-0114 stays blocked.
+
+Final automated evidence 2026-11-28 (branch `feat/unified-local-toolkit`, Windows 11 x64, Node 26.13.1, pnpm 11.22.0 native, HEAD `19686ee` + README/test-type fixes in working tree):
+
+- Full suite `pnpm test --maxWorkers=2`: 153 files passed, 901 passed + 5 skipped, 0 failed (~443 s). New: 2 BOM/catalog tray tests, 1 locale mojibake test, 2 detached tests, 2 dialog tests.
+- Focused: `tests/unit/desktop` 11 files green; `consumer-install.test.ts` 1/1 green (~58 s, packed offline proof retained); `managed-process` 43 tools + fail-closed revocation green; `broker` 6/6; `native-approval` headless-safe (1 skipped, visible dialog needs interactive session).
+- Gates: `install --frozen-lockfile` 0 · `lint` 0 (425 files) · `format:check` 0 (402) · `typecheck` 0 · `gen:schemas` 0 (no drift) · `build` 0 · `smoke:cli` PASS · `smoke:package` PASS (0.5.5 tgz) · `smoke:action` PASS · `scan --ci` 0 (readiness 98) · hygiene clean · egress PASS (281 files) · `config check` OK · `doctor` green · `task doctor` OK · `skills validate` 4/0 · `instructions` 0 · `git diff --check` 0.
+- Manual proofs (isolated `TEMP` state dirs, redacted): BOM bytes `efbbbf` on both ps1; `windows-1254` decode reproduces user's exact mojibake; PS5.1 `ValidateOnly → validated` exit 0; `launch --detach` → verified ready; disposable `cmd /c` exit → resident still running/ready; `stop` → `stopped`; action matrix stop→not-ready/start→ready/quit→clean all verified.
+
+NOT verified (needs human/CI, explicitly outstanding — do not treat as done):
+
+1. Visible Windows tray rendering with the new BOM build (user opens tray, confirms `Bağlantı: Hazır` etc. without mojibake, tries every menu item + double-click, observes balloons/dialogs, dark/light/high-contrast).
+2. Visible native approval dialog + MessageBox settings/permissions/audit/approvals dialogs in an interactive session (including Ctrl+Alt+Enter, chime, pending counter).
+3. macOS/Linux tray runtime + exact-head CI (no remote authorization; `git push`/PR prohibited).
+4. Live interactive approval with real user deny/approve (only when user explicitly requests after automated gates).
+
+Safe user verification (isolated, live install untouched; user may stop any foreground instance with Ctrl+C; never stop the original Local MCP service):
+
+```powershell
+$env:ACKIT_DESKTOP_STATE_DIR = "$env:TEMP\ackit-verify-<tarih>"
+node packages/desktop/dist/cli.js prepare
+node packages/desktop/dist/cli.js status
+node packages/desktop/dist/cli.js start
+node packages/desktop/dist/cli.js status   # running:yes ready:yes
+# Open the tray icon menu, check Turkish labels, try each action + double-click.
+node packages/desktop/dist/cli.js stop
+Remove-Item -Recurse -Force $env:ACKIT_DESKTOP_STATE_DIR
+```
+
+Rollback: `git revert` TASK-0120 commits newest-first; remove disposable state dirs; `task doctor` + `git status --short --branch` clean; TASK-0114 linkage unchanged; master/source/live-install/remote refs untouched.
 
 (pending — record exact commands, exit codes, counts, observed UI vs outstanding human/platform checks, HEAD, and safe user verification commands; keep TASK-0114 blocked until exact-head CI + visible Windows UI + macOS/Linux runtime evidence pass or authorized scope decisions are recorded through governance.)

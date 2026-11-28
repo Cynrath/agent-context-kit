@@ -142,7 +142,11 @@ describe("ackit desktop lifecycle (isolated state, owned processes only)", () =>
 
   it("spawns detached residents with exact argv, no shell and owned env", async () => {
     const spaced = path.join(dir, "state with space");
-    let seen: { exe: string; args: string[]; options: Record<string, unknown> } | null = null;
+    const seen: {
+      exe?: string;
+      args?: string[];
+      options?: Record<string, unknown>;
+    } = {};
     await expect(
       launchDetached({
         stateDir: spaced,
@@ -150,17 +154,19 @@ describe("ackit desktop lifecycle (isolated state, owned processes only)", () =>
         timeoutMs: 1200,
         pollMs: 200,
         cliEntry: "C:\\cli entry\\cli.js",
-        spawnFn: ((exe: string, args: string[], options: Record<string, unknown>) => {
-          seen = { exe, args, options };
-          return {} as never;
-        }) as never,
+        spawnFn: (exe, args, options) => {
+          seen.exe = exe;
+          seen.args = args;
+          seen.options = options as unknown as Record<string, unknown>;
+          return {} as unknown as import("node:child_process").ChildProcess;
+        },
       }),
     ).rejects.toThrow(/did not become ready/);
-    expect(seen?.exe).toBe(process.execPath);
-    expect(seen?.args).toEqual(["C:\\cli entry\\cli.js", "launch", "--no-tray"]);
-    expect(seen?.options).toMatchObject({ detached: true, windowsHide: true, stdio: "ignore" });
-    expect(seen?.options).not.toHaveProperty("shell");
-    const childEnv = (seen?.options as { env?: NodeJS.ProcessEnv })?.env;
+    expect(seen.exe).toBe(process.execPath);
+    expect(seen.args).toEqual(["C:\\cli entry\\cli.js", "launch", "--no-tray"]);
+    expect(seen.options).toMatchObject({ detached: true, windowsHide: true, stdio: "ignore" });
+    expect(seen.options).not.toHaveProperty("shell");
+    const childEnv = (seen.options as { env?: NodeJS.ProcessEnv } | undefined)?.env;
     expect(childEnv?.["ACKIT_DESKTOP_STATE_DIR"]).toBe(spaced);
   });
 
