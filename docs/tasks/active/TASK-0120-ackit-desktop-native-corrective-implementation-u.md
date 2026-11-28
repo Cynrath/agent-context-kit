@@ -227,6 +227,8 @@ Round-11 evidence 2026-11-28 (same branch, HEAD `aea5c92`, clean tree):
 - `tests/integration/desktop/consumer-install.test.ts` (178 lines, no `runIf`/skip guards, 1 test) ran inside the final full suite: 154 files green ⇒ packed offline consumer proof holds on the final tree (the 5 skips are the 2 headless-gated desktop + 3 pre-existing, unchanged).
 - Background-job hygiene: all 3 tracked `pnpm test` jobs show `completed`; no orphan jobs running.
 
+Round-12 evidence 2026-11-28 (HEAD `4556bea`, clean tree): desktop suite re-run green — 12 files, 65 passed + 2 skipped (headless-gated approval/DPAPI); `doctor` green (3 pre-existing user-owned managed-asset conflicts preserved).
+
 Rollback: `git revert` TASK-0120 commits newest-first; remove disposable state dirs; `task doctor` + `git status --short --branch` clean; TASK-0114 linkage unchanged; master/source/live-install/remote refs untouched.
 
 (pending — record exact commands, exit codes, counts, observed UI vs outstanding human/platform checks, HEAD, and safe user verification commands; keep TASK-0114 blocked until exact-head CI + visible Windows UI + macOS/Linux runtime evidence pass or authorized scope decisions are recorded through governance.)
