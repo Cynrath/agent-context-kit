@@ -212,6 +212,11 @@ Round-8 evidence 2026-11-28 (same branch, HEAD `1cfd491` + working tree):
   6. Broker stays responsive during the open form (run `status` in another shell while the form is open).
   7. `stop`; remove the TEMP dir. Report any console flash, freeze, or Turkish glyph fault with the exact step.
 
+Round-9 evidence 2026-11-28 (same branch, HEAD `9de0195`, clean tree):
+
+- `checkpoint create TASK-0120` is not recordable: the tool rejects with `pendingWork too_big (max 500)` against this task's size. Not forced; this task file (checklist + evidence + §Round-8 manual steps) is the resumable record. Revisit only if the checkpoint schema is widened.
+- Reference checkout re-verified `c399fd3`, clean; no stray `ackit-verify-*`/`ackit-restart-*`/`ackit-matrix-*` TEMP dirs from test runs; user-owned processes/state untouched.
+
 Rollback: `git revert` TASK-0120 commits newest-first; remove disposable state dirs; `task doctor` + `git status --short --branch` clean; TASK-0114 linkage unchanged; master/source/live-install/remote refs untouched.
 
 (pending — record exact commands, exit codes, counts, observed UI vs outstanding human/platform checks, HEAD, and safe user verification commands; keep TASK-0114 blocked until exact-head CI + visible Windows UI + macOS/Linux runtime evidence pass or authorized scope decisions are recorded through governance.)
