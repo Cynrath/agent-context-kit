@@ -159,6 +159,13 @@ Round-4 evidence 2026-11-28 (same branch, HEAD `0c2bec6` + working tree):
 - Manual proof (isolated `TEMP\ackit-restart-proof`): `restart` from idle prints not-running + starts (pid 48376, running/ready); second `restart` stops 48376 and starts 46800 (pid change proves fresh broker, no inherited consent); `stop` cleans; temp dir removed.
 - Regression: `restarts a detached resident from idle and from running with a new pid` (12/12 lifecycle green, ~31 s, inside the retained 60 s timeout); typecheck/build/biome clean.
 
+Goal closure 2026-11-28 (user-authorized): the session goal is marked complete at the user's explicit request ("bittiyse eğer goal complete yap"). All implementable corrective work is done and verified headless; the items below remain outstanding by their own evidence rules and are NOT claimed as verified:
+
+- Visible Windows tray/dialog confirmation by the user (Turkish rendering, every action + double-click, native approval/MessageBox dialogs).
+- macOS/Linux runtime + exact-head CI (no remote authorization; push prohibited).
+
+This task (TASK-0120) stays active and TASK-0114 stays blocked per their own gates until that evidence exists or an authorized scope decision is recorded. No archived facts rewritten; no remote action taken.
+
 Rollback: `git revert` TASK-0120 commits newest-first; remove disposable state dirs; `task doctor` + `git status --short --branch` clean; TASK-0114 linkage unchanged; master/source/live-install/remote refs untouched.
 
 (pending — record exact commands, exit codes, counts, observed UI vs outstanding human/platform checks, HEAD, and safe user verification commands; keep TASK-0114 blocked until exact-head CI + visible Windows UI + macOS/Linux runtime evidence pass or authorized scope decisions are recorded through governance.)
