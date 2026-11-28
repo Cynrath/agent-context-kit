@@ -8,13 +8,19 @@
   unrelated widgets are excluded per ADR-0036.
 - Ported in this package (`control/` → `packages/desktop/`, same behavior unless
   noted): `control/locales/catalog.json` → `assets/locales/catalog.json`
-  (169 keys × tr/en/de, brand `ACKit`; tunnel/hosted labels excluded, ACKit
-  `ackitApprovalNotice` + `Güncelle` + CLI-only tray guidance added) and the
+  (172 keys × tr/en/de, brand `ACKit`; tunnel/hosted labels excluded, ACKit
+  `ackitApprovalNotice` + `Güncelle` + CLI-only tray guidance, settings-form
+  chrome (`Ayarlar zaten açık.`, `Ayarlar kaydedildi.`, `Yalnızca Windows.`) added) and the
   `control/i18n.mjs` locale negotiation helpers → `src/locale.ts` (plus
   ACKit `localizeAction`/`localizePreview`, which never transform file text).
   `control/windows/Approval.cs` + `approval.manifest` → `native/` (brand
   `ACKit`, offline-local sharing notice; layout/hotkey/chime/DPAPI/layout
-  validation unchanged). `control/native-approval.mjs` → `src/native-approval.ts`;
+  validation unchanged). New original work in `native/`: `Settings.cs` +
+  `settings.manifest` (reusable WinForms management form — Settings,
+  Permissions, Pending approvals, Audit tabs — modeled on the Approval
+  protocol patterns; the reference settings UI is a hosted web panel,
+  excluded per ADR-0036, so no reference settings code exists to port).
+  `control/native-approval.mjs` → `src/native-approval.ts`;
   `control/native-build.mjs` → `src/native-build.ts` (digest pinning, isolated
   compile, GUI validation, plus same-checkout stale detection).
   `control/tray.mjs` → `src/tray.ts`; `control/tray-windows.ps1`,

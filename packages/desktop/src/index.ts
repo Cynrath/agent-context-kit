@@ -45,19 +45,17 @@ export type {
   DesktopPaths,
   DesktopStatus,
   DetachedResident,
-  DialogDetail,
-  DialogKind,
   LaunchDetachedOptions,
   LaunchOptions,
   NativeStamp,
   SessionValue,
+  SettingsTab,
 } from "./lifecycle.js";
 export {
   countPending,
   desktopCliEntry,
   desktopPaths,
   desktopStateDir,
-  dialogDetail,
   launch,
   launchDetached,
   prepare,
@@ -87,16 +85,31 @@ export {
 export {
   approvalExecutable,
   buildNativeApproval,
+  buildNativeSettings,
   compileNativeApproval,
+  compileNativeSettings,
   currentNativeDigest,
+  digestSettingsSources,
   digestSources,
   dotnetFrameworks,
   guiProblem,
   isGuiExecutable,
   loadedNativeDigest,
   safeNativeEnv,
+  settingsExecutable,
   staleNativeReason,
 } from "./native-build.js";
+export type {
+  PendingSummary,
+  SettingsDecision,
+  SettingsResult,
+  SettingsSnapshot,
+} from "./settings-ui.js";
+export {
+  applySettingsResult,
+  launchSettingsForm,
+  settingsSnapshot,
+} from "./settings-ui.js";
 export type { TrayAction, TrayState } from "./tray.js";
 export { isTrayAction, startTray, TRAY_ACTIONS, trayCommand, trayStatus } from "./tray.js";
 export type { UpdateResultState } from "./update-state.js";

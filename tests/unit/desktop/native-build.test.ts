@@ -6,13 +6,16 @@ import { describe, expect, it } from "vitest";
 import {
   approvalExecutable,
   buildNativeApproval,
+  buildNativeSettings,
   compileNativeApproval,
+  compileNativeSettings,
   currentNativeDigest,
   dotnetFrameworks,
   guiProblem,
   isGuiExecutable,
   loadedNativeDigest,
   safeNativeEnv,
+  settingsExecutable,
   staleNativeReason,
 } from "../../../packages/desktop/src/native-build.js";
 
@@ -23,12 +26,15 @@ describe("ackit desktop native build (digest-pinned, headless-safe)", () => {
     const expected = createHash("sha256")
       .update(readFileSync(path.join(packageRoot, "native", "Approval.cs")))
       .update(readFileSync(path.join(packageRoot, "native", "approval.manifest")))
+      .update(readFileSync(path.join(packageRoot, "native", "Settings.cs")))
+      .update(readFileSync(path.join(packageRoot, "native", "settings.manifest")))
       .digest("hex")
       .slice(0, 24);
     expect(loadedNativeDigest()).toBe(expected);
     expect(currentNativeDigest()).toBe(loadedNativeDigest());
     expect(staleNativeReason()).toBe("");
     expect(approvalExecutable()).toContain(`approval-${expected}.exe`);
+    expect(settingsExecutable()).toContain(`settings-${expected}.exe`);
   });
 
   it("rejects GUI validation for non-executable files", () => {
@@ -107,6 +113,38 @@ describe("ackit desktop native build (digest-pinned, headless-safe)", () => {
       expect(isGuiExecutable(exe as string)).toBe(true);
     },
   );
+
+  it.runIf(process.platform === "win32" && dotnetFrameworks().some((f) => existsFramework(f)))(
+    "compiles a verified Windows GUI settings executable from the pinned sources",
+    { timeout: 120_000 },
+    () => {
+      const exe = buildNativeSettings();
+      expect(exe).not.toBeNull();
+      expect(isGuiExecutable(exe as string)).toBe(true);
+    },
+  );
+
+  it("refuses settings compilation when the settings sources changed after load", () => {
+    const tmp = mkdtempSync(path.join(tmpdir(), "ackit-settings-stale-"));
+    try {
+      const fromSource = path.join(packageRoot, "native", "Settings.cs");
+      const fromManifest = path.join(packageRoot, "native", "settings.manifest");
+      const changed = path.join(tmp, "settings.manifest");
+      writeFileSync(changed, `${readFileSync(fromManifest, "utf8")}\n<!-- changed -->\n`);
+      expect(() =>
+        compileNativeSettings({
+          exe: path.join(tmp, "out.exe"),
+          frameworks: [],
+          env: {},
+          sourcePath: fromSource,
+          manifestPath: changed,
+          expectedDigest: "0".repeat(24),
+        }),
+      ).toThrow("restart preparation");
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });
 
 function existsFramework(framework: string): boolean {

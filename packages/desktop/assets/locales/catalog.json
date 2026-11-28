@@ -176,7 +176,10 @@
       "List local MCP-owned processes.": "Yerel MCP tarafından yönetilen süreçleri listele.",
       "Ctrl + Alt + Enter: Bir kez izin ver": "Ctrl + Alt + Enter: Bir kez izin ver",
       "Kısayol kullanılamıyor; düğmeleri kullanın.": "Kısayol kullanılamıyor; düğmeleri kullanın.",
-      "Kısayol için tuşları bırakın.": "Kısayol için tuşları bırakın."
+      "Kısayol için tuşları bırakın.": "Kısayol için tuşları bırakın.",
+      "Ayarlar zaten açık.": "Ayarlar zaten açık.",
+      "Ayarlar kaydedildi.": "Ayarlar kaydedildi.",
+      "Yalnızca Windows.": "Yalnızca Windows."
     },
     "en": {
       "İstemci kontrol ediliyor": "Checking client",
@@ -347,7 +350,10 @@
       "List local MCP-owned processes.": "List local MCP-owned processes.",
       "Ctrl + Alt + Enter: Bir kez izin ver": "Ctrl + Alt + Enter: Allow once",
       "Kısayol kullanılamıyor; düğmeleri kullanın.": "Shortcut unavailable; use the buttons.",
-      "Kısayol için tuşları bırakın.": "Release the keys to enable the shortcut."
+      "Kısayol için tuşları bırakın.": "Release the keys to enable the shortcut.",
+      "Ayarlar zaten açık.": "Settings is already open.",
+      "Ayarlar kaydedildi.": "Settings saved.",
+      "Yalnızca Windows.": "Windows only."
     },
     "de": {
       "İstemci kontrol ediliyor": "Client wird geprüft",
@@ -518,7 +524,10 @@
       "List local MCP-owned processes.": "Lokale von MCP verwaltete Prozesse auflisten.",
       "Ctrl + Alt + Enter: Bir kez izin ver": "Strg + Alt + Enter: Einmal erlauben",
       "Kısayol kullanılamıyor; düğmeleri kullanın.": "Tastenkürzel nicht verfügbar; Schaltflächen verwenden.",
-      "Kısayol için tuşları bırakın.": "Tasten loslassen, um das Kürzel zu aktivieren."
+      "Kısayol için tuşları bırakın.": "Tasten loslassen, um das Kürzel zu aktivieren.",
+      "Ayarlar zaten açık.": "Einstellungen sind bereits geöffnet.",
+      "Ayarlar kaydedildi.": "Einstellungen gespeichert.",
+      "Yalnızca Windows.": "Nur Windows."
     }
   }
 }

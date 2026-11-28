@@ -13,13 +13,13 @@
  * touches the standalone installation.
  */
 
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { lstat, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadAccess, loadCategories, loadRules, stateBase } from "@cynrath/ackit-local-tools";
+import { stateBase } from "@cynrath/ackit-local-tools";
 import { autostartStatus, setAutostart } from "./autostart.js";
 import {
   type BrokerHandle,
@@ -28,20 +28,23 @@ import {
   isBrokerAvailable,
   openBroker,
   pending,
-  readAuditFile,
   readRequest,
   sweepExpired,
   touchActive,
 } from "./broker.js";
 import { startLegacyProducer } from "./legacy-producer.js";
+import { t } from "./locale.js";
 import type { ApprovalChoice, ApprovalItem } from "./native-approval.js";
 import { createApprovalNotifier } from "./native-approval.js";
 import {
   buildNativeApproval,
+  buildNativeSettings,
   currentNativeDigest,
   isGuiExecutable,
+  settingsExecutable,
   staleNativeReason,
 } from "./native-build.js";
+import { launchSettingsForm, type SettingsTab } from "./settings-ui.js";
 import { startTray, type TrayAction, type TrayState } from "./tray.js";
 import {
   acquireUpdateLock,
@@ -131,11 +134,16 @@ export async function prepare(paths?: DesktopPaths): Promise<{
   if (
     existing?.digest === digest &&
     (existing.exe === null || isGuiExecutable(existing.exe)) &&
-    existing.platform === process.platform
+    existing.platform === process.platform &&
+    (process.platform !== "win32" || isGuiExecutable(settingsExecutable()))
   ) {
     return { digest, exe: existing.exe, rebuilt: false, platform: process.platform };
   }
   const exe = buildNativeApproval();
+  const settingsExe = buildNativeSettings();
+  if (settingsExe !== null && !isGuiExecutable(settingsExe)) {
+    throw new Error("Prepared settings executable is missing or invalid; re-run preparation");
+  }
   const stamp: NativeStamp = {
     version: 1,
     digest,
@@ -160,6 +168,9 @@ export async function stampStaleReason(paths?: DesktopPaths): Promise<string> {
   }
   if (stamp.exe !== null && !isGuiExecutable(stamp.exe)) {
     return "Prepared native executable is missing or invalid; re-run preparation";
+  }
+  if (process.platform === "win32" && !isGuiExecutable(settingsExecutable())) {
+    return "Prepared native settings executable is missing or invalid; re-run preparation";
   }
   return "";
 }
@@ -288,7 +299,7 @@ export async function status(
   };
 }
 
-export type DialogKind = "open" | "permissions" | "audit" | "approvals";
+export type { SettingsTab };
 
 export type LaunchOptions = {
   stateDir?: string;
@@ -296,7 +307,7 @@ export type LaunchOptions = {
   noTray?: boolean;
   show?: typeof import("./native-approval.js").showNativeApproval;
   report?: (message: string) => void;
-  showDialog?: (kind: DialogKind, title: string, body: string) => void | Promise<void>;
+  launchSettings?: typeof launchSettingsForm;
 };
 
 export type DesktopController = {
@@ -337,33 +348,11 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
   let trayMessage: { id: string; text: string } | null = null;
   const report = options.report ?? (() => {});
   const show = options.show ?? (await import("./native-approval.js")).showNativeApproval;
-  const showDialog =
-    options.showDialog ??
-    ((kind, title, body) => {
-      void kind;
-      if (process.platform !== "win32") return;
-      try {
-        const windows = process.env["SystemRoot"] ?? process.env["SYSTEMROOT"] ?? "C:\\Windows";
-        spawnSync(
-          path.join(windows, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
-          [
-            "-NoLogo",
-            "-NoProfile",
-            "-NonInteractive",
-            "-STA",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-Command",
-            "Add-Type -AssemblyName System.Windows.Forms; [void][System.Windows.Forms.MessageBox]::Show($args[1], $args[0])",
-            title,
-            body,
-          ],
-          { windowsHide: false, timeout: 60000 },
-        );
-      } catch {
-        // Dialog display is best-effort; the tray balloon still carries the summary.
-      }
-    });
+  const openSettings = options.launchSettings ?? launchSettingsForm;
+  const tell = (text: string) => {
+    trayMessage = { id: randomBytes(8).toString("hex"), text: text.slice(0, 120) };
+    report(text);
+  };
 
   const touch = async () => {
     try {
@@ -464,17 +453,37 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
         case "open":
         case "permissions":
         case "audit": {
-          const detail = await dialogDetail(action, p, env, async () => {
-            const items = await pending(handle).catch(() => []);
-            return items.map((r) => ({ action: r.action, target: r.target }));
+          // The reusable native settings form opens on the requested tab. The
+          // form runs in a GUI-subsystem process: no console window appears
+          // and the resident broker loop is never blocked. Results are
+          // validated and applied when the form closes.
+          const settingsTab = action === "open" ? "settings" : action;
+          const tabLabel =
+            settingsTab === "settings"
+              ? "Ayarlar"
+              : settingsTab === "permissions"
+                ? "İzinler"
+                : settingsTab === "audit"
+                  ? "Denetim kayıtları"
+                  : "Bekleyen onaylar";
+          trayMessage = { id: randomBytes(8).toString("hex"), text: t(tabLabel) };
+          openSettings({
+            paths: p,
+            env,
+            tab: settingsTab,
+            pending: async () => {
+              const items = await pending(handle).catch(() => []);
+              return items.map((r) => ({
+                id: r.id,
+                action: r.action,
+                target: r.target,
+                preview: r.preview,
+                expires: r.expires,
+              }));
+            },
+            decide: decideById,
+            report: tell,
           });
-          trayMessage = { id: randomBytes(8).toString("hex"), text: detail.short };
-          report(detail.short);
-          try {
-            await showDialog(action, detail.title, detail.body);
-          } catch {
-            // Balloon summary already carries the verified content.
-          }
           return;
         }
         case "autostart": {
@@ -619,77 +628,6 @@ export async function launchDetached(
     }
     await new Promise((r) => setTimeout(r, pollMs));
   }
-}
-
-export type DialogDetail = { title: string; short: string; body: string };
-
-export async function dialogDetail(
-  action: "approvals" | "open" | "permissions" | "audit",
-  p: DesktopPaths,
-  env: NodeJS.ProcessEnv,
-  listPending?: () => Promise<{ action: string; target: string }[]>,
-): Promise<DialogDetail> {
-  if (action === "approvals") {
-    const n = await countPending(p.brokerDir);
-    const short = n === 0 ? "No pending approvals." : `${n} approval(s) pending.`;
-    let body = short;
-    try {
-      const items = listPending ? await listPending().catch(() => []) : [];
-      const lines = items.slice(0, 10).map((r) => `- ${r.action} :: ${r.target}`);
-      if (lines.length > 0) body = `${short}\n${lines.join("\n")}`;
-      if (items.length > 10) body += `\n... and ${items.length - 10} more`;
-      if (items.length > 0) body += "\nDecide in the native approval dialog when it appears.";
-    } catch {
-      // Short summary still carries the verified count.
-    }
-    return { title: "Pending approvals", short, body: body.slice(0, 2000) };
-  }
-  if (action === "audit") {
-    const lines = await readAuditFile(p.brokerDir, 10);
-    const last = lines.length === 0 ? undefined : lines[lines.length - 1];
-    const short = last === undefined ? "No audit entries yet." : last.slice(0, 120);
-    const body =
-      lines.length === 0
-        ? short
-        : `Last ${lines.length} audit entr${lines.length === 1 ? "y" : "ies"} (newest last):\n${lines.join("\n")}`;
-    return { title: "Audit log", short, body: body.slice(0, 2000) };
-  }
-  if (action === "permissions") {
-    try {
-      const [rules, access, categories] = await Promise.all([
-        loadRules(env),
-        loadAccess(env).catch(() => null),
-        loadCategories(env).catch(() => []),
-      ]);
-      const enabled = rules.filter((r) => r.enabled).length;
-      const catCount = Array.isArray(categories) ? categories.length : 0;
-      const short = `${enabled}/${rules.length} command rules enabled; access ${access === null ? "default" : "configured"}; ${catCount} categories.`;
-      const lines = rules
-        .slice(0, 15)
-        .map((r) => `[${r.enabled ? "x" : " "}] ${r.decision} ${r.pattern}`);
-      let body = `${short}\n${lines.join("\n")}`;
-      if (rules.length > 15) body += `\n... and ${rules.length - 15} more`;
-      body += "\nEdit via the managed permission store (CLI); this view never invents values.";
-      return { title: "Permissions", short, body: body.slice(0, 2000) };
-    } catch {
-      return {
-        title: "Permissions",
-        short: "Permission store unavailable.",
-        body: "Permission store unavailable.",
-      };
-    }
-  }
-  const s = await status(p, env);
-  const short = `ready=${s.ready ? "yes" : "no"} running=${s.running ? "yes" : "no"} pending=${s.pending}`;
-  const body = [
-    `state directory: ${p.stateDir}`,
-    `broker directory: ${p.brokerDir}`,
-    `native: ${s.native.digest ?? "not prepared"} valid=${s.native.valid}`,
-    `autostart: ${s.autostart ? "on" : "off"}  auto-update: ${s.updateEnabled ? "on" : "off"}`,
-    `running: ${s.running ? "yes" : "no"}  ready: ${s.ready ? "yes" : "no"}  pending: ${s.pending}`,
-    `roots and permission edits use the managed store via CLI; autostart/update toggles apply immediately.`,
-  ].join("\n");
-  return { title: "ACKit Desktop settings", short, body: body.slice(0, 2000) };
 }
 
 /** Re-prepare local artifacts transactionally (no network). */

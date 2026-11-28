@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -190,43 +191,49 @@ describe("ackit desktop lifecycle (isolated state, owned processes only)", () =>
     expect(childEnv?.["ACKIT_DESKTOP_STATE_DIR"]).toBe(spaced);
   });
 
-  it("serves real dialog bodies for open/permissions/audit/approvals (no placeholders)", async () => {
-    const { dialogDetail } = await import("../../../packages/desktop/src/lifecycle.js");
+  it("builds a verified settings snapshot for open/permissions/audit/approvals", async () => {
+    const { settingsSnapshot } = await import("../../../packages/desktop/src/settings-ui.js");
     const paths = desktopPaths(stateDir);
-    const open = await dialogDetail("open", paths, process.env);
-    expect(open.body).toContain(paths.stateDir);
-    expect(open.body).toContain(paths.brokerDir);
-    expect(open.body).not.toContain("Run `ackit desktop settings`");
-    const perms = await dialogDetail("permissions", paths, process.env);
-    expect(perms.body).toMatch(/command rules enabled|Permission store unavailable/);
-    expect(perms.body).not.toContain("dummy");
-    const audit = await dialogDetail("audit", paths, process.env);
-    expect(audit.short).toMatch(/No audit entries yet|audit/i);
-    const approvals = await dialogDetail("approvals", paths, process.env, async () => []);
-    expect(approvals.short).toBe("No pending approvals.");
+    const snap = await settingsSnapshot(paths, process.env, {
+      initialTab: "settings",
+      pending: async () => [],
+    });
+    expect(snap.stateDir).toBe(paths.stateDir);
+    expect(snap.brokerDir).toBe(paths.brokerDir);
+    expect(snap.product).toBe("ACKit Desktop");
+    expect(snap.ui.brand).toBe("ACKit");
+    expect(snap.rules).toEqual(expect.any(Array));
+    expect(snap.audit).toEqual(expect.any(Array));
+    expect(snap.initialTab).toBe("settings");
   });
 
-  it("shows a native dialog with real content on tray management actions", async () => {
-    const seen: { kind: string; title: string; body: string }[] = [];
+  it("routes every tray management action to the native settings form", async () => {
+    const seen: string[] = [];
     const ctrl = await launch({
       stateDir,
       noTray: true,
-      showDialog: (kind, title, body) => void seen.push({ kind, title, body }),
+      launchSettings: ((opts: { tab: string }) => {
+        seen.push(opts.tab);
+        return { opened: true };
+      }) as never,
     });
     try {
       await ctrl.action("open");
       await ctrl.action("permissions");
       await ctrl.action("audit");
       await ctrl.action("approvals");
-      const kinds = seen.map((s) => s.kind);
-      expect(kinds).toEqual(["open", "permissions", "audit", "approvals"]);
-      expect(seen[0]?.body).toContain(desktopPaths(stateDir).stateDir);
-      expect(seen[1]?.body).toMatch(/command rules enabled|Permission store unavailable/);
+      expect(seen).toEqual(["settings", "permissions", "audit", "approvals"]);
       const tray = await ctrl.status();
       expect(tray.trayMessage?.text).toBeDefined();
     } finally {
       await ctrl.stop();
     }
+  });
+
+  it("never spawns a console PowerShell dialog from the resident", async () => {
+    const src = readFileSync(path.resolve("packages/desktop/src/lifecycle.ts"), "utf8");
+    expect(src).not.toContain("MessageBox");
+    expect(src).not.toContain("spawnSync(");
   });
 
   it("cleans owned stale sessions without touching live processes", async () => {

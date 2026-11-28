@@ -1,0 +1,339 @@
+import type { ChildProcess } from "node:child_process";
+import { EventEmitter } from "node:events";
+import { existsSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { loadRules } from "@cynrath/ackit-local-tools";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { autostartStatus } from "../../../packages/desktop/src/autostart.js";
+import { requestApproval } from "../../../packages/desktop/src/broker.js";
+import { launch } from "../../../packages/desktop/src/lifecycle.js";
+import { guiProblem, settingsExecutable } from "../../../packages/desktop/src/native-build.js";
+import {
+  applySettingsResult,
+  launchSettingsForm,
+  type SettingsResult,
+  settingsSnapshot,
+} from "../../../packages/desktop/src/settings-ui.js";
+import { autoUpdateEnabled } from "../../../packages/desktop/src/update-state.js";
+
+class FakeChild extends EventEmitter {
+  exitCode: number | null = null;
+  signalCode: NodeJS.Signals | null = null;
+  stdinWritten = "";
+  stdin = {
+    end: (data: string) => {
+      this.stdinWritten = data;
+    },
+  };
+  stdout = Object.assign(new EventEmitter(), { setEncoding: () => {} });
+  killResult = false;
+  kill(): boolean {
+    this.killResult = true;
+    this.exitCode = 1;
+    (this as { signalCode: NodeJS.Signals | null }).signalCode = "SIGTERM";
+    return true;
+  }
+  finish(stdout: string, code: number): void {
+    this.exitCode = code;
+    this.stdout.emit("data", stdout);
+    this.emit("close", code);
+  }
+}
+
+const tick = () => new Promise<void>((r) => setTimeout(r, 50));
+
+describe("ackit desktop native settings UI", () => {
+  let dir = "";
+  let stateDir = "";
+  let localEnv: NodeJS.ProcessEnv;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(path.join(tmpdir(), "ackit-settings-ui-"));
+    stateDir = path.join(dir, "state");
+    await mkdtemp(path.join(tmpdir(), "ackit-settings-x-")).then((d) =>
+      rm(d, { recursive: true, force: true }),
+    );
+    localEnv = {
+      ...process.env,
+      ACKIT_DESKTOP_STATE_DIR: stateDir,
+      ACKIT_LOCAL_STATE_DIR: path.join(dir, "local-tools"),
+    };
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("builds a snapshot from verified live state without writing", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const snap = await settingsSnapshot(desktopPaths(stateDir), localEnv, {
+      initialTab: "permissions",
+      pending: async () => [],
+    });
+    expect(snap.stateDir).toBe(stateDir);
+    expect(snap.product).toBe("ACKit Desktop");
+    expect(snap.ui.brand).toBe("ACKit");
+    expect(snap.initialTab).toBe("permissions");
+    expect(snap.rules).toEqual([]);
+    expect(snap.audit).toEqual([]);
+  });
+
+  it("sends ASCII-only JSON to the GUI child and applies save results", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const paths = desktopPaths(stateDir);
+    const reports: string[] = [];
+    const fake = new FakeChild();
+    const decided: { id: string; choice: string }[] = [];
+    const opened = launchSettingsForm({
+      paths,
+      env: localEnv,
+      tab: "settings",
+      active: { current: null },
+      pending: async () => [],
+      decide: async (id, choice) => void decided.push({ id, choice }),
+      report: (m) => void reports.push(m),
+      spawnFn: (() => fake) as unknown as Exclude<
+        Parameters<typeof launchSettingsForm>[0]["spawnFn"],
+        undefined
+      >,
+    });
+    expect(opened).toEqual({ opened: true });
+    for (let i = 0; i < 40 && fake.stdinWritten.length === 0; i++) await tick();
+    expect(fake.stdinWritten.length).toBeGreaterThan(100);
+    expect([...fake.stdinWritten].every((c) => c.charCodeAt(0) < 128)).toBe(true);
+    const parsed = JSON.parse(fake.stdinWritten) as { stateDir: string; ui: { brand: string } };
+    expect(parsed.stateDir).toBe(stateDir);
+    expect(parsed.ui.brand).toBe("ACKit");
+    const currentAuto = await autostartStatus().catch(() => false);
+    const result: SettingsResult = {
+      action: "save",
+      autostart: currentAuto,
+      autoUpdate: true,
+      rules: [{ id: "a".repeat(32), pattern: "git status", decision: "ask", enabled: true }],
+      decisions: [],
+    };
+    fake.finish(JSON.stringify(result), 0);
+    await tick();
+    await tick();
+    expect(await autoUpdateEnabled(stateDir)).toBe(true);
+    const reloaded = await loadRules(localEnv);
+    expect(reloaded).toHaveLength(1);
+    expect(reloaded[0]?.pattern).toBe("git status");
+    expect(reports.join("\n")).toMatch(/kaydedildi|saved|gespeichert/i);
+    expect(decided).toEqual([]);
+  });
+
+  it("routes a real broker approval decision through the consent path", async () => {
+    const ctrl = await launch({
+      stateDir,
+      noTray: true,
+      show: (() => {
+        const cancel = () => {};
+        return { result: new Promise<never>(() => {}), cancel: () => cancel() };
+      }) as never,
+    });
+    try {
+      const { id, result } = await requestApproval(ctrl.handle, {
+        action: "RUN COMMAND",
+        target: "git status",
+        preview: "harmless fixture",
+        choices: ["deny", "once"],
+        expires: Date.now() + 60000,
+      });
+      const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+      const { decide, readRequest } = await import("../../../packages/desktop/src/broker.js");
+      const problems = await applySettingsResult(
+        desktopPaths(stateDir),
+        localEnv,
+        {
+          action: "save",
+          autostart: await autostartStatus().catch(() => false),
+          autoUpdate: false,
+          rules: [],
+          decisions: [{ id, choice: "once" }],
+        },
+        {
+          decide: async (decideId, choice) => {
+            const req = await readRequest(ctrl.handle, decideId);
+            if (!req) throw new Error("Approval no longer pending");
+            await decide(ctrl.handle, decideId, req.nonce, choice);
+          },
+        },
+      );
+      expect(problems).toEqual([]);
+      await expect(result).resolves.toBe("once");
+    } finally {
+      await ctrl.stop();
+    }
+  });
+
+  it("rejects invalid rules without persisting and reports cancel quietly", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const paths = desktopPaths(stateDir);
+    const reports: string[] = [];
+    const fake = new FakeChild();
+    launchSettingsForm({
+      paths,
+      env: localEnv,
+      tab: "permissions",
+      active: { current: null },
+      pending: async () => [],
+      decide: async () => {},
+      report: (m) => void reports.push(m),
+      spawnFn: (() => fake) as unknown as Exclude<
+        Parameters<typeof launchSettingsForm>[0]["spawnFn"],
+        undefined
+      >,
+    });
+    await tick();
+    fake.finish(
+      JSON.stringify({
+        action: "save",
+        autostart: false,
+        autoUpdate: false,
+        rules: [{ bogus: true }],
+        decisions: [],
+      }),
+      0,
+    );
+    await tick();
+    await tick();
+    expect(reports.join("\n")).toMatch(/başarısız|failed|fehlgeschlagen/i);
+    expect(await loadRules(localEnv)).toEqual([]);
+    reports.length = 0;
+    const fake2 = new FakeChild();
+    launchSettingsForm({
+      paths,
+      env: localEnv,
+      tab: "audit",
+      active: { current: null },
+      pending: async () => [],
+      decide: async () => {},
+      report: (m) => void reports.push(m),
+      spawnFn: (() => fake2) as unknown as Exclude<
+        Parameters<typeof launchSettingsForm>[0]["spawnFn"],
+        undefined
+      >,
+    });
+    await tick();
+    fake2.finish('{"action":"cancel"}', 0);
+    await tick();
+    expect(reports).toEqual([]);
+  });
+
+  it("rejects malformed child output without touching state", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const paths = desktopPaths(stateDir);
+    const reports: string[] = [];
+    const fake = new FakeChild();
+    launchSettingsForm({
+      paths,
+      env: localEnv,
+      tab: "settings",
+      active: { current: null },
+      pending: async () => [],
+      decide: async () => {},
+      report: (m) => void reports.push(m),
+      spawnFn: (() => fake) as unknown as Exclude<
+        Parameters<typeof launchSettingsForm>[0]["spawnFn"],
+        undefined
+      >,
+    });
+    await tick();
+    fake.finish("not json", 0);
+    await tick();
+    expect(reports.join("\n")).toMatch(/başarısız|failed|fehlgeschlagen/i);
+  });
+
+  it("refuses a second form while one is open in the same resident", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const paths = desktopPaths(stateDir);
+    const reports: string[] = [];
+    const active: { current: ChildProcess | null } = { current: null };
+    const mkSpawn = (f: FakeChild) =>
+      (() => f) as unknown as Exclude<
+        Parameters<typeof launchSettingsForm>[0]["spawnFn"],
+        undefined
+      >;
+    const first = new FakeChild();
+    expect(
+      launchSettingsForm({
+        paths,
+        env: localEnv,
+        tab: "settings",
+        active,
+        pending: async () => [],
+        decide: async () => {},
+        report: (m) => void reports.push(m),
+        spawnFn: mkSpawn(first),
+      }),
+    ).toEqual({ opened: true });
+    const second = new FakeChild();
+    expect(
+      launchSettingsForm({
+        paths,
+        env: localEnv,
+        tab: "permissions",
+        active,
+        pending: async () => [],
+        decide: async () => {},
+        report: (m) => void reports.push(m),
+        spawnFn: mkSpawn(second),
+      }),
+    ).toEqual({ opened: false });
+    expect(second.stdinWritten).toBe("");
+    first.finish('{"action":"cancel"}', 0);
+    await tick();
+  });
+
+  it("reports a spawn failure without crashing", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const paths = desktopPaths(stateDir);
+    const reports: string[] = [];
+    const opened = launchSettingsForm({
+      paths,
+      env: localEnv,
+      tab: "settings",
+      active: { current: null },
+      pending: async () => [],
+      decide: async () => {},
+      report: (m) => void reports.push(m),
+      spawnFn: (() => {
+        throw new Error("nope");
+      }) as unknown as Exclude<Parameters<typeof launchSettingsForm>[0]["spawnFn"], undefined>,
+    });
+    expect(opened).toEqual({ opened: false });
+    expect(reports.length).toBeGreaterThan(0);
+  });
+
+  it.runIf(process.platform === "win32" && existsSync(settingsExecutable()))(
+    "ships a GUI-subsystem settings executable that validates its layout",
+    { timeout: 120000 },
+    async () => {
+      expect(guiProblem(settingsExecutable())).toBeNull();
+      const { spawnSync } = await import("node:child_process");
+      const { settingsSnapshot: snapFn } = await import(
+        "../../../packages/desktop/src/settings-ui.js"
+      );
+      const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+      const snapshot = await snapFn(desktopPaths(stateDir), localEnv, {
+        initialTab: "settings",
+        pending: async () => [],
+      });
+      const input = JSON.stringify(snapshot).replace(
+        /[\u007f-\uffff]/g,
+        (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+      );
+      const r = spawnSync(settingsExecutable(), ["--validate"], {
+        input,
+        encoding: "utf8",
+        timeout: 60000,
+        windowsHide: true,
+      });
+      expect(r.status).toBe(0);
+      expect(String(r.stdout ?? "").trim()).toBe("validated");
+    },
+  );
+});

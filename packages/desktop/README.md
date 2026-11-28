@@ -66,9 +66,10 @@ node packages/desktop/dist/cli.js restart [--no-tray] # owned stop + detached st
 
 What to expect:
 
-- `prepare` builds `dist/native/approval-<digest>.exe` (Windows GUI
-  subsystem, validated) and records `native.json`; re-running is a no-op
-  while the checkout digest matches.
+- `prepare` builds `dist/native/approval-<digest>.exe` and
+  `dist/native/settings-<digest>.exe` (both Windows GUI subsystem,
+  validated) and records `native.json`; re-running is a no-op while the
+  checkout digest matches.
 - `status` reports preparation, staleness, broker liveness, pending
   approvals, autostart and the last local update result. After the tray
   `Stop` action (or `stop` while paused) it reports `running: no,
@@ -82,11 +83,17 @@ What to expect:
 - `launch` (foreground) opens the private broker, starts the native approval
   producer loop and heartbeats liveness; `stop` (or Ctrl+C) closes the broker,
   sweeps owned requests and removes only the owned session file.
-- Tray actions `Settings`, `Permissions`, `Audit log` and `Pending approvals`
-  show native WinForms dialogs with live verified content (settings summary,
-  rule list from the managed permission store, bounded audit tail, pending
-  queue) plus a balloon summary; `Start`/`Stop`/`Restart` change the resident
-  state fail-closed; `Update` re-prepares local artifacts only (no network);
+- Tray `Settings` (and double-click), `Permissions`, `Audit log` and
+  `Pending approvals` open the native WinForms settings window
+  (`settings-<digest>.exe`, GUI subsystem — no console window, no browser,
+  no web port by design). Tabs: Settings (product/version, state, broker,
+  native helper, autostart/auto-update toggles), Permissions (editable
+  allow/ask/deny rules with exact patterns, add/delete, validated on save),
+  Pending approvals (list with safe approve-once/deny per request through
+  the same consent path as the approval popup), Audit (bounded event list).
+  Saving persists atomically through the resident and reports real errors;
+  Cancel discards. `Start`/`Stop`/`Restart` change the resident state
+  fail-closed; `Update` re-prepares local artifacts only (no network);
   login-startup entry (opt-in `autostart on`) launches the usable tray app
   detached (`start`), never headless and never a visible terminal.
 - Approval requests created under the broker directory pop the native
@@ -100,12 +107,13 @@ What to expect:
 
 ## Layout
 
-- `native/` — digest-pinned C# approval sources + manifest (Windows only).
+- `native/` — digest-pinned C# approval + settings sources + manifests (Windows only).
 - `tray/` — platform tray hosts (Windows PowerShell, macOS Swift, Linux GJS).
 - `scripts/prepare-native.mjs` — preparation entrypoint (after `build`).
 - `assets/locales/catalog.json` — offline UI strings (tr/en/de, ACKit brand).
-- `src/` — `native-build`, `native-approval`, `broker`, `vault`, `tray`,
-  `autostart`, `update-state`, `lifecycle`, `cli` (all strict TypeScript).
+- `src/` — `native-build`, `native-approval`, `settings-ui`, `broker`,
+  `vault`, `tray`, `autostart`, `update-state`, `lifecycle`, `cli`
+  (all strict TypeScript).
 
 Verification: `tests/unit/desktop/` (headless-deterministic; visible-window
 confirmation still requires an interactive session and is recorded as the
