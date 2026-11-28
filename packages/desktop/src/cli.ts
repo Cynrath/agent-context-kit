@@ -63,6 +63,10 @@ function usage(out: (line: string) => void): number {
       "  update               re-prepare local artifacts (no network)",
       "  rollback             restore the previous preparation",
       "  auto-update [on|off] idle auto-prepare preference",
+      "",
+      "Notes:",
+      "  Native app only: tray Settings opens a WinForms window; there is",
+      "  no web port by design (see packages/desktop/README.md).",
     ].join("\n"),
   );
   return 0;

@@ -199,6 +199,19 @@ Round-7 evidence 2026-11-28 (same branch, HEAD `a4686be` + working tree):
 - Extension gates (untouched by desktop changes, verified anyway): `lint` 0 · `typecheck` 0 · `build` PASS (0.5.5 bundle) · `test:unit` 8 passing.
 - Reference checkout still `c399fd3` clean; live operator/install untouched.
 
+Round-8 evidence 2026-11-28 (same branch, HEAD `1cfd491` + working tree):
+
+- `ackit-desktop help` now states native-only explicitly ("tray Settings opens a WinForms window; there is no web port by design"); leak/branding sweeps over the new/changed files clean (only required MIT attribution mentions `chatgpt-local-mcp`).
+- Re-ran affected suites after the help note: lifecycle 13 + settings-ui 8 + cli-entry 2 + tray 7 = 30/30 green; desktop typecheck/build 0.
+- Minimal visible smoke checklist for the user (isolated state, no autostart changes, stop afterwards):
+  1. `$env:ACKIT_DESKTOP_STATE_DIR = "$env:TEMP\ackit-visible-<tarih>"`; `prepare`; `start`; `status` (running:yes ready:yes).
+  2. Tray icon → Settings: a window titled "ACKit Ayarlar" opens (4 tabs), NO blue PowerShell window; open Settings again → balloon "Ayarlar zaten açık." and the same window focuses.
+  3. Permissions tab: uncheck one rule → Save → close → reopen → still unchecked; `permissions` CLI shows it disabled (proves shared-store persistence + revocation path).
+  4. Check `auto-update` on Settings tab → Save → `status` shows `auto-update: on`; uncheck → off.
+  5. Cancel button and window [X]: no changes applied.
+  6. Broker stays responsive during the open form (run `status` in another shell while the form is open).
+  7. `stop`; remove the TEMP dir. Report any console flash, freeze, or Turkish glyph fault with the exact step.
+
 Rollback: `git revert` TASK-0120 commits newest-first; remove disposable state dirs; `task doctor` + `git status --short --branch` clean; TASK-0114 linkage unchanged; master/source/live-install/remote refs untouched.
 
 (pending — record exact commands, exit codes, counts, observed UI vs outstanding human/platform checks, HEAD, and safe user verification commands; keep TASK-0114 blocked until exact-head CI + visible Windows UI + macOS/Linux runtime evidence pass or authorized scope decisions are recorded through governance.)
