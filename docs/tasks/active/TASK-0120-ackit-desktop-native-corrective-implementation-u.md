@@ -222,6 +222,11 @@ Round-10 evidence 2026-11-28 (same branch, HEAD `211661a` + working tree):
 - Settings `--validate` extended to all four tabs (`settings/permissions/approvals/audit`) with Turkish fixture content: 4/4 `validated` exit 0; test renamed to "validates every tab layout"; `settings-ui.test.ts` 8/8 green.
 - Reference operator re-check (read-only, redacted): pid still dead, loopback still closed → unchanged, still stopped. No changes to standalone checkout/service.
 
+Round-11 evidence 2026-11-28 (same branch, HEAD `aea5c92`, clean tree):
+
+- `tests/integration/desktop/consumer-install.test.ts` (178 lines, no `runIf`/skip guards, 1 test) ran inside the final full suite: 154 files green ⇒ packed offline consumer proof holds on the final tree (the 5 skips are the 2 headless-gated desktop + 3 pre-existing, unchanged).
+- Background-job hygiene: all 3 tracked `pnpm test` jobs show `completed`; no orphan jobs running.
+
 Rollback: `git revert` TASK-0120 commits newest-first; remove disposable state dirs; `task doctor` + `git status --short --branch` clean; TASK-0114 linkage unchanged; master/source/live-install/remote refs untouched.
 
 (pending — record exact commands, exit codes, counts, observed UI vs outstanding human/platform checks, HEAD, and safe user verification commands; keep TASK-0114 blocked until exact-head CI + visible Windows UI + macOS/Linux runtime evidence pass or authorized scope decisions are recorded through governance.)
