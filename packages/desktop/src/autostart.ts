@@ -6,7 +6,8 @@
  * differences (ADR-0036):
  * - identity is ACKit (`com.ackit.desktop`, `ACKitDesktop`,
  *   `ackit-desktop.desktop`, `ACKit Desktop`); the entry launches
- *   `ackit-desktop launch --no-tray`;
+ *   the usable tray app detached (`ackit-desktop start`, tray enabled,
+ *   no visible console), never headless `--no-tray`;
  * - a foreign pre-existing entry is never overwritten or removed.
  */
 
@@ -21,7 +22,7 @@ const REG_KEY = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 const REG_NAME = "ACKitDesktop";
 
 export function cliEntry(): string {
-  return path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "dist", "cli-entry.js");
+  return path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "dist", "cli.js");
 }
 
 export function startupSpec(
@@ -30,7 +31,7 @@ export function startupSpec(
   nodeExe: string = process.execPath,
   entry: string = cliEntry(),
 ): { registry: true; value: string } | { registry?: undefined; file: string; content: string } {
-  const args = [nodeExe, entry, "launch", "--no-tray"];
+  const args = [nodeExe, entry, "start"];
   if (platform === "win32") {
     return { registry: true, value: args.map((x) => `"${x.replaceAll('"', "")}"`).join(" ") };
   }

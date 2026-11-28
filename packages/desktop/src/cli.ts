@@ -28,6 +28,7 @@ import {
   desktopPaths,
   desktopStateDir,
   launch,
+  launchDetached,
   prepare,
   rollbackLocal,
   status,
@@ -49,7 +50,9 @@ function usage(out: (line: string) => void): number {
       "Commands:",
       "  status [--json]      broker, native helper and state report",
       "  prepare              build the digest-pinned native helper",
-      "  launch [--no-tray]   run the resident approval producer (foreground)",
+      "  start [--no-tray]    start the detached resident (no console, verified ready)",
+      "  launch [--detach] [--no-tray] run the resident approval producer",
+      "                       (default foreground for debug; --detach = verified ready, no console)",
       "  stop                 signal a resident launch to stop",
       "  settings             roots, permissions and update preferences",
       "  permissions          allow/ask/deny rule summary",
@@ -114,8 +117,20 @@ export async function runDesktopCli(
         else out("  no native executable on this platform; broker runs headless-capable");
         return 0;
       }
+      case "start": {
+        const noTray = rest.includes("--no-tray");
+        const resident = await launchDetached({ stateDir: paths.stateDir, env, noTray });
+        out(`ACKit Desktop running (detached pid ${resident.pid}). Terminal can be closed.`);
+        return 0;
+      }
       case "launch": {
         const noTray = rest.includes("--no-tray");
+        const detach = rest.includes("--detach");
+        if (detach) {
+          const resident = await launchDetached({ stateDir: paths.stateDir, env, noTray });
+          out(`ACKit Desktop running (detached pid ${resident.pid}). Terminal can be closed.`);
+          return 0;
+        }
         const ctrl = await launch({ stateDir: paths.stateDir, env, noTray, report: out });
         out(`ACKit Desktop running (broker: ${ctrl.brokerDir}). Press Ctrl+C to stop.`);
         await new Promise<void>((resolve) => {
@@ -145,9 +160,11 @@ export async function runDesktopCli(
             return (error as NodeJS.ErrnoException).code !== "ESRCH";
           }
         };
+        let signaled = false;
         if (aliveNow(session.pid)) {
           try {
             process.kill(session.pid, "SIGTERM");
+            signaled = true;
           } catch {
             // The resident may already be gone; fall through to stale cleanup.
           }
@@ -166,8 +183,13 @@ export async function runDesktopCli(
         if (!aliveNow(session.pid)) {
           const { unlink } = await import("node:fs/promises");
           await unlink(paths.sessionFile).catch(() => {});
+          await unlink(paths.pausedFile).catch(() => {});
           await recoverUpdateLock(paths.stateDir).catch(() => false);
-          out("ACKit Desktop was not running; stale session state removed.");
+          out(
+            signaled
+              ? "ACKit Desktop stopped."
+              : "ACKit Desktop was not running; stale session state removed.",
+          );
           return 0;
         }
         err("Resident desktop did not stop; only test-owned processes may be signaled again.");

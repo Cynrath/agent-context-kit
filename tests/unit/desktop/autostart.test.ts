@@ -6,7 +6,7 @@ describe("ackit desktop login startup (owned entries only)", () => {
     const win = startupSpec("win32", "C:\\Users\\fixture", "C:\\node.exe", "C:\\cli.js");
     expect(win).toEqual({
       registry: true,
-      value: '"C:\\node.exe" "C:\\cli.js" "launch" "--no-tray"',
+      value: '"C:\\node.exe" "C:\\cli.js" "start"',
     });
     const mac = startupSpec("darwin", "/Users/fixture", "/usr/local/bin/node", "/opt/cli.js");
     if ("registry" in mac) throw new Error("expected a file entry");

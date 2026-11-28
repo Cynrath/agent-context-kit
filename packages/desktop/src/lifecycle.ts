@@ -13,9 +13,11 @@
  * touches the standalone installation.
  */
 
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { lstat, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { loadAccess, loadCategories, loadRules, stateBase } from "@cynrath/ackit-local-tools";
 import { autostartStatus, setAutostart } from "./autostart.js";
 import {
@@ -55,6 +57,7 @@ export type DesktopPaths = {
   brokerDir: string;
   stampFile: string;
   sessionFile: string;
+  pausedFile: string;
 };
 
 export function desktopStateDir(env: NodeJS.ProcessEnv = process.env): string {
@@ -77,6 +80,7 @@ export function desktopPaths(
     brokerDir: path.join(root, "broker"),
     stampFile: path.join(root, "native.json"),
     sessionFile: path.join(root, "session.json"),
+    pausedFile: path.join(root, "paused"),
   };
 }
 
@@ -255,7 +259,15 @@ export async function status(
   const stale = await stampStaleReason(p);
   const session = await readSession(p);
   const live = session ? sessionLive(session) : false;
-  const running = session ? live && (await isBrokerAvailable(session.brokerDir)) : false;
+  let paused = false;
+  try {
+    const st = await lstat(p.pausedFile);
+    paused = st.isFile() && !st.isSymbolicLink();
+  } catch {
+    paused = false;
+  }
+  const brokerUp = session ? live && (await isBrokerAvailable(session.brokerDir)) : false;
+  const running = brokerUp && !paused;
   const pendingCount = session && live ? await countPending(session.brokerDir) : 0;
   return {
     prepared: stamp !== null,
@@ -275,12 +287,15 @@ export async function status(
   };
 }
 
+export type DialogKind = "open" | "permissions" | "audit" | "approvals";
+
 export type LaunchOptions = {
   stateDir?: string;
   env?: NodeJS.ProcessEnv;
   noTray?: boolean;
   show?: typeof import("./native-approval.js").showNativeApproval;
   report?: (message: string) => void;
+  showDialog?: (kind: DialogKind, title: string, body: string) => void | Promise<void>;
 };
 
 export type DesktopController = {
@@ -310,6 +325,8 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
     // A dead resident never blocks a fresh launch; openBroker recovers its stale lock.
     await unlink(p.sessionFile).catch(() => {});
   }
+  // A fresh launch starts unpaused; remove any stale paused marker.
+  await unlink(p.pausedFile).catch(() => {});
   const handle = await openBroker({ dir: p.brokerDir });
   let producerRunning = true;
   let canRestart = false;
@@ -319,6 +336,33 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
   let trayMessage: { id: string; text: string } | null = null;
   const report = options.report ?? (() => {});
   const show = options.show ?? (await import("./native-approval.js")).showNativeApproval;
+  const showDialog =
+    options.showDialog ??
+    ((kind, title, body) => {
+      void kind;
+      if (process.platform !== "win32") return;
+      try {
+        const windows = process.env["SystemRoot"] ?? process.env["SYSTEMROOT"] ?? "C:\\Windows";
+        spawnSync(
+          path.join(windows, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+          [
+            "-NoLogo",
+            "-NoProfile",
+            "-NonInteractive",
+            "-STA",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            "Add-Type -AssemblyName System.Windows.Forms; [void][System.Windows.Forms.MessageBox]::Show($args[1], $args[0])",
+            title,
+            body,
+          ],
+          { windowsHide: false, timeout: 60000 },
+        );
+      } catch {
+        // Dialog display is best-effort; the tray balloon still carries the summary.
+      }
+    });
 
   const touch = async () => {
     try {
@@ -398,29 +442,40 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
         case "start":
           producerRunning = true;
           canRestart = true;
+          await unlink(p.pausedFile).catch(() => {});
           await touch();
           return;
         case "stop":
           producerRunning = false;
           canRestart = true;
+          await mkdir(p.stateDir, { recursive: true, mode: 0o700 }).catch(() => {});
+          await writeFile(p.pausedFile, "paused", { flag: "w", mode: 0o600 }).catch(() => {});
           return;
         case "restart":
           producerRunning = false;
           await sweepExpired(handle).catch(() => {});
           producerRunning = true;
           canRestart = true;
+          await unlink(p.pausedFile).catch(() => {});
           await touch();
           return;
         case "approvals":
         case "open":
         case "permissions":
-        case "audit":
-          trayMessage = {
-            id: randomBytes(8).toString("hex"),
-            text: await noticeText(action, p, env),
-          };
-          report(trayMessage.text);
+        case "audit": {
+          const detail = await dialogDetail(action, p, env, async () => {
+            const items = await pending(handle).catch(() => []);
+            return items.map((r) => ({ action: r.action, target: r.target }));
+          });
+          trayMessage = { id: randomBytes(8).toString("hex"), text: detail.short };
+          report(detail.short);
+          try {
+            await showDialog(action, detail.title, detail.body);
+          } catch {
+            // Balloon summary already carries the verified content.
+          }
           return;
+        }
         case "autostart": {
           busy = true;
           try {
@@ -462,7 +517,10 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
       await trayHandle?.stop().catch(() => {});
       await closeBroker(handle);
       const session = await readSession(p);
-      if (session?.pid === process.pid) await unlink(p.sessionFile).catch(() => {});
+      if (session?.pid === process.pid) {
+        await unlink(p.sessionFile).catch(() => {});
+        await unlink(p.pausedFile).catch(() => {});
+      }
     },
   };
 
@@ -485,19 +543,113 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
   return ctrl;
 }
 
-async function noticeText(
+/** Built CLI entry used for detached spawn (dist when packaged, src-adjacent otherwise). */
+export function desktopCliEntry(): string {
+  return path.resolve(path.dirname(fileURLToPath(import.meta.url)), "cli.js");
+}
+
+export type LaunchDetachedOptions = {
+  stateDir?: string;
+  env?: NodeJS.ProcessEnv;
+  noTray?: boolean;
+  timeoutMs?: number;
+  pollMs?: number;
+  cliEntry?: string;
+  spawnFn?: (
+    exe: string,
+    args: string[],
+    options: { detached: boolean; windowsHide: boolean; stdio: "ignore"; env: NodeJS.ProcessEnv },
+  ) => ChildProcess;
+};
+
+export type DetachedResident = {
+  pid: number;
+  stateDir: string;
+};
+
+/**
+ * Start a detached resident with no visible console and return only after
+ * bounded verified readiness. Exact argv, no shell interpolation, owned
+ * session identity, duplicate-launch prevention and stale recovery.
+ */
+export async function launchDetached(
+  options: LaunchDetachedOptions = {},
+): Promise<DetachedResident> {
+  const env = options.env ?? process.env;
+  const p = desktopPaths(options.stateDir, env);
+  const timeoutMs = options.timeoutMs ?? 30000;
+  const pollMs = options.pollMs ?? 500;
+  const cliEntry = options.cliEntry ?? desktopCliEntry();
+  const spawnFn =
+    options.spawnFn ??
+    ((exe, args, spawnOptions) => {
+      const child = spawn(exe, args, spawnOptions);
+      child.unref();
+      return child;
+    });
+  const existing = await readSession(p);
+  if (existing && sessionLive(existing)) {
+    throw new Error("ACKit Desktop is already running for this state directory");
+  }
+  const childEnv: NodeJS.ProcessEnv = { ...env, ACKIT_DESKTOP_STATE_DIR: p.stateDir };
+  const args = [cliEntry, "launch", ...(options.noTray ? ["--no-tray"] : [])];
+  const child = spawnFn(process.execPath, args, {
+    detached: true,
+    windowsHide: true,
+    stdio: "ignore",
+    env: childEnv,
+  });
+  void child;
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const current = await status(p, env);
+    if (current.running && current.ready && current.session) {
+      try {
+        process.kill(current.session.pid, 0);
+      } catch {
+        throw new Error("Detached resident session is not live after readiness");
+      }
+      return { pid: current.session.pid, stateDir: p.stateDir };
+    }
+    if (Date.now() >= deadline) {
+      throw new Error("Detached resident did not become ready in time; use status/stop to inspect");
+    }
+    await new Promise((r) => setTimeout(r, pollMs));
+  }
+}
+
+export type DialogDetail = { title: string; short: string; body: string };
+
+export async function dialogDetail(
   action: "approvals" | "open" | "permissions" | "audit",
   p: DesktopPaths,
   env: NodeJS.ProcessEnv,
-): Promise<string> {
+  listPending?: () => Promise<{ action: string; target: string }[]>,
+): Promise<DialogDetail> {
   if (action === "approvals") {
     const n = await countPending(p.brokerDir);
-    return n === 0 ? "No pending approvals." : `${n} approval(s) pending.`;
+    const short = n === 0 ? "No pending approvals." : `${n} approval(s) pending.`;
+    let body = short;
+    try {
+      const items = listPending ? await listPending().catch(() => []) : [];
+      const lines = items.slice(0, 10).map((r) => `- ${r.action} :: ${r.target}`);
+      if (lines.length > 0) body = `${short}\n${lines.join("\n")}`;
+      if (items.length > 10) body += `\n... and ${items.length - 10} more`;
+      if (items.length > 0) body += "\nDecide in the native approval dialog when it appears.";
+    } catch {
+      // Short summary still carries the verified count.
+    }
+    return { title: "Pending approvals", short, body: body.slice(0, 2000) };
   }
   if (action === "audit") {
-    const lines = await readAuditFile(p.brokerDir, 3);
+    const lines = await readAuditFile(p.brokerDir, 10);
     const last = lines.length === 0 ? undefined : lines[lines.length - 1];
-    return last === undefined ? "No audit entries yet." : last.slice(0, 120);
+    const short = last === undefined ? "No audit entries yet." : last.slice(0, 120);
+    const body =
+      lines.length === 0
+        ? short
+        : `Last ${lines.length} audit entr${lines.length === 1 ? "y" : "ies"} (newest last):\n${lines.join("\n")}`;
+    return { title: "Audit log", short, body: body.slice(0, 2000) };
   }
   if (action === "permissions") {
     try {
@@ -508,12 +660,33 @@ async function noticeText(
       ]);
       const enabled = rules.filter((r) => r.enabled).length;
       const catCount = Array.isArray(categories) ? categories.length : 0;
-      return `${enabled}/${rules.length} command rules enabled; access ${access === null ? "default" : "configured"}; ${catCount} categories.`;
+      const short = `${enabled}/${rules.length} command rules enabled; access ${access === null ? "default" : "configured"}; ${catCount} categories.`;
+      const lines = rules
+        .slice(0, 15)
+        .map((r) => `[${r.enabled ? "x" : " "}] ${r.decision} ${r.pattern}`);
+      let body = `${short}\n${lines.join("\n")}`;
+      if (rules.length > 15) body += `\n... and ${rules.length - 15} more`;
+      body += "\nEdit via the managed permission store (CLI); this view never invents values.";
+      return { title: "Permissions", short, body: body.slice(0, 2000) };
     } catch {
-      return "Permission store unavailable.";
+      return {
+        title: "Permissions",
+        short: "Permission store unavailable.",
+        body: "Permission store unavailable.",
+      };
     }
   }
-  return "Run `ackit desktop settings` for roots, permissions and update preferences.";
+  const s = await status(p, env);
+  const short = `ready=${s.ready ? "yes" : "no"} running=${s.running ? "yes" : "no"} pending=${s.pending}`;
+  const body = [
+    `state directory: ${p.stateDir}`,
+    `broker directory: ${p.brokerDir}`,
+    `native: ${s.native.digest ?? "not prepared"} valid=${s.native.valid}`,
+    `autostart: ${s.autostart ? "on" : "off"}  auto-update: ${s.updateEnabled ? "on" : "off"}`,
+    `running: ${s.running ? "yes" : "no"}  ready: ${s.ready ? "yes" : "no"}  pending: ${s.pending}`,
+    `roots and permission edits use the managed store via CLI; autostart/update toggles apply immediately.`,
+  ].join("\n");
+  return { title: "ACKit Desktop settings", short, body: body.slice(0, 2000) };
 }
 
 /** Re-prepare local artifacts transactionally (no network). */

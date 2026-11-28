@@ -8,6 +8,7 @@ import {
   countPending,
   desktopPaths,
   launch,
+  launchDetached,
   prepare,
   rollbackLocal,
   status,
@@ -55,8 +56,14 @@ describe("ackit desktop lifecycle (isolated state, owned processes only)", () =>
       // Headless producer idles: no requests, no child processes spawned.
       await ctrl.action("stop");
       expect(ctrl.running).toBe(false);
+      const stopped = await status(paths);
+      expect(stopped.running).toBe(false);
+      expect(stopped.ready).toBe(false);
       await ctrl.action("start");
       expect(ctrl.running).toBe(true);
+      const resumed = await status(paths);
+      expect(resumed.running).toBe(true);
+      expect(resumed.ready).toBe(true);
     } finally {
       await ctrl.stop();
     }
@@ -120,6 +127,80 @@ describe("ackit desktop lifecycle (isolated state, owned processes only)", () =>
     expect(lines.join("\n")).toContain("prepared: no");
     lines.length = 0;
     expect(await runDesktopCli(["nope"], { stateDir, out })).toBe(2);
+  });
+
+  it("rejects a detached launch when the state directory is already owned", async () => {
+    const first = await launch({ stateDir, noTray: true });
+    try {
+      await expect(launchDetached({ stateDir, timeoutMs: 1000, pollMs: 100 })).rejects.toThrow(
+        /already running/,
+      );
+    } finally {
+      await first.stop();
+    }
+  });
+
+  it("spawns detached residents with exact argv, no shell and owned env", async () => {
+    const spaced = path.join(dir, "state with space");
+    let seen: { exe: string; args: string[]; options: Record<string, unknown> } | null = null;
+    await expect(
+      launchDetached({
+        stateDir: spaced,
+        noTray: true,
+        timeoutMs: 1200,
+        pollMs: 200,
+        cliEntry: "C:\\cli entry\\cli.js",
+        spawnFn: ((exe: string, args: string[], options: Record<string, unknown>) => {
+          seen = { exe, args, options };
+          return {} as never;
+        }) as never,
+      }),
+    ).rejects.toThrow(/did not become ready/);
+    expect(seen?.exe).toBe(process.execPath);
+    expect(seen?.args).toEqual(["C:\\cli entry\\cli.js", "launch", "--no-tray"]);
+    expect(seen?.options).toMatchObject({ detached: true, windowsHide: true, stdio: "ignore" });
+    expect(seen?.options).not.toHaveProperty("shell");
+    const childEnv = (seen?.options as { env?: NodeJS.ProcessEnv })?.env;
+    expect(childEnv?.["ACKIT_DESKTOP_STATE_DIR"]).toBe(spaced);
+  });
+
+  it("serves real dialog bodies for open/permissions/audit/approvals (no placeholders)", async () => {
+    const { dialogDetail } = await import("../../../packages/desktop/src/lifecycle.js");
+    const paths = desktopPaths(stateDir);
+    const open = await dialogDetail("open", paths, process.env);
+    expect(open.body).toContain(paths.stateDir);
+    expect(open.body).toContain(paths.brokerDir);
+    expect(open.body).not.toContain("Run `ackit desktop settings`");
+    const perms = await dialogDetail("permissions", paths, process.env);
+    expect(perms.body).toMatch(/command rules enabled|Permission store unavailable/);
+    expect(perms.body).not.toContain("dummy");
+    const audit = await dialogDetail("audit", paths, process.env);
+    expect(audit.short).toMatch(/No audit entries yet|audit/i);
+    const approvals = await dialogDetail("approvals", paths, process.env, async () => []);
+    expect(approvals.short).toBe("No pending approvals.");
+  });
+
+  it("shows a native dialog with real content on tray management actions", async () => {
+    const seen: { kind: string; title: string; body: string }[] = [];
+    const ctrl = await launch({
+      stateDir,
+      noTray: true,
+      showDialog: (kind, title, body) => void seen.push({ kind, title, body }),
+    });
+    try {
+      await ctrl.action("open");
+      await ctrl.action("permissions");
+      await ctrl.action("audit");
+      await ctrl.action("approvals");
+      const kinds = seen.map((s) => s.kind);
+      expect(kinds).toEqual(["open", "permissions", "audit", "approvals"]);
+      expect(seen[0]?.body).toContain(desktopPaths(stateDir).stateDir);
+      expect(seen[1]?.body).toMatch(/command rules enabled|Permission store unavailable/);
+      const tray = await ctrl.status();
+      expect(tray.trayMessage?.text).toBeDefined();
+    } finally {
+      await ctrl.stop();
+    }
   });
 
   it("cleans owned stale sessions without touching live processes", async () => {

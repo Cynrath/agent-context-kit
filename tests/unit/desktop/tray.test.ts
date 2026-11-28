@@ -127,6 +127,9 @@ describe("ackit desktop tray host", () => {
     // The host must honor the catalog override instead of a fixed relative path only.
     expect(script).toContain("ACKIT_DESKTOP_UI_CATALOG");
     expect(script).toContain("-Encoding UTF8");
+    // Double-click must dispatch the same verified open path as the menu.
+    expect(script).toContain("Add_DoubleClick");
+    expect(script).toContain("[Console]::WriteLine('open')");
   });
 
   it.runIf(process.platform === "win32")("validates the Windows tray menu headless", async () => {
