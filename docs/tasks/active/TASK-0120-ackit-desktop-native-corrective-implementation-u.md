@@ -192,6 +192,13 @@ Round-6 final gates 2026-11-28 (HEAD `9394c5e` + task-note edits only; branch `f
 - Skips (5, with reasons): 2 headless-gated native UI (approval popup, DPAPI vault need visible session) + 3 pre-existing (unchanged).
 - Still outstanding (user/infra-gated, not claimed): visible Settings-form smoke on the final build, macOS/Linux runtime, exact-head CI.
 
+Round-7 evidence 2026-11-28 (same branch, HEAD `a4686be` + working tree):
+
+- Evidence registry: `evidence sync TASK-0120` → 5 criteria; `evidence verify` AC-001/AC-002/AC-005 with observed test refs; `evidence validate` correctly still fails on AC-003/AC-004 (visible-form smoke outstanding) — registry now matches reality: 3/5 verified.
+- Durable skill lesson (no new skill): appended "Native GUI acceptance…" rule to `templates/skills/ackit-workflow/references/task-lifecycle.md` (templates-first; managed copies track builtin so `sync` stays green — `sync --dry-run` shows only the 3 pre-existing user-owned refusals; `skills validate` 4/0; `skills-parity.test.ts` 10/10 pass).
+- Extension gates (untouched by desktop changes, verified anyway): `lint` 0 · `typecheck` 0 · `build` PASS (0.5.5 bundle) · `test:unit` 8 passing.
+- Reference checkout still `c399fd3` clean; live operator/install untouched.
+
 Rollback: `git revert` TASK-0120 commits newest-first; remove disposable state dirs; `task doctor` + `git status --short --branch` clean; TASK-0114 linkage unchanged; master/source/live-install/remote refs untouched.
 
 (pending — record exact commands, exit codes, counts, observed UI vs outstanding human/platform checks, HEAD, and safe user verification commands; keep TASK-0114 blocked until exact-head CI + visible Windows UI + macOS/Linux runtime evidence pass or authorized scope decisions are recorded through governance.)
