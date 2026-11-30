@@ -119,6 +119,17 @@ What to expect:
 - Approval requests created under the broker directory pop the native
   window when a visible session exists; headless requests fail closed
   (`deny`) and are recorded in the bounded audit (`audit` command).
+- Secure MCP Tunnel is an explicit opt-in transport, never automatic. The
+  resident owns at most one first-party `tunnel-client` child
+  (`LOCAL_MCP_TUNNEL_CLIENT` env, else the provider install location, home
+  bins, `PATH`; missing binary fails with an actionable error — the client
+  is never downloaded). Transport state (`stopped`/`starting`/`running`/
+  `failed`) is reported separately from broker readiness in both the
+  controller status and the out-of-process `status` output
+  (`transport-ui.json`, 0600, atomic; stale `running` claims with a dead
+  owner pid read as `stopped`), and quitting the resident always stops the
+  owned child first so no tunnel is orphaned. Raw tunnel output is never
+  retained; a runtime key is only ever caller-supplied and memory-only.
 - Windows tray scripts ship as UTF-8 with BOM so PowerShell 5.1 decodes
   Turkish labels correctly (`tray-windows.ps1`, `brand.ps1`); the catalog
   override (`ACKIT_DESKTOP_UI_CATALOG`) is honored with explicit UTF-8
