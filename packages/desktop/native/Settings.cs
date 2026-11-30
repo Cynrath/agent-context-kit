@@ -22,6 +22,7 @@ public sealed class SettingsUi {
     public string brand { get; set; }
     public string language { get; set; }
     public Dictionary<string, string> strings { get; set; }
+    public Dictionary<string, string> languages { get; set; }
 }
 
 public sealed class RuleRow {
@@ -108,6 +109,9 @@ internal sealed class SettingsForm : Form {
     TextBox approvalPreview;
     TextBox auditBox;
     readonly TabControl tabs;
+    readonly ToolTip tips = new ToolTip();
+    readonly bool useDark;
+    readonly bool useHigh;
     internal bool WasShown;
 
     string T(string key) {
@@ -116,19 +120,35 @@ internal sealed class SettingsForm : Form {
         return key;
     }
 
-    public SettingsForm(SettingsSnapshot s) {
+    public SettingsForm(SettingsSnapshot s, string theme) {
         snap = s;
         strings = (s.ui != null && s.ui.strings != null) ? s.ui.strings : new Dictionary<string, string>();
         string brand = (s.ui != null && !string.IsNullOrEmpty(s.ui.brand)) ? s.ui.brand : "ACKit";
+        string pref = theme ?? "System";
+        useDark = pref == "Dark" ? true : pref == "Light" ? false : SettingsTheme.IsDark();
+        useHigh = SystemInformation.HighContrast;
+        Font = new Font(SystemFonts.MessageBoxFont.FontFamily, 10);
         Text = brand + " " + T("Ayarlar");
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(720, 520);
+        ClientSize = new Size(1000, 680);
+        MinimumSize = new Size(880, 620);
+        try {
+            Rectangle area = Screen.PrimaryScreen.WorkingArea;
+            if (ClientSize.Width > area.Width || ClientSize.Height > area.Height) {
+                ClientSize = new Size(Math.Min(ClientSize.Width, area.Width), Math.Min(ClientSize.Height, area.Height));
+            }
+        } catch { }
         MinimizeBox = false;
         MaximizeBox = true;
-        bool dark = SettingsTheme.IsDark();
-        bool high = SystemInformation.HighContrast;
 
-        tabs = new TabControl { Dock = DockStyle.Fill };
+        tabs = new TabControl {
+            Dock = DockStyle.Fill,
+            DrawMode = TabDrawMode.OwnerDrawFixed,
+            SizeMode = TabSizeMode.Fixed,
+            ItemSize = new Size(150, 34),
+            Font = new Font(SystemFonts.MessageBoxFont.FontFamily, 11),
+        };
+        tabs.DrawItem += DrawTabHeader;
         tabs.TabPages.Add(BuildSettingsTab());
         tabs.TabPages.Add(BuildPermissionsTab());
         tabs.TabPages.Add(BuildApprovalsTab());
@@ -140,17 +160,50 @@ internal sealed class SettingsForm : Form {
         Controls.Add(tabs);
 
         var buttons = new FlowLayoutPanel {
-            Dock = DockStyle.Bottom, Height = 48, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(8)
+            Dock = DockStyle.Bottom, Height = 60, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(12)
         };
-        var cancel = new Button { Text = CancelText(), Width = 110, Height = 30, DialogResult = DialogResult.Cancel };
-        var save = new Button { Text = SaveText(), Width = 110, Height = 30, DialogResult = DialogResult.OK };
+        var cancel = new Button { Text = CancelText(), Width = 120, Height = 36, DialogResult = DialogResult.Cancel, Margin = new Padding(8, 8, 0, 8) };
+        var save = new Button { Text = SaveText(), Width = 120, Height = 36, DialogResult = DialogResult.OK, Margin = new Padding(8, 8, 0, 8) };
         buttons.Controls.Add(cancel);
         buttons.Controls.Add(save);
         Controls.Add(buttons);
         AcceptButton = save;
         CancelButton = cancel;
-        SettingsTheme.Apply(this, dark, high);
+        SettingsTheme.Apply(this, useDark, useHigh);
         Shown += (o, e) => { WasShown = true; Activate(); };
+    }
+
+    void DrawTabHeader(object sender, DrawItemEventArgs e) {
+        TabPage page = tabs.TabPages[e.Index];
+        bool sel = e.Index == tabs.SelectedIndex;
+        Color bg;
+        Color fg;
+        if (useHigh) { bg = SystemColors.Window; fg = SystemColors.WindowText; }
+        else if (useDark) {
+            bg = sel ? Color.FromArgb(0x3A, 0x40, 0x3C) : Color.FromArgb(0x24, 0x26, 0x28);
+            fg = Color.FromArgb(0xE7, 0xED, 0xEA);
+        } else {
+            bg = sel ? Color.White : SystemColors.Control;
+            fg = SystemColors.ControlText;
+        }
+        using (SolidBrush b = new SolidBrush(bg)) e.Graphics.FillRectangle(b, e.Bounds);
+        TextRenderer.DrawText(e.Graphics, page.Text, tabs.Font, e.Bounds, fg,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        if (sel) {
+            Color accent = useHigh ? SystemColors.Highlight
+                : (useDark ? Color.FromArgb(0x6E, 0x9E, 0x7E) : Color.FromArgb(0x2E, 0x7A, 0x4E));
+            using (Pen p = new Pen(accent, 2)) {
+                e.Graphics.DrawLine(p, e.Bounds.Left + 4, e.Bounds.Bottom - 2, e.Bounds.Right - 4, e.Bounds.Bottom - 2);
+            }
+        }
+    }
+
+    string LanguageDisplay() {
+        string code = snap.language ?? "";
+        string name = null;
+        if (snap.ui != null && snap.ui.languages != null) snap.ui.languages.TryGetValue(code, out name);
+        if (string.IsNullOrEmpty(name)) return code;
+        return name + " (" + code + ")";
     }
 
     string SaveText() {
@@ -164,7 +217,7 @@ internal sealed class SettingsForm : Form {
     }
 
     TabPage BuildSettingsTab() {
-        var page = new TabPage(T("Ayarlar")) { Tag = "settings", Padding = new Padding(12) };
+        var page = new TabPage(T("Ayarlar")) { Tag = "settings", Padding = new Padding(16) };
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, AutoScroll = true };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -174,7 +227,7 @@ internal sealed class SettingsForm : Form {
         AddRow(layout, T("Çalışma dizini"), snap.stateDir ?? "", ref row);
         AddRow(layout, T("Yerel işlem"), BrokerText(), ref row);
         AddRow(layout, T("Yerel onay"), NativeText(), ref row);
-        AddRow(layout, T("Dil"), snap.language ?? "", ref row);
+        AddRow(layout, T("Dil"), LanguageDisplay(), ref row);
         page.Controls.Add(layout);
         var checks = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 64, FlowDirection = FlowDirection.TopDown };
         autostartBox = new CheckBox { Text = T("Oturum açıldığında başlat"), Checked = snap.autostart, AutoSize = true };
@@ -197,10 +250,18 @@ internal sealed class SettingsForm : Form {
         return (snap.nativeDigest ?? "—") + " · " + (snap.nativeValid ? T("Güncel") : T("Kontrol ediliyor"));
     }
 
-    static void AddRow(TableLayoutPanel layout, string label, string value, ref int row) {
+    void AddRow(TableLayoutPanel layout, string label, string value, ref int row) {
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.Controls.Add(new Label { Text = label, AutoSize = true, Margin = new Padding(0, 6, 12, 6) }, 0, row);
-        var v = new TextBox { Text = value ?? "", ReadOnly = true, BorderStyle = BorderStyle.FixedSingle, Dock = DockStyle.Fill, Margin = new Padding(0, 3, 0, 3) };
+        var head = new Label {
+            Text = label, AutoSize = true, Margin = new Padding(0, 8, 12, 8),
+            Font = new Font(SystemFonts.MessageBoxFont.FontFamily, 10, FontStyle.Bold),
+        };
+        var v = new Label {
+            Text = value ?? "", AutoSize = false, Dock = DockStyle.Fill,
+            AutoEllipsis = true, Margin = new Padding(0, 8, 0, 8),
+        };
+        tips.SetToolTip(v, value ?? "");
+        layout.Controls.Add(head, 0, row);
         layout.Controls.Add(v, 1, row);
         row++;
     }
@@ -374,7 +435,8 @@ internal sealed class SettingsForm : Form {
         foreach (TabPage p in tabs.TabPages) { if (p.Controls.Count == 0) return false; }
         if (rulesView.Columns.Count != 3 || approvalsView.Columns.Count != 3) return false;
         if (string.IsNullOrEmpty(Text)) return false;
-        if (ClientSize.Width < 640 || ClientSize.Height < 440) return false;
+        if (ClientSize.Width < 860 || ClientSize.Height < 600) return false;
+        if (tabs.ItemSize.Height < 30) return false;
         if (autostartBox == null || autoUpdateBox == null) return false;
         if (patternBox == null || decisionBox == null || ruleEnabledBox == null) return false;
         if (approvalPreview == null || auditBox == null) return false;
@@ -384,7 +446,7 @@ internal sealed class SettingsForm : Form {
     }
 
     protected override void Dispose(bool disposing) {
-        if (disposing) { tabs.Dispose(); }
+        if (disposing) { tips.Dispose(); tabs.Dispose(); }
         base.Dispose(disposing);
     }
 }
@@ -412,7 +474,7 @@ internal static class Program {
             if (!string.IsNullOrEmpty(tab)) snap.initialTab = tab;
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            using (var form = new SettingsForm(snap)) {
+            using (var form = new SettingsForm(snap, theme)) {
                 if (validate) {
                     if (!form.ValidateLayout()) return 3;
                     Console.WriteLine("validated");

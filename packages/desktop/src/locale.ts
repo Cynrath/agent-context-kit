@@ -103,6 +103,10 @@ export function catalogLanguages(): string[] {
   return Object.keys(catalog.languages).sort();
 }
 
+export function languageNames(): Record<string, string> {
+  return { ...catalog.languages };
+}
+
 export type ApprovalPreview = {
   action: string;
   preview: string;

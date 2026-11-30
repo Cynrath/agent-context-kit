@@ -78,6 +78,10 @@ describe("ackit desktop native settings UI", () => {
     expect(snap.initialTab).toBe("permissions");
     expect(snap.rules).toEqual([]);
     expect(snap.audit).toEqual([]);
+    // Display names for the language row; the code itself stays in `language`.
+    expect(snap.ui.languages["tr"]).toBe("Türkçe");
+    expect(snap.ui.languages["en"]).toBe("English");
+    expect(snap.ui.languages["de"]).toBe("Deutsch");
   });
 
   it("sends ASCII-only JSON to the GUI child and applies save results", async () => {
@@ -494,9 +498,38 @@ describe("ackit desktop native settings UI", () => {
     expect(reports.join(" ")).toContain("FormatException");
   });
 
+  it("forwards the theme override to the GUI helper instead of hard-coding System", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const paths = desktopPaths(stateDir);
+    for (const theme of [undefined, "Light", "Dark"] as const) {
+      const fake = new FakeChild();
+      let seenArgs: string[] = [];
+      launchSettingsForm({
+        paths,
+        env: localEnv,
+        platform: "win32",
+        exe: "settings-test-fixture.exe",
+        isGuiExecutable: () => true,
+        tab: "settings",
+        ...(theme === undefined ? {} : { theme }),
+        active: { current: null },
+        pending: async () => [],
+        decide: async () => {},
+        report: () => {},
+        spawnFn: ((_exe: string, args: string[]) => {
+          seenArgs = args;
+          return fake;
+        }) as unknown as Exclude<Parameters<typeof launchSettingsForm>[0]["spawnFn"], undefined>,
+      });
+      expect(seenArgs).toEqual(["--theme", theme ?? "System", "--tab", "settings"]);
+      fake.finish('{"action":"cancel"}', 0);
+      await tick();
+    }
+  });
+
   it.runIf(process.platform === "win32" && existsSync(settingsExecutable()))(
     "ships a GUI-subsystem settings executable that validates every tab layout",
-    { timeout: 120000 },
+    { timeout: 180000 },
     async () => {
       expect(guiProblem(settingsExecutable())).toBeNull();
       const { spawnSync } = await import("node:child_process");
@@ -504,23 +537,30 @@ describe("ackit desktop native settings UI", () => {
         "../../../packages/desktop/src/settings-ui.js"
       );
       const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
-      for (const tab of ["settings", "permissions", "approvals", "audit"] as const) {
-        const snapshot = await snapFn(desktopPaths(stateDir), localEnv, {
-          initialTab: tab,
-          pending: async () => [],
-        });
-        const input = JSON.stringify(snapshot).replace(
-          /[\u007f-\uffff]/g,
-          (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
-        );
-        const r = spawnSync(settingsExecutable(), ["--validate", "--tab", tab], {
-          input,
-          encoding: "utf8",
-          timeout: 60000,
-          windowsHide: true,
-        });
-        expect(r.status).toBe(0);
-        expect(String(r.stdout ?? "").trim()).toBe("validated");
+      // Every tab under every honored theme override (System/Light/Dark).
+      for (const theme of ["System", "Light", "Dark"] as const) {
+        for (const tab of ["settings", "permissions", "approvals", "audit"] as const) {
+          const snapshot = await snapFn(desktopPaths(stateDir), localEnv, {
+            initialTab: tab,
+            pending: async () => [],
+          });
+          const input = JSON.stringify(snapshot).replace(
+            /[\u007f-\uffff]/g,
+            (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+          );
+          const r = spawnSync(
+            settingsExecutable(),
+            ["--validate", "--theme", theme, "--tab", tab],
+            {
+              input,
+              encoding: "utf8",
+              timeout: 60000,
+              windowsHide: true,
+            },
+          );
+          expect(r.status).toBe(0);
+          expect(String(r.stdout ?? "").trim()).toBe("validated");
+        }
       }
     },
   );

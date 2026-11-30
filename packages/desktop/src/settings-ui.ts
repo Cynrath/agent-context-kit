@@ -20,7 +20,7 @@ import { loadAccess, loadCategories, loadRules, saveRules } from "@cynrath/ackit
 import { setAutostart } from "./autostart.js";
 import { readAuditFile } from "./broker.js";
 import { type DesktopPaths, status } from "./lifecycle.js";
-import { systemUi, t } from "./locale.js";
+import { languageNames, systemUi, t } from "./locale.js";
 import type { ApprovalChoice } from "./native-approval.js";
 import { isGuiExecutable, safeNativeEnv, settingsExecutable } from "./native-build.js";
 import { autoUpdateEnabled, setAutoUpdate } from "./update-state.js";
@@ -52,7 +52,12 @@ export type SettingsSnapshot = {
   }[];
   audit: string[];
   initialTab: SettingsTab;
-  ui: { brand: string; language: string; strings: Record<string, string> };
+  ui: {
+    brand: string;
+    language: string;
+    strings: Record<string, string>;
+    languages: Record<string, string>;
+  };
 };
 
 export type SettingsDecision = { id: string; choice: ApprovalChoice };
@@ -138,7 +143,12 @@ export async function settingsSnapshot(
     })),
     audit,
     initialTab: options.initialTab,
-    ui: { brand: ui.brand, language: ui.language, strings: { ...ui.strings } },
+    ui: {
+      brand: ui.brand,
+      language: ui.language,
+      strings: { ...ui.strings },
+      languages: languageNames(),
+    },
   };
 }
 
@@ -200,6 +210,8 @@ export type LaunchSettingsOptions = {
   exe?: string;
   isGuiExecutable?: (file: string) => boolean;
   tab: SettingsTab;
+  /** Native theme override; defaults to System (OS registry). Light/Dark are honored by the form. */
+  theme?: "System" | "Light" | "Dark";
   pending: () => Promise<PendingSummary[]>;
   decide: (id: string, choice: ApprovalChoice) => Promise<void>;
   report: (message: string) => void;
@@ -298,8 +310,9 @@ export function launchSettingsForm(options: LaunchSettingsOptions): { opened: bo
     options.spawnFn ??
     ((runExe: string, args: string[], spawnOptions) => spawn(runExe, args, spawnOptions));
   let child: ChildProcess;
+  const themeArg = options.theme === "Light" || options.theme === "Dark" ? options.theme : "System";
   try {
-    child = spawnFn(exe, ["--theme", "System", "--tab", options.tab], {
+    child = spawnFn(exe, ["--theme", themeArg, "--tab", options.tab], {
       env: safeNativeEnv(),
       windowsHide: false,
       stdio: ["pipe", "pipe", "pipe"],
