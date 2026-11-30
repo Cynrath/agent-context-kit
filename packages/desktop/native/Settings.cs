@@ -59,6 +59,12 @@ public sealed class SettingsSnapshot {
     public string theme { get; set; }
     public string accessText { get; set; }
     public string categoriesText { get; set; }
+    public List<string> workspaces { get; set; }
+    public string unknownDecision { get; set; }
+    public bool externalApproval { get; set; }
+    public Dictionary<string, string> categories { get; set; }
+    public string defaultCwd { get; set; }
+    public bool defaultCwdValid { get; set; }
     public List<RuleRow> rules { get; set; }
     public List<PendingRow> approvals { get; set; }
     public List<string> audit { get; set; }
@@ -119,11 +125,28 @@ internal sealed class SettingsForm : Form {
     readonly object respLock = new object();
     Dictionary<string, string> responses = new Dictionary<string, string>();
     bool readerStarted;
+    ListView workspacesView;
+    Button wsAddBtn;
+    Button wsEditBtn;
+    Button wsRemoveBtn;
+    ComboBox defaultCwdBox;
+    Button defaultBrowseBtn;
+    CheckBox newRootsConfirmBox;
+    ComboBox unknownBox;
+    CheckBox externalBox;
+    ComboBox readCatBox;
+    ComboBox writeCatBox;
+    ComboBox networkCatBox;
+    ComboBox dangerCatBox;
+    ComboBox otherCatBox;
+    TableLayoutPanel workspacePanel;
+    TableLayoutPanel categoryPanel;
     ListView rulesView;
     TextBox patternBox;
     ComboBox decisionBox;
     CheckBox ruleEnabledBox;
     Button addRuleBtn;
+    Button updateRuleBtn;
     Button delRuleBtn;
     TableLayoutPanel editorPanel;
     TextBox infoBox;
@@ -317,7 +340,7 @@ internal sealed class SettingsForm : Form {
         int row = 0;
         AddRow(layout, T("Uygulama"), (snap.product ?? "ACKit Desktop") + " " + (snap.productVersion ?? ""), ref row);
         connValue = AddRow(layout, T("Bağlantı"), StatusText(), ref row);
-        AddRow(layout, T("Çalışma dizini"), snap.stateDir ?? "", ref row);
+        AddRow(layout, T("Durum dizini"), snap.stateDir ?? "", ref row);
         brokerValue = AddRow(layout, T("Yerel işlem"), BrokerText(), ref row);
         nativeValue = AddRow(layout, T("Yerel onay"), NativeText(), ref row);
         AddSelectorRow(layout, T("Dil"), BuildLanguageBox(), ref row);
@@ -588,6 +611,11 @@ internal sealed class SettingsForm : Form {
                 if (brokerValue != null && !brokerValue.IsDisposed) brokerValue.Text = BrokerText();
                 if (snapDoc.TryGetValue("rules", out v)) ReplaceRules(v as System.Collections.ArrayList);
                 if (snapDoc.TryGetValue("approvals", out v)) ReplaceApprovals(v as System.Collections.ArrayList);
+                if (snapDoc.TryGetValue("workspaces", out v)) ReplaceWorkspaces(v as System.Collections.ArrayList);
+                if (snapDoc.TryGetValue("unknownDecision", out v)) ApplyUnknown(v as string);
+                if (snapDoc.TryGetValue("externalApproval", out v) && v is bool) ApplyExternal((bool)v);
+                if (snapDoc.TryGetValue("categories", out v)) ApplyCategories(v as Dictionary<string, object>);
+                if (snapDoc.TryGetValue("defaultCwd", out v)) ApplyDefaultCwd(v as string);
                 if (snapDoc.TryGetValue("audit", out v)) {
                     var lines = v as System.Collections.ArrayList;
                     if (auditBox != null && !auditBox.IsDisposed && lines != null) {
@@ -645,16 +673,84 @@ internal sealed class SettingsForm : Form {
         }
     }
 
+    void ReplaceWorkspaces(System.Collections.ArrayList rows) {
+        if (workspacesView == null || workspacesView.IsDisposed || rows == null) return;
+        workspacesView.Items.Clear();
+        if (defaultCwdBox != null && !defaultCwdBox.IsDisposed) {
+            string keep = defaultCwdBox.Text;
+            defaultCwdBox.Items.Clear();
+            defaultCwdBox.Items.Add("");
+            defaultCwdBox.Text = "";
+            foreach (object o in rows) {
+                string w = o as string;
+                if (string.IsNullOrEmpty(w)) continue;
+                workspacesView.Items.Add(new ListViewItem(new string[] { w }) { Tag = w });
+                if (!defaultCwdBox.Items.Contains(w)) defaultCwdBox.Items.Add(w);
+            }
+            if (!string.IsNullOrEmpty(keep) && defaultCwdBox.Items.Contains(keep)) defaultCwdBox.Text = keep;
+            return;
+        }
+        foreach (object o in rows) {
+            string w = o as string;
+            if (string.IsNullOrEmpty(w)) continue;
+            workspacesView.Items.Add(new ListViewItem(new string[] { w }) { Tag = w });
+        }
+    }
+
+    void ApplyUnknown(string u) {
+        if (unknownBox == null || unknownBox.IsDisposed) return;
+        if (u != "deny" && u != "ask" && u != "allow") return;
+        unknownBox.SelectedIndex = u == "deny" ? 0 : (u == "allow" ? 2 : 1);
+        snap.unknownDecision = u;
+    }
+
+    void ApplyExternal(bool v) {
+        if (externalBox == null || externalBox.IsDisposed) return;
+        externalBox.Checked = v;
+        snap.externalApproval = v;
+    }
+
+    void ApplyCategories(Dictionary<string, object> cats) {
+        if (cats == null) return;
+        ApplyOneCategory(readCatBox, cats, "read");
+        ApplyOneCategory(writeCatBox, cats, "write");
+        ApplyOneCategory(networkCatBox, cats, "network");
+        ApplyOneCategory(dangerCatBox, cats, "danger");
+        ApplyOneCategory(otherCatBox, cats, "other");
+    }
+
+    void ApplyOneCategory(ComboBox box, Dictionary<string, object> cats, string key) {
+        if (box == null || box.IsDisposed || !cats.ContainsKey(key)) return;
+        string v = cats[key] as string;
+        if (v != "deny" && v != "ask" && v != "allow") return;
+        box.SelectedIndex = v == "deny" ? 0 : (v == "allow" ? 2 : 1);
+    }
+
+    void ApplyDefaultCwd(string cwd) {
+        if (defaultCwdBox == null || defaultCwdBox.IsDisposed) return;
+        if (string.IsNullOrEmpty(cwd)) {
+            defaultCwdBox.Text = "";
+            return;
+        }
+        if (!defaultCwdBox.Items.Contains(cwd)) defaultCwdBox.Items.Add(cwd);
+        defaultCwdBox.Text = cwd;
+        snap.defaultCwd = cwd;
+    }
+
     TabPage BuildPermissionsTab() {
         var page = new TabPage(T("İzinler")) { Tag = "permissions", Padding = new Padding(12) };
-        // Root grid: list (all remaining space), editor row, info row.
-        // A single grid owns every row so no Dock.Bottom box can overlay the
-        // list or the editor (the previous Fill+Bottom z-order did exactly that).
-        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1 };
+        // Root grid owns every row so no box overlays another: workspace
+        // group, category group, rules list (remaining space), editor, info.
+        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, AutoScroll = true };
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        rulesView = new ListView { View = View.Details, CheckBoxes = true, FullRowSelect = true, Dock = DockStyle.Fill, MultiSelect = false };
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        root.Controls.Add(BuildWorkspaceGroup(), 0, 0);
+        root.Controls.Add(BuildCategoryGroup(), 0, 1);
+        rulesView = new ListView { View = View.Details, CheckBoxes = true, FullRowSelect = true, Dock = DockStyle.Fill, MultiSelect = false, MinimumSize = new Size(0, 130) };
         rulesView.Columns.Add("", 30);
         rulesView.Columns.Add(T("İzin"), 80);
         rulesView.Columns.Add(T("Komut deseni"), 420);
@@ -664,39 +760,218 @@ internal sealed class SettingsForm : Form {
         }
         rulesView.ItemChecked += (o, e) => { /* applied on save */ };
         rulesView.SelectedIndexChanged += (o, e) => FillRuleEditor();
-        root.Controls.Add(rulesView, 0, 0);
+        root.Controls.Add(rulesView, 0, 2);
         // Editor row: pattern stretches, the rest sizes to content. Explicit
         // column styles plus Dock.Top/GrowAndShrink keep every control inside
         // the row at any page size (the old Dock.Fill + style-less grid
         // collapsed and clipped this row).
         editorPanel = new TableLayoutPanel {
             Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            ColumnCount = 5, Margin = new Padding(0, 6, 0, 0)
+            ColumnCount = 6, Margin = new Padding(0, 6, 0, 0)
         };
         editorPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        for (int i = 0; i < 4; i++) editorPanel.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        for (int i = 0; i < 5; i++) editorPanel.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         patternBox = new TextBox { Dock = DockStyle.Fill, MinimumSize = new Size(120, 0) };
+        tips.SetToolTip(patternBox, T("Örnek: git status * — joker yalnızca son ayrı kelime olabilir. Sıra korunur."));
         decisionBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 90 };
         decisionBox.Items.AddRange(new object[] { "deny", "ask", "allow" });
         decisionBox.SelectedIndex = 1;
         ruleEnabledBox = new CheckBox { Text = T("Etkin"), Checked = true, AutoSize = true };
         addRuleBtn = new Button { Text = T("Kural ekle"), AutoSize = true };
         addRuleBtn.Click += (o, e) => AddRule();
+        updateRuleBtn = new Button { Text = T("Güncelle"), AutoSize = true };
+        updateRuleBtn.Click += (o, e) => UpdateRule();
         delRuleBtn = new Button { Text = T("Sil"), AutoSize = true };
         delRuleBtn.Click += (o, e) => DeleteRule();
         editorPanel.Controls.Add(patternBox, 0, 0);
         editorPanel.Controls.Add(decisionBox, 1, 0);
         editorPanel.Controls.Add(ruleEnabledBox, 2, 0);
         editorPanel.Controls.Add(addRuleBtn, 3, 0);
-        editorPanel.Controls.Add(delRuleBtn, 4, 0);
-        root.Controls.Add(editorPanel, 0, 1);
+        editorPanel.Controls.Add(updateRuleBtn, 4, 0);
+        editorPanel.Controls.Add(delRuleBtn, 5, 0);
+        root.Controls.Add(editorPanel, 0, 3);
+        string cwdNote = string.IsNullOrEmpty(snap.defaultCwd)
+            ? T("Yok")
+            : (snap.defaultCwdValid ? snap.defaultCwd : snap.defaultCwd + " (" + T("Kontrol ediliyor") + ")");
         infoBox = new TextBox {
-            Text = (snap.accessText ?? "") + "\r\n" + (snap.categoriesText ?? "") + "\r\n" + T("Açık engelleme kuralları her zaman önceliklidir."),
-            ReadOnly = true, BorderStyle = BorderStyle.FixedSingle, Multiline = true, Height = 64, Dock = DockStyle.Top, ScrollBars = ScrollBars.Vertical
+            Text = (snap.accessText ?? "") + "\r\n" + (snap.categoriesText ?? "") + "\r\n" + T("Açık engelleme kuralları her zaman önceliklidir.") + "\r\n" + cwdNote,
+            ReadOnly = true, BorderStyle = BorderStyle.FixedSingle, Multiline = true, Height = 80, Dock = DockStyle.Top, ScrollBars = ScrollBars.Vertical
         };
-        root.Controls.Add(infoBox, 0, 2);
+        root.Controls.Add(infoBox, 0, 4);
         page.Controls.Add(root);
         return page;
+    }
+
+    GroupBox BuildWorkspaceGroup() {
+        var group = new GroupBox { Text = T("Çalışma alanları"), Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0, 0, 0, 8) };
+        workspacePanel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
+        workspacePanel.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        workspacePanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        int row = 0;
+        workspacePanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var wsHead = new Label {
+            Text = T("Yetkili proje kökü"), AutoSize = true, Margin = new Padding(0, 8, 12, 0),
+            Font = new Font(SystemFonts.MessageBoxFont.FontFamily, 10, FontStyle.Bold),
+        };
+        workspacePanel.Controls.Add(wsHead, 0, row);
+        workspacesView = new ListView { View = View.Details, FullRowSelect = true, Dock = DockStyle.Top, MultiSelect = false, Height = 92 };
+        workspacesView.Columns.Add(T("Yetkili proje kökü"), 460);
+        foreach (string w in snap.workspaces ?? new List<string>()) {
+            workspacesView.Items.Add(new ListViewItem(new string[] { w ?? "" }) { Tag = w ?? "" });
+        }
+        workspacePanel.Controls.Add(workspacesView, 1, row);
+        row++;
+        workspacePanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var wsBtns = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, FlowDirection = FlowDirection.LeftToRight, Margin = new Padding(0, 4, 0, 0) };
+        wsAddBtn = new Button { Text = T("Dizin ekle"), AutoSize = true };
+        wsAddBtn.Click += (o, e) => AddWorkspace();
+        wsEditBtn = new Button { Text = T("Düzenle"), AutoSize = true };
+        wsEditBtn.Click += (o, e) => EditWorkspace();
+        wsRemoveBtn = new Button { Text = T("Sil"), AutoSize = true };
+        wsRemoveBtn.Click += (o, e) => RemoveWorkspace();
+        wsBtns.Controls.Add(wsAddBtn);
+        wsBtns.Controls.Add(wsEditBtn);
+        wsBtns.Controls.Add(wsRemoveBtn);
+        workspacePanel.Controls.Add(new Label { Text = "", AutoSize = true }, 0, row);
+        workspacePanel.Controls.Add(wsBtns, 1, row);
+        row++;
+        workspacePanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var cwdHead = new Label {
+            Text = T("Varsayılan çalışma dizini"), AutoSize = true, Margin = new Padding(0, 8, 12, 0),
+            Font = new Font(SystemFonts.MessageBoxFont.FontFamily, 10, FontStyle.Bold),
+        };
+        workspacePanel.Controls.Add(cwdHead, 0, row);
+        var cwdRow = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2, Margin = new Padding(0, 0, 0, 0) };
+        cwdRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        cwdRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        defaultCwdBox = new ComboBox { Dock = DockStyle.Fill, MinimumSize = new Size(200, 0) };
+        defaultCwdBox.Items.Add("");
+        foreach (string w in snap.workspaces ?? new List<string>()) {
+            if (!defaultCwdBox.Items.Contains(w)) defaultCwdBox.Items.Add(w);
+        }
+        if (!string.IsNullOrEmpty(snap.defaultCwd) && !defaultCwdBox.Items.Contains(snap.defaultCwd)) defaultCwdBox.Items.Add(snap.defaultCwd);
+        defaultCwdBox.Text = snap.defaultCwd ?? "";
+        tips.SetToolTip(defaultCwdBox, T("Mutlak dizin yolu"));
+        defaultBrowseBtn = new Button { Text = "...", AutoSize = true, MinimumSize = new Size(44, 0) };
+        defaultBrowseBtn.Click += (o, e) => BrowseDefaultCwd();
+        tips.SetToolTip(defaultBrowseBtn, T("Dizin ekle"));
+        cwdRow.Controls.Add(defaultCwdBox, 0, 0);
+        cwdRow.Controls.Add(defaultBrowseBtn, 1, 0);
+        workspacePanel.Controls.Add(cwdRow, 1, row);
+        row++;
+        workspacePanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        newRootsConfirmBox = new CheckBox { Text = T("Yeni köklere açık onay veriyorum"), Checked = false, AutoSize = true, Margin = new Padding(0, 6, 0, 0) };
+        workspacePanel.Controls.Add(new Label { Text = "", AutoSize = true }, 0, row);
+        workspacePanel.Controls.Add(newRootsConfirmBox, 1, row);
+        row++;
+        workspacePanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var unknownHead = new Label {
+            Text = T("Bilinmeyen komut"), AutoSize = true, Margin = new Padding(0, 8, 12, 0),
+            Font = new Font(SystemFonts.MessageBoxFont.FontFamily, 10, FontStyle.Bold),
+        };
+        workspacePanel.Controls.Add(unknownHead, 0, row);
+        unknownBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 110, Margin = new Padding(0, 4, 0, 0) };
+        unknownBox.Items.AddRange(new object[] { "deny", "ask", "allow" });
+        string unknown = snap.unknownDecision ?? "ask";
+        unknownBox.SelectedIndex = unknown == "deny" ? 0 : (unknown == "allow" ? 2 : 1);
+        workspacePanel.Controls.Add(unknownBox, 1, row);
+        row++;
+        workspacePanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        externalBox = new CheckBox { Text = T("Harici çalışma alanlarında ayrıca onay iste"), Checked = snap.externalApproval, AutoSize = true, Margin = new Padding(0, 6, 0, 4) };
+        workspacePanel.Controls.Add(new Label { Text = "", AutoSize = true }, 0, row);
+        workspacePanel.Controls.Add(externalBox, 1, row);
+        row++;
+        group.Controls.Add(workspacePanel);
+        return group;
+    }
+
+    GroupBox BuildCategoryGroup() {
+        var group = new GroupBox { Text = T("Komut izinleri"), Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0, 0, 0, 8) };
+        categoryPanel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
+        categoryPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        categoryPanel.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        AddCategoryRow(T("Salt okunur"), "read", out readCatBox);
+        AddCategoryRow(T("Dosya / repo değişikliği"), "write", out writeCatBox);
+        AddCategoryRow(T("Ağ / Git gönderimi"), "network", out networkCatBox);
+        AddCategoryRow(T("Yüksek risk"), "danger", out dangerCatBox);
+        AddCategoryRow(T("Diğer / belirsiz"), "other", out otherCatBox);
+        group.Controls.Add(categoryPanel);
+        return group;
+    }
+
+    void AddCategoryRow(string label, string key, out ComboBox box) {
+        categoryPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        int row = categoryPanel.RowCount++;
+        var head = new Label { Text = label + " (" + key + ")", AutoSize = true, Margin = new Padding(0, 4, 12, 4) };
+        box = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 110, Margin = new Padding(0, 2, 0, 2) };
+        box.Items.AddRange(new object[] { "deny", "ask", "allow" });
+        box.SelectedIndex = 1;
+        try {
+            if (snap.categories != null && snap.categories.ContainsKey(key)) {
+                string v = snap.categories[key];
+                box.SelectedIndex = v == "deny" ? 0 : (v == "allow" ? 2 : 1);
+            }
+        } catch { }
+        categoryPanel.Controls.Add(head, 0, row);
+        categoryPanel.Controls.Add(box, 1, row);
+    }
+
+    string PickFolder(string start) {
+        using (var dlg = new FolderBrowserDialog()) {
+            dlg.Description = T("Mutlak dizin yolu");
+            dlg.ShowNewFolderButton = false;
+            try {
+                if (!string.IsNullOrEmpty(start) && System.IO.Directory.Exists(start)) dlg.SelectedPath = start;
+            } catch { }
+            return dlg.ShowDialog(this) == DialogResult.OK ? (dlg.SelectedPath ?? "") : null;
+        }
+    }
+
+    void AddWorkspace() {
+        string picked = PickFolder(null);
+        if (string.IsNullOrEmpty(picked)) return;
+        foreach (ListViewItem item in workspacesView.Items) {
+            if (string.Equals(item.Text, picked, StringComparison.OrdinalIgnoreCase)) {
+                workspacesView.SelectedItems.Clear();
+                item.Selected = true;
+                workspacesView.Focus();
+                return;
+            }
+        }
+        var added = new ListViewItem(new string[] { picked }) { Tag = picked };
+        workspacesView.Items.Add(added);
+        if (!defaultCwdBox.Items.Contains(picked)) defaultCwdBox.Items.Add(picked);
+    }
+
+    void EditWorkspace() {
+        if (workspacesView.SelectedItems.Count == 0) return;
+        var item = workspacesView.SelectedItems[0];
+        string picked = PickFolder(item.Text);
+        if (string.IsNullOrEmpty(picked)) return;
+        foreach (ListViewItem other in workspacesView.Items) {
+            if (other != item && string.Equals(other.Text, picked, StringComparison.OrdinalIgnoreCase)) return;
+        }
+        string old = item.Text;
+        item.Text = picked;
+        item.Tag = picked;
+        if (!defaultCwdBox.Items.Contains(picked)) defaultCwdBox.Items.Add(picked);
+        if (string.Equals(defaultCwdBox.Text, old, StringComparison.OrdinalIgnoreCase)) defaultCwdBox.Text = picked;
+        if (string.Equals(defaultCwdBox.Text, old, StringComparison.Ordinal)) defaultCwdBox.Text = picked;
+    }
+
+    void RemoveWorkspace() {
+        if (workspacesView.SelectedItems.Count == 0) return;
+        var item = workspacesView.SelectedItems[0];
+        string removed = item.Text;
+        workspacesView.Items.Remove(item);
+        if (string.Equals(defaultCwdBox.Text, removed, StringComparison.OrdinalIgnoreCase)) defaultCwdBox.Text = "";
+    }
+
+    void BrowseDefaultCwd() {
+        string picked = PickFolder(string.IsNullOrEmpty(defaultCwdBox.Text) ? null : defaultCwdBox.Text);
+        if (string.IsNullOrEmpty(picked)) return;
+        if (!defaultCwdBox.Items.Contains(picked)) defaultCwdBox.Items.Add(picked);
+        defaultCwdBox.Text = picked;
     }
 
     void FillRuleEditor() {
@@ -716,6 +991,18 @@ internal sealed class SettingsForm : Form {
         var item = new ListViewItem(new string[] { "", decision, pattern }) { Checked = ruleEnabledBox.Checked, Tag = Guid.NewGuid().ToString("N") };
         rulesView.Items.Add(item);
         patternBox.Text = "";
+    }
+
+    void UpdateRule() {
+        if (rulesView.SelectedItems.Count == 0) return;
+        string pattern = (patternBox.Text ?? "").Trim();
+        if (pattern.Length == 0) return;
+        string decision = decisionBox.SelectedItem as string;
+        if (decision != "deny" && decision != "ask" && decision != "allow") decision = "ask";
+        var item = rulesView.SelectedItems[0];
+        item.SubItems[2].Text = pattern;
+        item.SubItems[1].Text = decision;
+        item.Checked = ruleEnabledBox.Checked;
     }
 
     void DeleteRule() {
@@ -817,16 +1104,65 @@ internal sealed class SettingsForm : Form {
                 enabled = item.Checked
             });
         }
+        var workspaces = new List<string>();
+        try {
+            if (workspacesView != null) {
+                foreach (ListViewItem item in workspacesView.Items) {
+                    string w = (item.Text ?? "").Trim();
+                    if (w.Length > 0) workspaces.Add(w);
+                }
+            }
+        } catch { }
+        string unknown = "ask";
+        try {
+            if (unknownBox != null) {
+                string u = unknownBox.SelectedItem as string;
+                if (u == "deny" || u == "ask" || u == "allow") unknown = u;
+            }
+        } catch { }
+        bool external = true;
+        try { if (externalBox != null) external = externalBox.Checked; } catch { }
+        var cats = new Dictionary<string, string>();
+        try {
+            cats["read"] = PickCategory(readCatBox);
+            cats["write"] = PickCategory(writeCatBox);
+            cats["network"] = PickCategory(networkCatBox);
+            cats["danger"] = PickCategory(dangerCatBox);
+            cats["other"] = PickCategory(otherCatBox);
+        } catch { }
+        object defaultCwd = null;
+        try {
+            if (defaultCwdBox != null) {
+                string raw = (defaultCwdBox.Text ?? "").Trim();
+                if (raw.Length > 0) defaultCwd = raw;
+            }
+        } catch { }
+        bool confirmed = false;
+        try { if (newRootsConfirmBox != null) confirmed = newRootsConfirmBox.Checked; } catch { }
         var result = new Dictionary<string, object> {
             { "action", "save" },
             { "autostart", autostartBox.Checked },
             { "autoUpdate", autoUpdateBox.Checked },
             { "language", SelectedLanguage() },
             { "theme", SelectedTheme() },
+            { "workspaces", workspaces },
+            { "unknownDecision", unknown },
+            { "externalApproval", external },
+            { "categories", cats },
+            { "defaultCwd", defaultCwd },
+            { "newRootsConfirmed", confirmed },
             { "rules", rules },
             { "decisions", decisions }
         };
         return ser.Serialize(result);
+    }
+
+    static string PickCategory(ComboBox box) {
+        try {
+            string v = box != null ? box.SelectedItem as string : null;
+            if (v == "deny" || v == "ask" || v == "allow") return v;
+        } catch { }
+        return "ask";
     }
 
     public bool ValidateLayout() {
@@ -860,7 +1196,20 @@ internal sealed class SettingsForm : Form {
             if (pr.X < 0 || pr.Y < 0) return false;
         }
         if (patternBox == null || decisionBox == null || ruleEnabledBox == null) return false;
-        if (addRuleBtn == null || delRuleBtn == null || editorPanel == null || infoBox == null) return false;
+        if (addRuleBtn == null || updateRuleBtn == null || delRuleBtn == null || editorPanel == null || infoBox == null) return false;
+        if (workspacesView == null || wsAddBtn == null || wsEditBtn == null || wsRemoveBtn == null) return false;
+        if (defaultCwdBox == null || defaultBrowseBtn == null || newRootsConfirmBox == null) return false;
+        if (unknownBox == null || externalBox == null || workspacePanel == null || categoryPanel == null) return false;
+        if (readCatBox == null || writeCatBox == null || networkCatBox == null || dangerCatBox == null || otherCatBox == null) return false;
+        if (workspacesView.Columns.Count != 1) return false;
+        if (unknownBox.Items.Count != 3 || unknownBox.SelectedIndex < 0) return false;
+        ComboBox[] cats = new ComboBox[] { readCatBox, writeCatBox, networkCatBox, dangerCatBox, otherCatBox };
+        foreach (ComboBox c in cats) {
+            if (c.Items.Count != 3 || c.SelectedIndex < 0) return false;
+            if (c.Bounds.Width <= 0 || c.Bounds.Height <= 0) return false;
+        }
+        if (string.IsNullOrEmpty(wsAddBtn.Text) || string.IsNullOrEmpty(wsEditBtn.Text) || string.IsNullOrEmpty(wsRemoveBtn.Text)) return false;
+        if (string.IsNullOrEmpty(updateRuleBtn.Text)) return false;
         if (denyBtn == null || onceBtn == null || bottomPanel == null) return false;
         if (approvalPreview == null || auditBox == null) return false;
         // Every labeled row must carry a readable label (localization present).
@@ -872,6 +1221,7 @@ internal sealed class SettingsForm : Form {
         // claiming an unchecked layout is valid.
         bool editorsOk = false;
         bool approvalsOk = false;
+        bool workspaceOk = false;
         bool shown = false;
         quietShown = true;
         try {
@@ -889,6 +1239,7 @@ internal sealed class SettingsForm : Form {
             Application.DoEvents();
             editorsOk = EditorGeometryOk();
             approvalsOk = ApprovalsGeometryOk();
+            workspaceOk = WorkspaceGeometryOk();
         } catch {
             return false;
         } finally {
@@ -899,6 +1250,7 @@ internal sealed class SettingsForm : Form {
         }
         if (!editorsOk) return false;
         if (!approvalsOk) return false;
+        if (!workspaceOk) return false;
         return true;
     }
 
@@ -915,7 +1267,7 @@ internal sealed class SettingsForm : Form {
     }
 
     bool EditorGeometryOk() {
-        Control[] editors = new Control[] { patternBox, decisionBox, ruleEnabledBox, addRuleBtn, delRuleBtn };
+        Control[] editors = new Control[] { patternBox, decisionBox, ruleEnabledBox, addRuleBtn, updateRuleBtn, delRuleBtn };
         foreach (Control c in editors) {
             if (c.Bounds.Width <= 0 || c.Bounds.Height <= 0) return false;
         }
@@ -951,6 +1303,47 @@ internal sealed class SettingsForm : Form {
         if (PageRect(denyBtn).X < 0 || PageRect(onceBtn).X < 0) return false;
         if (approvalPreview.Bounds.Width <= 0 || approvalPreview.Bounds.Height <= 0) return false;
         if (approvalsView.Bounds.Width <= 0 || approvalsView.Bounds.Height <= 0) return false;
+        return true;
+    }
+
+    bool WorkspaceGeometryOk() {
+        // Every workspace control must be reachable: non-zero size, no
+        // overlap between sibling buttons, on-screen page coordinates, and
+        // the workspace/category groups must not cover the rules editor.
+        if (workspacesView.Bounds.Width <= 0 || workspacesView.Bounds.Height <= 0) return false;
+        Button[] ws = new Button[] { wsAddBtn, wsEditBtn, wsRemoveBtn };
+        foreach (Button b in ws) {
+            if (b.Bounds.Width <= 0 || b.Bounds.Height <= 0) return false;
+        }
+        for (int i = 0; i < ws.Length; i++) {
+            for (int j = i + 1; j < ws.Length; j++) {
+                if (ws[i].Bounds.IntersectsWith(ws[j].Bounds)) return false;
+            }
+        }
+        foreach (Button b in ws) {
+            Rectangle pr = PageRect(b);
+            if (pr.X < 0 || pr.Y < 0) return false;
+        }
+        if (defaultCwdBox.Bounds.Width <= 0 || defaultCwdBox.Bounds.Height <= 0) return false;
+        if (defaultBrowseBtn.Bounds.Width <= 0 || defaultBrowseBtn.Bounds.Height <= 0) return false;
+        if (defaultCwdBox.Bounds.IntersectsWith(defaultBrowseBtn.Bounds)) return false;
+        if (PageRect(defaultCwdBox).X < 0 || PageRect(defaultCwdBox).Y < 0) return false;
+        if (PageRect(defaultBrowseBtn).X < 0 || PageRect(defaultBrowseBtn).Y < 0) return false;
+        if (unknownBox.Bounds.Width <= 0 || unknownBox.Bounds.Height <= 0) return false;
+        if (PageRect(unknownBox).X < 0 || PageRect(unknownBox).Y < 0) return false;
+        ComboBox[] cats = new ComboBox[] { readCatBox, writeCatBox, networkCatBox, dangerCatBox, otherCatBox };
+        foreach (ComboBox c in cats) {
+            if (c.Bounds.Width <= 0 || c.Bounds.Height <= 0) return false;
+            if (PageRect(c).X < 0 || PageRect(c).Y < 0) return false;
+        }
+        // Groups must not swallow the editor row or the info box.
+        Rectangle wpr = PageRect(workspacePanel);
+        Rectangle erow = PageRect(editorPanel);
+        Rectangle info = PageRect(infoBox);
+        if (wpr.Width <= 0 || wpr.Height <= 0) return false;
+        if (wpr.IntersectsWith(erow)) return false;
+        if (wpr.IntersectsWith(info)) return false;
+        if (PageRect(workspacesView).X < 0 || PageRect(workspacesView).Y < 0) return false;
         return true;
     }
 

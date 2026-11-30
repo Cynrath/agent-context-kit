@@ -45,7 +45,7 @@ Resolve the workspace/authorization confusion and the original unified-toolkit v
 ## Implementation checklist
 
 - [x] Phase 1 — snapshot/apply plumbing: workspaces + unknown + external_approval + categories + defaultCwd in snapshot; validated save (new roots need explicit flag), atomic per-store, idempotent. Done 2026-11-30: `ui-prefs`-pattern `workspace-prefs.ts` (defaultCwd always inside authorized roots, else refused/invalid), snapshot carries workspaces/unknown/categories/cwd+validity, apply validates-then-single-save (+explicit new-root confirm gate, silent revoke allowed); `workspace-settings.test.ts` 5/5 + settings-ui 27/27 green; gates green.
-- [ ] Phase 2 — native UI: workspace list + FolderBrowser add/remove, categories combos, cwd picker, explicit new-root confirm, ValidateLayout geometry.
+- [x] Phase 2 — native UI done 2026-11-30: workspace GroupBox (list + Dizin ekle/Düzenle/Sil + FolderBrowser, dup-case-insensitive guard, remove clears matching default), default-cwd ComboBox + "..." browse (empty = none, Node maps ""→null), explicit new-root confirm checkbox (unchecked default, backend requires `newRootsConfirmed:true`), unknown deny/ask/allow + external_approval checkbox, 5 category combos (read/write/network/danger/other, fail-closed ask default), rule editor Update (Güncelle) added to Add/Delete + enable checkbox; state-dir row relabeled Durum dizini (AC-001); refresh path replaces workspaces/unknown/external/categories/defaultCwd; 5 new catalog keys TR/EN/DE (Durum dizini, Varsayılan çalışma dizini, Yeni köklere açık onay veriyorum, Düzenle, Yok). Geometry: WorkspaceGeometryOk + editor now covers updateRuleBtn; --validate 12/12 (4 tabs × System/Light/Dark, GUI exe digest 06592fedf93a8f9379d3437f).
 - [ ] Phase 3 — revoke/consent matrix + restart persistence regressions; docs; user-gated visible walkthrough.
 
 ## Acceptance criteria
@@ -82,4 +82,4 @@ Resolve the workspace/authorization confusion and the original unified-toolkit v
 
 ## Completion notes
 
-(pending — record exact resolution findings, validation results, matrix location, connector observations, gates, HEAD, and safe user commands.)
+Phase 2 (2026-11-30, HEAD 35b396a + uncommitted): `packages/desktop/native/Settings.cs` workspace/categories/defaultCwd/confirm/rule-update UI; `catalog.json` +5 keys x TR/EN/DE. Evidence: `--validate` 12/12 green (System/Light/Dark x settings/permissions/approvals/audit); `workspace-settings.test.ts` 5/5; `settings-ui.test.ts` 27/27 (incl. in-suite --validate); policy-valid scratch E2E (seed 2 roots + deny/ext-false/categories/cwd, revoke, revoke-all stale-flag) green; `tsc -p packages/desktop` clean; biome catalog clean. Remaining: Phase 3 revoke/consent matrix + restart persistence regressions, docs, user-gated visible walkthrough (AC-001..004 open until then).
