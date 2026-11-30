@@ -95,8 +95,14 @@ What to expect:
   Permissions (editable allow/ask/deny rules with exact patterns, add/delete,
   validated on save), Pending approvals (list with safe approve-once/deny
   per request through the same consent path as the approval popup), Audit
-  (bounded event list). Saving persists atomically through the resident and
-  reports real errors; Cancel discards. `Start`/`Stop`/`Restart` change the
+  (bounded event list). The Settings tab also hosts working management
+  controls (Start/Stop/Restart/Refresh/Quit) that dispatch through the same
+  controller as the tray (a form Stop pauses the broker but keeps the form
+  alive for further edits; Quit closes everything), plus live status and a
+  result line; opening a second tray action focuses the owned window and
+  routes it to the requested tab without losing unsaved content. Saving
+  persists atomically through the resident and reports real errors; Cancel
+  discards. `Start`/`Stop`/`Restart` change the
   resident state fail-closed; `Update` re-prepares local artifacts only (no
   network); login-startup entry (opt-in `autostart on`) launches the usable
   tray app detached (`start`), never headless and never a visible terminal.

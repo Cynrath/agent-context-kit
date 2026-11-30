@@ -379,10 +379,16 @@ describe("ackit desktop lifecycle (isolated state, owned processes only)", () =>
       exitCode: number | null = null;
       signalCode: null = null;
       stdinWritten = "";
+      stdinWrittenAll: string[] = [];
       killed = false;
       stdin = {
-        end: (data: string) => {
-          this.stdinWritten = data;
+        end: (data?: string) => {
+          this.stdinWritten = data ?? "";
+          this.stdinWrittenAll.push(data ?? "");
+        },
+        write: (data: string) => {
+          this.stdinWrittenAll.push(data);
+          return true;
         },
       };
       stdout = Object.assign(new EventEmitter(), { setEncoding: () => {} });
@@ -406,10 +412,10 @@ describe("ackit desktop lifecycle (isolated state, owned processes only)", () =>
     });
     try {
       await ctrl.action("open");
-      for (let i = 0; i < 40 && fake.stdinWritten.length === 0; i++) {
+      for (let i = 0; i < 40 && fake.stdinWrittenAll.length === 0; i++) {
         await new Promise((r) => setTimeout(r, 50));
       }
-      expect(fake.stdinWritten.length).toBeGreaterThan(0);
+      expect(fake.stdinWrittenAll.join("").length).toBeGreaterThan(0);
       await ctrl.stop();
       expect(fake.killed).toBe(true);
     } finally {

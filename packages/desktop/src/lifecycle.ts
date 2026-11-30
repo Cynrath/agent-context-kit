@@ -651,6 +651,23 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
             },
             decide: decideById,
             report: tell,
+            // The open form's lifecycle buttons dispatch through this same
+            // controller (not a second engine): pause keeps the form alive so
+            // settings stay manageable while the broker is down; quit shuts
+            // the owned form down with everything else. Refresh never reaches
+            // here (answered with a fresh snapshot in settings-ui).
+            act: async (op) => {
+              await ctrl.action(op);
+              try {
+                const st = await ctrl.status();
+                return {
+                  message: "",
+                  state: { running: st.running, ready: st.ready, pending: st.pending ?? 0 },
+                };
+              } catch {
+                return { message: "", state: { running: false, ready: false, pending: 0 } };
+              }
+            },
           });
           return;
         }

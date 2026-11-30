@@ -22,9 +22,15 @@ class FakeChild extends EventEmitter {
   exitCode: number | null = null;
   signalCode: NodeJS.Signals | null = null;
   stdinWritten = "";
+  stdinWrittenAll: string[] = [];
   stdin = {
-    end: (data: string) => {
-      this.stdinWritten = data;
+    end: (data?: string) => {
+      this.stdinWritten = data ?? "";
+      this.stdinWrittenAll.push(data ?? "");
+    },
+    write: (data: string) => {
+      this.stdinWrittenAll.push(data);
+      return true;
     },
   };
   stdout = Object.assign(new EventEmitter(), { setEncoding: () => {} });
@@ -107,10 +113,14 @@ describe("ackit desktop native settings UI", () => {
       >,
     });
     expect(opened).toEqual({ opened: true });
-    for (let i = 0; i < 40 && fake.stdinWritten.length === 0; i++) await tick();
-    expect(fake.stdinWritten.length).toBeGreaterThan(100);
-    expect([...fake.stdinWritten].every((c) => c.charCodeAt(0) < 128)).toBe(true);
-    const parsed = JSON.parse(fake.stdinWritten) as { stateDir: string; ui: { brand: string } };
+    for (let i = 0; i < 40 && fake.stdinWrittenAll.length === 0; i++) await tick();
+    const piped = fake.stdinWrittenAll.join("");
+    expect(piped.length).toBeGreaterThan(100);
+    expect([...piped].every((c) => c.charCodeAt(0) < 128)).toBe(true);
+    const parsed = JSON.parse(fake.stdinWrittenAll[0] ?? "") as {
+      stateDir: string;
+      ui: { brand: string };
+    };
     expect(parsed.stateDir).toBe(stateDir);
     expect(parsed.ui.brand).toBe("ACKit");
     const currentAuto = await autostartStatus().catch(() => false);
@@ -517,8 +527,8 @@ describe("ackit desktop native settings UI", () => {
         ).toEqual({ opened: false });
         expect(dup.stdinWritten).toBe("");
       }
-      for (let k = 0; k < 20 && fake.stdinWritten.length === 0; k++) await tick();
-      expect(fake.stdinWritten.length).toBeGreaterThan(0);
+      for (let k = 0; k < 20 && fake.stdinWrittenAll.length === 0; k++) await tick();
+      expect(fake.stdinWrittenAll.join("").length).toBeGreaterThan(0);
       fake.finish('{"action":"cancel"}', 0);
       await tick();
       expect(active.current).toBeNull();
@@ -800,5 +810,247 @@ describe("ackit desktop native settings UI", () => {
     expect(seenArgs).toEqual([["--theme", "Dark", "--tab", "settings"]]);
     fake.finish('{"action":"cancel"}', 0);
     await tick();
+  });
+
+  it("dispatches a form lifecycle request to the controller and answers on stdin", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const paths = desktopPaths(stateDir);
+    const fake = new FakeChild();
+    const acted: string[] = [];
+    launchSettingsForm({
+      paths,
+      env: localEnv,
+      platform: "win32",
+      exe: "settings-test-fixture.exe",
+      isGuiExecutable: () => true,
+      tab: "settings",
+      active: { current: null },
+      pending: async () => [],
+      decide: async () => {},
+      report: () => {},
+      spawnFn: (() => fake) as unknown as Exclude<
+        Parameters<typeof launchSettingsForm>[0]["spawnFn"],
+        undefined
+      >,
+      act: (async (op: string) => {
+        acted.push(op);
+        return { message: "", state: { running: true, ready: true, pending: 0 } };
+      }) as never,
+    });
+    for (let i = 0; i < 40 && fake.stdinWrittenAll.length === 0; i++) await tick();
+    expect(fake.stdinWrittenAll.length).toBeGreaterThan(0);
+    fake.stdout.emit("data", "shown\n");
+    fake.stdout.emit("data", '{"request":{"id":"r1","op":"stop"}}\n');
+    await tick();
+    await tick();
+    expect(acted).toEqual(["stop"]);
+    const responses = fake.stdinWrittenAll.filter((l) => l.includes('"response"'));
+    expect(responses).toHaveLength(1);
+    expect(JSON.parse(responses[0] ?? "").response).toMatchObject({
+      id: "r1",
+      ok: true,
+      state: { running: true, ready: true, pending: 0 },
+    });
+    fake.finish('{"action":"cancel"}', 0);
+    await tick();
+  });
+
+  it("rejects unknown lifecycle ops and answers failures without dispatching", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const paths = desktopPaths(stateDir);
+    const mkLaunch = (act: Parameters<typeof launchSettingsForm>[0]["act"]) => {
+      const fake = new FakeChild();
+      launchSettingsForm({
+        paths,
+        env: localEnv,
+        platform: "win32",
+        exe: "settings-test-fixture.exe",
+        isGuiExecutable: () => true,
+        tab: "settings",
+        active: { current: null },
+        pending: async () => [],
+        decide: async () => {},
+        report: () => {},
+        spawnFn: (() => fake) as unknown as Exclude<
+          Parameters<typeof launchSettingsForm>[0]["spawnFn"],
+          undefined
+        >,
+        ...(act === undefined ? {} : { act }),
+      });
+      return fake;
+    };
+    const noAct = mkLaunch(undefined);
+    for (let i = 0; i < 40 && noAct.stdinWrittenAll.length === 0; i++) await tick();
+    noAct.stdout.emit("data", "shown\n");
+    noAct.stdout.emit("data", '{"request":{"id":"r2","op":"stop"}}\n');
+    await tick();
+    await tick();
+    let responses = noAct.stdinWrittenAll.filter((l) => l.includes('"response"'));
+    expect(responses).toHaveLength(1);
+    expect(JSON.parse(responses[0] ?? "").response).toMatchObject({ id: "r2", ok: false });
+    noAct.finish('{"action":"cancel"}', 0);
+    await tick();
+
+    const throwing = mkLaunch(async () => {
+      throw new Error("boom");
+    });
+    for (let i = 0; i < 40 && throwing.stdinWrittenAll.length === 0; i++) await tick();
+    throwing.stdout.emit("data", "shown\n");
+    throwing.stdout.emit("data", '{"request":{"id":"r3","op":"stop"}}\n');
+    await tick();
+    await tick();
+    responses = throwing.stdinWrittenAll.filter((l) => l.includes('"response"'));
+    expect(responses).toHaveLength(1);
+    const parsed = JSON.parse(responses[0] ?? "").response as {
+      id: string;
+      ok: boolean;
+      message: string;
+    };
+    expect(parsed).toMatchObject({ id: "r3", ok: false });
+    expect(parsed.message).toMatch(/boom/);
+    throwing.finish('{"action":"cancel"}', 0);
+    await tick();
+
+    const unknown = mkLaunch(async () => ({
+      message: "",
+      state: { running: false, ready: false, pending: 0 },
+    }));
+    for (let i = 0; i < 40 && unknown.stdinWrittenAll.length === 0; i++) await tick();
+    unknown.stdout.emit("data", "shown\n");
+    unknown.stdout.emit("data", '{"request":{"id":"r4","op":"format"}}\n');
+    await tick();
+    await tick();
+    responses = unknown.stdinWrittenAll.filter((l) => l.includes('"response"'));
+    expect(responses).toHaveLength(1);
+    expect(JSON.parse(responses[0] ?? "").response).toMatchObject({ id: "r4", ok: false });
+    unknown.finish('{"action":"cancel"}', 0);
+    await tick();
+  });
+
+  it("refreshes the open form with a fresh snapshot on request", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const paths = desktopPaths(stateDir);
+    const fake = new FakeChild();
+    launchSettingsForm({
+      paths,
+      env: localEnv,
+      platform: "win32",
+      exe: "settings-test-fixture.exe",
+      isGuiExecutable: () => true,
+      tab: "audit",
+      active: { current: null },
+      pending: async () => [],
+      decide: async () => {},
+      report: () => {},
+      spawnFn: (() => fake) as unknown as Exclude<
+        Parameters<typeof launchSettingsForm>[0]["spawnFn"],
+        undefined
+      >,
+      act: (async () => ({
+        message: "",
+        state: { running: true, ready: true, pending: 0 },
+      })) as never,
+    });
+    for (let i = 0; i < 40 && fake.stdinWrittenAll.length === 0; i++) await tick();
+    fake.stdout.emit("data", "shown\n");
+    fake.stdout.emit("data", '{"request":{"id":"r5","op":"refresh"}}\n');
+    await tick();
+    await tick();
+    await tick();
+    const responses = fake.stdinWrittenAll.filter((l) => l.includes('"response"'));
+    expect(responses).toHaveLength(1);
+    const parsed = JSON.parse(responses[0] ?? "").response as {
+      id: string;
+      ok: boolean;
+      snapshot: { rules: unknown[]; ui: { brand: string } };
+    };
+    expect(parsed.id).toBe("r5");
+    expect(parsed.ok).toBe(true);
+    expect(Array.isArray(parsed.snapshot.rules)).toBe(true);
+    expect(parsed.snapshot.ui.brand).toBe("ACKit");
+    fake.finish('{"action":"cancel"}', 0);
+    await tick();
+  });
+
+  it("navigates the open form to the requested tab on second open", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const paths = desktopPaths(stateDir);
+    const reports: string[] = [];
+    const active: { current: ChildProcess | null } = { current: null };
+    const first = new FakeChild();
+    launchSettingsForm({
+      paths,
+      env: localEnv,
+      platform: "win32",
+      exe: "settings-test-fixture.exe",
+      isGuiExecutable: () => true,
+      tab: "settings",
+      active,
+      pending: async () => [],
+      decide: async () => {},
+      report: (m) => void reports.push(m),
+      spawnFn: (() => first) as unknown as Exclude<
+        Parameters<typeof launchSettingsForm>[0]["spawnFn"],
+        undefined
+      >,
+      focusFn: () => true,
+    });
+    const second = new FakeChild();
+    expect(
+      launchSettingsForm({
+        paths,
+        env: localEnv,
+        platform: "win32",
+        exe: "settings-test-fixture.exe",
+        isGuiExecutable: () => true,
+        tab: "permissions",
+        active,
+        pending: async () => [],
+        decide: async () => {},
+        report: (m) => void reports.push(m),
+        spawnFn: (() => second) as unknown as Exclude<
+          Parameters<typeof launchSettingsForm>[0]["spawnFn"],
+          undefined
+        >,
+        focusFn: () => true,
+      }),
+    ).toEqual({ opened: false });
+    expect(second.stdinWrittenAll).toEqual([]);
+    expect(first.stdinWrittenAll.filter((l) => l.includes('"navigate"'))).toEqual([
+      '{"navigate":{"tab":"permissions"}}\n',
+    ]);
+    expect(reports.join("\n")).toMatch(/zaten açık/);
+    first.finish('{"action":"cancel"}', 0);
+    await tick();
+  });
+
+  it("ignores malformed request lines without breaking the result", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const paths = desktopPaths(stateDir);
+    const reports: string[] = [];
+    const fake = new FakeChild();
+    launchSettingsForm({
+      paths,
+      env: localEnv,
+      platform: "win32",
+      exe: "settings-test-fixture.exe",
+      isGuiExecutable: () => true,
+      tab: "settings",
+      active: { current: null },
+      pending: async () => [],
+      decide: async () => {},
+      report: (m) => void reports.push(m),
+      spawnFn: (() => fake) as unknown as Exclude<
+        Parameters<typeof launchSettingsForm>[0]["spawnFn"],
+        undefined
+      >,
+    });
+    for (let i = 0; i < 40 && fake.stdinWrittenAll.length === 0; i++) await tick();
+    fake.stdout.emit("data", "shown\n");
+    fake.stdout.emit("data", '{"request":\n');
+    await tick();
+    fake.finish('{"action":"cancel"}', 0);
+    await tick();
+    expect(reports).toEqual([]);
   });
 });

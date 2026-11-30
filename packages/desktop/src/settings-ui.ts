@@ -89,6 +89,15 @@ export type PendingSummary = {
   expires: number;
 };
 
+/** Lifecycle ops the open form may request; dispatched to the same controller as tray actions. */
+export type FormLifecycleOp = "start" | "stop" | "restart" | "quit" | "refresh";
+
+export type FormLifecycleState = {
+  running: boolean;
+  ready: boolean;
+  pending: number;
+};
+
 function productVersion(): string {
   try {
     const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
@@ -260,6 +269,16 @@ export type LaunchSettingsOptions = {
   pending: () => Promise<PendingSummary[]>;
   decide: (id: string, choice: ApprovalChoice) => Promise<void>;
   report: (message: string) => void;
+  /**
+   * Lifecycle dispatcher for the open form's Start/Stop/Restart/Quit
+   * buttons. Lifecycle.ts wires the same controller the tray uses; Refresh
+   * is answered locally with a fresh snapshot and never reaches this
+   * dispatcher. When absent, requests are answered unsupported.
+   */
+  act?: (op: "start" | "stop" | "restart" | "quit") => Promise<{
+    message: string;
+    state: FormLifecycleState;
+  }>;
   spawnFn?: (
     exe: string,
     args: string[],
@@ -339,6 +358,13 @@ export function launchSettingsForm(options: LaunchSettingsOptions): { opened: bo
     } else {
       options.report(`${t("Ayarlar zaten açık.")}: ${t("Yerel işlem başarısız")}`);
     }
+    // Route the open form to the requested tab without touching its unsaved
+    // content (same dialog, tab switch only). Old helpers ignore the line.
+    try {
+      active.current.stdin?.write(`${JSON.stringify({ navigate: { tab: options.tab } })}\n`);
+    } catch {
+      // Best-effort; focus already succeeded or failed loudly above.
+    }
     return { opened: false };
   }
   if (platform !== "win32") {
@@ -389,7 +415,58 @@ export function launchSettingsForm(options: LaunchSettingsOptions): { opened: bo
     }
   };
   // The form proves visibility with one `shown` line; it is consumed here so
-  // the result parser only ever sees the single-line JSON document.
+  // the result parser only ever sees the single-line JSON document. While open,
+  // the form may also send `{"request":{...}}` lifecycle lines, which are
+  // dispatched below and never appended to the result output.
+  const respond = (payload: unknown): void => {
+    try {
+      if (active.current === child && child.exitCode === null && child.signalCode === null) {
+        child.stdin?.write(`${JSON.stringify(payload)}\n`);
+      }
+    } catch {
+      // The form may already be gone; lifecycle results were still applied.
+    }
+  };
+  const handleFormRequest = (req: unknown): void => {
+    void (async () => {
+      const bad = (message: string, id: string | null): void => {
+        if (id !== null) respond({ response: { id, ok: false, message } });
+      };
+      if (req === null || typeof req !== "object" || Array.isArray(req)) return;
+      const { id, op } = req as { id?: unknown; op?: unknown };
+      if (typeof id !== "string" || id.length === 0 || id.length > 64) return;
+      if (
+        op !== "start" &&
+        op !== "stop" &&
+        op !== "restart" &&
+        op !== "quit" &&
+        op !== "refresh"
+      ) {
+        bad("unknown lifecycle action", id);
+        return;
+      }
+      const act = options.act;
+      if (!act) {
+        bad("lifecycle actions unsupported", id);
+        return;
+      }
+      try {
+        if (op === "refresh") {
+          const fresh = await settingsSnapshot(paths, env, {
+            initialTab: active.tab ?? options.tab,
+            pending: options.pending,
+          });
+          respond({ response: { id, ok: true, message: "", snapshot: fresh } });
+          return;
+        }
+        const done = await act(op);
+        respond({ response: { id, ok: true, message: done.message, state: done.state } });
+      } catch (error) {
+        const detail = ((error as Error).message ?? "").replace(/\s+/g, " ").slice(0, 120);
+        bad(`lifecycle action failed${detail ? `: ${detail}` : ""}`, id);
+      }
+    })();
+  };
   const noteLine = (line: string): void => {
     if (line === "shown") {
       sawShown = true;
@@ -400,6 +477,20 @@ export function launchSettingsForm(options: LaunchSettingsOptions): { opened: bo
       return;
     }
     if (line !== "") {
+      if (line.startsWith("{")) {
+        try {
+          const doc = JSON.parse(line) as { request?: unknown };
+          if (doc !== null && typeof doc === "object" && doc.request !== undefined) {
+            handleFormRequest(doc.request);
+            return;
+          }
+        } catch {
+          // A torn protocol line is dropped: it must neither execute nor
+          // poison the save/cancel result. Anything else falls through to
+          // result parsing below, which reports malformed output honestly.
+          if (line.trimStart().startsWith('{"request"')) return;
+        }
+      }
       output += `${line}\n`;
       if (output.length > 65536) {
         outputTooLarge = true;
@@ -454,7 +545,11 @@ export function launchSettingsForm(options: LaunchSettingsOptions): { opened: bo
   void settingsSnapshot(paths, env, { initialTab: options.tab, pending: options.pending })
     .then((snapshot) => {
       try {
-        child.stdin?.end(asciiJson(snapshot), "utf8");
+        // The pipe stays open: the form reads the snapshot as its first
+        // line, then keeps reading navigate/response lines while open.
+        // Digest-pinned helpers are deployed as a pair, so ReadLine-based
+        // readers are always on the other end (never legacy ReadToEnd).
+        child.stdin?.write(`${asciiJson(snapshot)}\n`, "utf8");
       } catch (error) {
         stdinError = ((error as Error).message ?? "stdin failed").slice(0, 160);
         try {
@@ -484,6 +579,11 @@ export function launchSettingsForm(options: LaunchSettingsOptions): { opened: bo
     if (startupTimer !== null) {
       clearTimeout(startupTimer);
       startupTimer = null;
+    }
+    try {
+      child.stdin?.end();
+    } catch {
+      // Pipe release is best-effort on a dead child.
     }
     if (active.current === child) {
       active.current = null;

@@ -13,7 +13,9 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -105,6 +107,18 @@ internal sealed class SettingsForm : Form {
     CheckBox autoUpdateBox;
     ComboBox languageBox;
     ComboBox themeBox;
+    Button startBtn;
+    Button stopBtn;
+    Button restartBtn;
+    Button refreshBtn;
+    Button quitBtn;
+    Label lifecycleMessage;
+    Label connValue;
+    Label brokerValue;
+    Label nativeValue;
+    readonly object respLock = new object();
+    Dictionary<string, string> responses = new Dictionary<string, string>();
+    bool readerStarted;
     ListView rulesView;
     TextBox patternBox;
     ComboBox decisionBox;
@@ -302,12 +316,49 @@ internal sealed class SettingsForm : Form {
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         int row = 0;
         AddRow(layout, T("Uygulama"), (snap.product ?? "ACKit Desktop") + " " + (snap.productVersion ?? ""), ref row);
-        AddRow(layout, T("Bağlantı"), StatusText(), ref row);
+        connValue = AddRow(layout, T("Bağlantı"), StatusText(), ref row);
         AddRow(layout, T("Çalışma dizini"), snap.stateDir ?? "", ref row);
-        AddRow(layout, T("Yerel işlem"), BrokerText(), ref row);
-        AddRow(layout, T("Yerel onay"), NativeText(), ref row);
+        brokerValue = AddRow(layout, T("Yerel işlem"), BrokerText(), ref row);
+        nativeValue = AddRow(layout, T("Yerel onay"), NativeText(), ref row);
         AddSelectorRow(layout, T("Dil"), BuildLanguageBox(), ref row);
         AddSelectorRow(layout, T("Tema"), BuildThemeBox(), ref row);
+        // Lifecycle management: same controller transitions as the tray
+        // (Start/Stop/Restart/Quit/Refresh). Requests go over stdout, answers
+        // arrive on stdin; the UI never blocks while waiting.
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var mgmtHead = new Label {
+            Text = T("Yönetim"), AutoSize = true, Margin = new Padding(0, 8, 12, 8),
+            Font = new Font(SystemFonts.MessageBoxFont.FontFamily, 10, FontStyle.Bold),
+        };
+        layout.Controls.Add(mgmtHead, 0, row);
+        layout.SetColumnSpan(mgmtHead, 2);
+        row++;
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var btns = new FlowLayoutPanel {
+            Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            FlowDirection = FlowDirection.LeftToRight, Margin = new Padding(0, 0, 0, 0)
+        };
+        startBtn = LifecycleButton(T("Başlat"), "start");
+        stopBtn = LifecycleButton(T("Durdur"), "stop");
+        restartBtn = LifecycleButton(T("Yeniden başlat"), "restart");
+        refreshBtn = LifecycleButton(T("Yenile"), "refresh");
+        quitBtn = LifecycleButton(T("Tamamen çık"), "quit");
+        btns.Controls.Add(startBtn);
+        btns.Controls.Add(stopBtn);
+        btns.Controls.Add(restartBtn);
+        btns.Controls.Add(refreshBtn);
+        btns.Controls.Add(quitBtn);
+        layout.Controls.Add(btns, 0, row);
+        layout.SetColumnSpan(btns, 2);
+        row++;
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        lifecycleMessage = new Label {
+            Text = "", AutoSize = true, Margin = new Padding(0, 4, 0, 8),
+            ForeColor = SystemColors.GrayText, MaximumSize = new Size(900, 0)
+        };
+        layout.Controls.Add(lifecycleMessage, 0, row);
+        layout.SetColumnSpan(lifecycleMessage, 2);
+        row++;
         page.Controls.Add(layout);
         var checks = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 64, FlowDirection = FlowDirection.TopDown };
         autostartBox = new CheckBox { Text = T("Oturum açıldığında başlat"), Checked = snap.autostart, AutoSize = true };
@@ -330,7 +381,7 @@ internal sealed class SettingsForm : Form {
         return (snap.nativeDigest ?? "—") + " · " + (snap.nativeValid ? T("Güncel") : T("Kontrol ediliyor"));
     }
 
-    void AddRow(TableLayoutPanel layout, string label, string value, ref int row) {
+    Label AddRow(TableLayoutPanel layout, string label, string value, ref int row) {
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         var head = new Label {
             Text = label, AutoSize = true, Margin = new Padding(0, 8, 12, 8),
@@ -344,6 +395,254 @@ internal sealed class SettingsForm : Form {
         layout.Controls.Add(head, 0, row);
         layout.Controls.Add(v, 1, row);
         row++;
+        return v;
+    }
+
+    Button LifecycleButton(string text, string op) {
+        var b = new Button { Text = text, Tag = op, AutoSize = true, MinimumSize = new Size(88, 32) };
+        b.Click += LifecycleClicked;
+        return b;
+    }
+
+    public void BeginListen() {
+        if (readerStarted) return;
+        readerStarted = true;
+        Thread reader = new Thread(ReadLoop);
+        reader.IsBackground = true;
+        reader.Start();
+    }
+
+    void ReadLoop() {
+        try {
+            string line;
+            while ((line = Console.In.ReadLine()) != null) {
+                HandleIncoming(line);
+            }
+        } catch { }
+    }
+
+    void HandleIncoming(string line) {
+        string s = line.Trim();
+        if (s.Length == 0 || !s.StartsWith("{")) return;
+        try {
+            var ser = new JavaScriptSerializer();
+            var doc = ser.Deserialize<Dictionary<string, object>>(s);
+            if (doc == null) return;
+            if (doc.ContainsKey("navigate")) {
+                var nav = doc["navigate"] as Dictionary<string, object>;
+                string tab = nav != null && nav.ContainsKey("tab") ? nav["tab"] as string : null;
+                if (string.IsNullOrEmpty(tab)) return;
+                try { BeginInvoke(new Action(delegate { SelectTab(tab); })); } catch { }
+                return;
+            }
+            if (doc.ContainsKey("response")) {
+                var resp = doc["response"] as Dictionary<string, object>;
+                string id = resp != null && resp.ContainsKey("id") ? resp["id"] as string : null;
+                if (string.IsNullOrEmpty(id)) return;
+                lock (respLock) {
+                    responses[id] = s;
+                    Monitor.PulseAll(respLock);
+                }
+            }
+        } catch { }
+    }
+
+    void SelectTab(string tab) {
+        foreach (TabPage p in tabs.TabPages) {
+            if ((string)p.Tag == tab) {
+                tabs.SelectedTab = p;
+                return;
+            }
+        }
+    }
+
+    void LifecycleClicked(object sender, EventArgs e) {
+        Button b = sender as Button;
+        if (b == null) return;
+        string op = b.Tag as string;
+        if (string.IsNullOrEmpty(op)) return;
+        BeginListen();
+        SetLifecycleBusy(true);
+        SetMessage("");
+        Thread worker = new Thread(delegate() { LifecycleRequest(op); });
+        worker.IsBackground = true;
+        worker.Start();
+    }
+
+    void SetLifecycleBusy(bool busy) {
+        Button[] buttons = new Button[] { startBtn, stopBtn, restartBtn, refreshBtn, quitBtn };
+        foreach (Button c in buttons) {
+            if (c != null) c.Enabled = !busy;
+        }
+    }
+
+    void SetMessage(string text) {
+        try {
+            if (lifecycleMessage == null || lifecycleMessage.IsDisposed) return;
+            if (lifecycleMessage.InvokeRequired) {
+                lifecycleMessage.Invoke(new Action(delegate { SetMessage(text); }));
+                return;
+            }
+            lifecycleMessage.Text = text ?? "";
+        } catch { }
+    }
+
+    string WaitResponse(string id, int timeoutMs) {
+        long end = Environment.TickCount + timeoutMs;
+        lock (respLock) {
+            while (!responses.ContainsKey(id)) {
+                int left = (int)(end - Environment.TickCount);
+                if (left <= 0) return null;
+                Monitor.Wait(respLock, left);
+            }
+            string r = responses[id];
+            responses.Remove(id);
+            return r;
+        }
+    }
+
+    void LifecycleRequest(string op) {
+        string id = Guid.NewGuid().ToString("N");
+        try {
+            Console.WriteLine("{\"request\":{\"id\":\"" + id + "\",\"op\":\"" + op + "\"}}");
+            Console.Out.Flush();
+        } catch {
+            FinishLifecycle(T("Yerel işlem başarısız"));
+            return;
+        }
+        string raw = WaitResponse(id, 15000);
+        if (raw == null) {
+            FinishLifecycle(T("Yerel işlem başarısız") + ": " + T("Yerel işlem zaman aşımı"));
+            return;
+        }
+        try {
+            var ser = new JavaScriptSerializer();
+            var doc = ser.Deserialize<Dictionary<string, object>>(raw);
+            var resp = doc["response"] as Dictionary<string, object>;
+            bool ok = resp.ContainsKey("ok") && resp["ok"] is bool && (bool)resp["ok"];
+            string message = resp.ContainsKey("message") ? resp["message"] as string : "";
+            if (!ok) {
+                FinishLifecycle(string.IsNullOrEmpty(message) ? T("Yerel işlem başarısız") : message);
+                return;
+            }
+            if (resp.ContainsKey("snapshot")) {
+                ApplySnapshot(resp["snapshot"] as Dictionary<string, object>, message);
+                return;
+            }
+            if (resp.ContainsKey("state")) {
+                ApplyState(resp["state"] as Dictionary<string, object>, message);
+                return;
+            }
+            FinishLifecycle(string.IsNullOrEmpty(message) ? StatusText() : message);
+        } catch {
+            FinishLifecycle(T("Yerel işlem başarısız"));
+        }
+    }
+
+    void FinishLifecycle(string message) {
+        try {
+            if (IsDisposed) return;
+            if (InvokeRequired) {
+                Invoke(new Action(delegate { FinishLifecycle(message); }));
+                return;
+            }
+            SetLifecycleBusy(false);
+            SetMessage(message ?? "");
+        } catch { }
+    }
+
+    void ApplyState(Dictionary<string, object> state, string message) {
+        try {
+            if (IsDisposed) return;
+            if (InvokeRequired) {
+                Invoke(new Action(delegate { ApplyState(state, message); }));
+                return;
+            }
+            if (state != null) {
+                snap.running = state.ContainsKey("running") && state["running"] is bool && (bool)state["running"];
+                snap.ready = state.ContainsKey("ready") && state["ready"] is bool && (bool)state["ready"];
+                try { snap.pending = Convert.ToInt32(state.ContainsKey("pending") ? state["pending"] : snap.pending); } catch { }
+                if (connValue != null && !connValue.IsDisposed) connValue.Text = StatusText();
+                if (brokerValue != null && !brokerValue.IsDisposed) brokerValue.Text = BrokerText();
+            }
+            SetLifecycleBusy(false);
+            SetMessage(string.IsNullOrEmpty(message) ? StatusText() : message);
+        } catch { }
+    }
+
+    void ApplySnapshot(Dictionary<string, object> snapDoc, string message) {
+        try {
+            if (IsDisposed) return;
+            if (InvokeRequired) {
+                Invoke(new Action(delegate { ApplySnapshot(snapDoc, message); }));
+                return;
+            }
+            if (snapDoc != null) {
+                object v;
+                if (snapDoc.TryGetValue("running", out v) && v is bool) snap.running = (bool)v;
+                if (snapDoc.TryGetValue("ready", out v) && v is bool) snap.ready = (bool)v;
+                if (snapDoc.TryGetValue("pending", out v)) {
+                    try { snap.pending = Convert.ToInt32(v); } catch { }
+                }
+                if (connValue != null && !connValue.IsDisposed) connValue.Text = StatusText();
+                if (brokerValue != null && !brokerValue.IsDisposed) brokerValue.Text = BrokerText();
+                if (snapDoc.TryGetValue("rules", out v)) ReplaceRules(v as System.Collections.ArrayList);
+                if (snapDoc.TryGetValue("approvals", out v)) ReplaceApprovals(v as System.Collections.ArrayList);
+                if (snapDoc.TryGetValue("audit", out v)) {
+                    var lines = v as System.Collections.ArrayList;
+                    if (auditBox != null && !auditBox.IsDisposed && lines != null) {
+                        var sb = new StringBuilder();
+                        foreach (object o in lines) sb.Append(o as string).Append("\r\n");
+                        auditBox.Text = sb.ToString();
+                    }
+                }
+            }
+            SetLifecycleBusy(false);
+            SetMessage(string.IsNullOrEmpty(message) ? StatusText() : message);
+        } catch { }
+    }
+
+    void ReplaceRules(System.Collections.ArrayList rows) {
+        if (rulesView == null || rulesView.IsDisposed || rows == null) return;
+        rulesView.Items.Clear();
+        foreach (object o in rows) {
+            var r = o as Dictionary<string, object>;
+            if (r == null) continue;
+            object v;
+            string pid = r.TryGetValue("id", out v) ? v as string : "";
+            string pattern = r.TryGetValue("pattern", out v) ? v as string : "";
+            string decision = r.TryGetValue("decision", out v) ? v as string : "ask";
+            bool enabled = !(r.TryGetValue("enabled", out v) && v is bool) || (bool)v;
+            if (decision != "deny" && decision != "ask" && decision != "allow") decision = "ask";
+            rulesView.Items.Add(new ListViewItem(new string[] { "", decision ?? "", pattern ?? "" }) { Checked = enabled, Tag = pid ?? "" });
+        }
+    }
+
+    void ReplaceApprovals(System.Collections.ArrayList rows) {
+        if (approvalsView == null || approvalsView.IsDisposed || rows == null) return;
+        approvalsView.Items.Clear();
+        if (rows.Count == 0) {
+            var empty = new ListViewItem(new string[] { T("Bekleyen işlem yok."), "", "" });
+            empty.ForeColor = SystemColors.GrayText;
+            approvalsView.Items.Add(empty);
+            return;
+        }
+        foreach (object o in rows) {
+            var r = o as Dictionary<string, object>;
+            if (r == null) continue;
+            object v;
+            string pid = r.TryGetValue("id", out v) ? v as string : "";
+            string action = r.TryGetValue("action", out v) ? v as string : "";
+            string target = r.TryGetValue("target", out v) ? v as string : "";
+            object e;
+            long exp = 0;
+            if (r.TryGetValue("expiresInSec", out e)) {
+                try { exp = Convert.ToInt64(e); } catch { }
+            }
+            approvalsView.Items.Add(new ListViewItem(new string[] {
+                action ?? "", target ?? "", exp.ToString() + " " + T("sn")
+            }) { Tag = pid ?? "" });
+        }
     }
 
     TabPage BuildPermissionsTab() {
@@ -543,6 +842,23 @@ internal sealed class SettingsForm : Form {
         if (languageBox.SelectedIndex < 0 || themeBox.SelectedIndex < 0) return false;
         if (languageBox.Bounds.Width <= 0 || languageBox.Bounds.Height <= 0) return false;
         if (themeBox.Bounds.Width <= 0 || themeBox.Bounds.Height <= 0) return false;
+        if (startBtn == null || stopBtn == null || restartBtn == null || refreshBtn == null || quitBtn == null) return false;
+        if (lifecycleMessage == null || connValue == null || brokerValue == null || nativeValue == null) return false;
+        Button[] life = new Button[] { startBtn, stopBtn, restartBtn, refreshBtn, quitBtn };
+        foreach (Button b in life) {
+            if (b.Bounds.Width <= 0 || b.Bounds.Height <= 0) return false;
+            string tag = b.Tag as string;
+            if (tag != "start" && tag != "stop" && tag != "restart" && tag != "refresh" && tag != "quit") return false;
+        }
+        for (int i = 0; i < life.Length; i++) {
+            for (int j = i + 1; j < life.Length; j++) {
+                if (life[i].Bounds.IntersectsWith(life[j].Bounds)) return false;
+            }
+        }
+        foreach (Button b in life) {
+            Rectangle pr = PageRect(b);
+            if (pr.X < 0 || pr.Y < 0) return false;
+        }
         if (patternBox == null || decisionBox == null || ruleEnabledBox == null) return false;
         if (addRuleBtn == null || delRuleBtn == null || editorPanel == null || infoBox == null) return false;
         if (denyBtn == null || onceBtn == null || bottomPanel == null) return false;
@@ -657,8 +973,12 @@ internal static class Program {
                 else return 2;
             }
             if (theme != "System" && theme != "Light" && theme != "Dark") return 2;
-            string raw = Console.In.ReadToEnd();
-            if (raw.Length == 0 || raw.Length > 1048576) return 2;
+            // The snapshot is the first stdin line (single-line ASCII JSON).
+            // The pipe stays open afterwards for navigate/response lines; the
+            // form reads them on a background thread (see BeginListen), so
+            // ReadToEnd must never be used here — it would block forever.
+            string raw = Console.In.ReadLine();
+            if (raw == null || raw.Length == 0 || raw.Length > 1048576) return 2;
             var ser = new JavaScriptSerializer();
             ser.MaxJsonLength = 1048576;
             SettingsSnapshot snap;
@@ -673,6 +993,7 @@ internal static class Program {
                     Console.WriteLine("validated");
                     return 0;
                 }
+                form.BeginListen();
                 DialogResult r = form.ShowDialog();
                 if (!form.WasShown) return 4;
                 if (r == DialogResult.OK) Console.WriteLine(form.CollectResult());
