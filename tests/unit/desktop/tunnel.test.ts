@@ -1,0 +1,209 @@
+import { EventEmitter } from "node:events";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { connectTunnel, locateTunnelClient } from "../../../packages/desktop/src/tunnel.js";
+
+class FakeTunnelChild extends EventEmitter {
+  exitCode: number | null = null;
+  signalCode: NodeJS.Signals | null = null;
+  killed: string[] = [];
+  stdout = Object.assign(new EventEmitter(), { resume: () => {} });
+  stderr = Object.assign(new EventEmitter(), { resume: () => {} });
+  kill(signal?: NodeJS.Signals): boolean {
+    this.killed.push(signal ?? "SIGTERM");
+    this.exitCode = 1;
+    this.emit("exit", 1, null);
+    return true;
+  }
+}
+
+describe("ackit desktop secure tunnel adapter (explicit opt-in)", () => {
+  let dir = "";
+  beforeEach(async () => {
+    dir = await mkdtemp(path.join(tmpdir(), "ackit-tunnel-"));
+  });
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("resolves nothing without executing when the client is absent", async () => {
+    const emptyEnv = { PATH: dir, HOME: dir, USERPROFILE: dir, SYSTEMROOT: "C:\\Windows" };
+    expect(await locateTunnelClient(emptyEnv, "win32")).toBeNull();
+  });
+
+  it("resolves the client from an explicit env override with basename guard", async () => {
+    const { writeFile, chmod } = await import("node:fs/promises");
+    const exe = path.join(dir, "tunnel-client.exe");
+    await writeFile(exe, "fixture");
+    try {
+      await chmod(exe, 0o755);
+    } catch {
+      // Windows ACLs ignore POSIX modes; X_OK check still applies below.
+    }
+    const homeEnv = { HOME: dir, USERPROFILE: dir };
+    const found = await locateTunnelClient({ ...homeEnv, LOCAL_MCP_TUNNEL_CLIENT: exe }, "win32");
+    expect(found).toBe(path.resolve(exe));
+    expect(
+      await locateTunnelClient(
+        { ...homeEnv, LOCAL_MCP_TUNNEL_CLIENT: path.join(dir, "other.exe") },
+        "win32",
+      ),
+    ).toBeNull();
+  });
+
+  it("rejects invalid profiles and missing clients without spawning", async () => {
+    let spawned = 0;
+    const spawnFn = (() => {
+      spawned += 1;
+      return new FakeTunnelChild();
+    }) as never;
+    await expect(
+      connectTunnel({
+        cwd: dir,
+        profile: "no spaces!",
+        mcpCommand: { node: process.execPath, entry: path.join(dir, "mcp.js") },
+        spawnFn,
+      }),
+    ).rejects.toThrow("Invalid tunnel profile");
+    await expect(
+      connectTunnel({
+        cwd: dir,
+        mcpCommand: { node: process.execPath, entry: path.join(dir, "mcp.js") },
+        env: { PATH: dir, HOME: dir, USERPROFILE: dir },
+        spawnFn,
+      }),
+    ).rejects.toThrow("Official tunnel-client not found");
+    expect(spawned).toBe(0);
+  });
+
+  it("spawns the exact reference argv and answers running, then stops owned-only", async () => {
+    const { writeFile, chmod } = await import("node:fs/promises");
+    const exe = path.join(dir, "tunnel-client.exe");
+    await writeFile(exe, "fixture");
+    try {
+      await chmod(exe, 0o755);
+    } catch {
+      // Windows ACLs ignore POSIX modes.
+    }
+    const seen: { exe: string; args: string[]; options: Record<string, unknown> }[] = [];
+    const child = new FakeTunnelChild();
+    const reports: string[] = [];
+    const handle = await connectTunnel({
+      cwd: dir,
+      profile: "local-readonly",
+      mcpCommand: { node: "C:\\Node\\node.exe", entry: "C:\\app\\mcp\\stdio.js" },
+      root: "C:\\work\\proj",
+      env: { LOCAL_MCP_TUNNEL_CLIENT: exe, PATH: "C:\\Windows\\System32", SECRET_KEEP: "x" },
+      spawnFn: ((runExe: string, args: string[], options: Record<string, unknown>) => {
+        seen.push({ exe: runExe, args, options });
+        return child;
+      }) as never,
+      report: (m) => void reports.push(m),
+    });
+    expect(await handle.whenReady).toBe("running");
+    expect(handle.state()).toBe("running");
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.exe).toBe(path.resolve(exe));
+    expect(seen[0]?.args).toEqual([
+      "run",
+      "--profile",
+      "local-readonly",
+      '--mcp.command="C:/Node/node.exe" "C:/app/mcp/stdio.js"',
+      "--mcp.stdio-failure-policy=exit",
+    ]);
+    const childEnv = ((seen[0] as (typeof seen)[number]).options as { env: NodeJS.ProcessEnv }).env;
+    expect(childEnv["LOCAL_MCP_ROOT"]).toBe("C:\\work\\proj");
+    expect(childEnv["SECRET_KEEP"]).toBeUndefined();
+    expect(childEnv["CONTROL_PLANE_API_KEY"]).toBeUndefined();
+    expect(reports).toEqual(["Tunnel started"]);
+    await handle.stop();
+    expect(handle.state()).toBe("stopped");
+    expect(child.killed).toEqual(["SIGTERM"]);
+  });
+
+  it("passes an explicit key only to the child env and never to reports", async () => {
+    const { writeFile, chmod } = await import("node:fs/promises");
+    const exe = path.join(dir, "tunnel-client.exe");
+    await writeFile(exe, "fixture");
+    try {
+      await chmod(exe, 0o755);
+    } catch {
+      // Windows ACLs ignore POSIX modes.
+    }
+    const seen: { args: string[]; keyAtSpawn: unknown }[] = [];
+    const reports: string[] = [];
+    const handle = await connectTunnel({
+      cwd: dir,
+      mcpCommand: { node: process.execPath, entry: path.join(dir, "mcp.js") },
+      apiKey: "user-supplied-key",
+      env: { LOCAL_MCP_TUNNEL_CLIENT: exe },
+      spawnFn: ((runExe: string, args: string[], options: { env: NodeJS.ProcessEnv }) => {
+        void runExe;
+        seen.push({ args, keyAtSpawn: options.env["CONTROL_PLANE_API_KEY"] });
+        return new FakeTunnelChild();
+      }) as never,
+      report: (m) => void reports.push(m),
+    });
+    expect(await handle.whenReady).toBe("running");
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.args).toContain("local-readonly");
+    expect(seen[0]?.keyAtSpawn).toBe("user-supplied-key");
+    expect(reports.join("\n")).not.toMatch(/user-supplied-key/);
+    await handle.stop();
+    expect(handle.state()).toBe("stopped");
+  });
+
+  it("never retains tunnel output and reports exits with fixed strings", async () => {
+    const { writeFile, chmod } = await import("node:fs/promises");
+    const exe = path.join(dir, "tunnel-client.exe");
+    await writeFile(exe, "fixture");
+    try {
+      await chmod(exe, 0o755);
+    } catch {
+      // Windows ACLs ignore POSIX modes.
+    }
+    const child = new FakeTunnelChild();
+    const reports: string[] = [];
+    const handle = await connectTunnel({
+      cwd: dir,
+      mcpCommand: { node: process.execPath, entry: path.join(dir, "mcp.js") },
+      env: { LOCAL_MCP_TUNNEL_CLIENT: exe },
+      spawnFn: (() => child) as never,
+      report: (m) => void reports.push(m),
+    });
+    expect(await handle.whenReady).toBe("running");
+    child.stdout.emit("data", "sk-live-SECRET-MARKER payload bytes");
+    child.stderr.emit("data", "CONTROL_PLANE_API_KEY=hunter2");
+    child.emit("exit", 3, null);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(handle.state()).toBe("failed");
+    expect(reports.join("\n")).not.toMatch(/SECRET-MARKER|hunter2/);
+    expect(reports.join("\n")).toMatch(/Tunnel stopped \(3\)/);
+  });
+
+  it("rejects quoted executable paths instead of building shell text", async () => {
+    const { writeFile, chmod } = await import("node:fs/promises");
+    const exe = path.join(dir, "tunnel-client.exe");
+    await writeFile(exe, "fixture");
+    try {
+      await chmod(exe, 0o755);
+    } catch {
+      // Windows ACLs ignore POSIX modes.
+    }
+    const seen: unknown[] = [];
+    await expect(
+      connectTunnel({
+        cwd: dir,
+        mcpCommand: { node: 'C:\\we"ird\\node.exe', entry: path.join(dir, "mcp.js") },
+        env: { LOCAL_MCP_TUNNEL_CLIENT: exe },
+        spawnFn: ((...a: unknown[]) => {
+          seen.push(a);
+          return new FakeTunnelChild();
+        }) as never,
+      }),
+    ).rejects.toThrow("Unsupported executable path");
+    expect(seen).toEqual([]);
+  });
+});

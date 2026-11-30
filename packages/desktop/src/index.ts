@@ -125,6 +125,8 @@ export {
 } from "./settings-ui.js";
 export type { TrayAction, TrayState } from "./tray.js";
 export { isTrayAction, startTray, TRAY_ACTIONS, trayCommand, trayStatus } from "./tray.js";
+export type { TunnelConnectOptions, TunnelHandle, TunnelSpawnFn, TunnelState } from "./tunnel.js";
+export { connectTunnel, locateTunnelClient } from "./tunnel.js";
 export type { UiPrefs, UiTheme } from "./ui-prefs.js";
 export {
   DEFAULT_UI_PREFS,
