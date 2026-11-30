@@ -590,4 +590,51 @@ describe("ackit desktop lifecycle (isolated state, owned processes only)", () =>
       await ctrl.stop();
     }
   });
+
+  it("releases ownership on unexpected tunnel death so reconnect works", async () => {
+    const { EventEmitter } = await import("node:events");
+    class FakeTunnelChild extends EventEmitter {
+      exitCode: number | null = null;
+      signalCode: null = null;
+      killed: string[] = [];
+      stdout = Object.assign(new EventEmitter(), { resume: () => {} });
+      stderr = Object.assign(new EventEmitter(), { resume: () => {} });
+      kill(signal?: NodeJS.Signals): boolean {
+        this.killed.push(signal ?? "SIGTERM");
+        this.exitCode = 1;
+        this.emit("exit", 1, null);
+        return true;
+      }
+    }
+    const exe = path.join(dir, "tunnel-client.exe");
+    await writeFile(exe, "fixture");
+    const fakeEnv = {
+      ...process.env,
+      LOCAL_MCP_TUNNEL_CLIENT: exe,
+      PATH: dir,
+      HOME: dir,
+      USERPROFILE: dir,
+    };
+    const ctrl = await launch({
+      stateDir,
+      env: fakeEnv,
+      noTray: true,
+      mcpEntry: path.join(dir, "mcp-stdio.js"),
+    });
+    try {
+      const first = new FakeTunnelChild();
+      await ctrl.tunnelConnect({ cwd: dir, spawnFn: (() => first) as never });
+      expect((await ctrl.status()).ui.transport).toBe("running");
+      first.emit("exit", 3, null);
+      await new Promise((r) => setTimeout(r, 50));
+      expect((await ctrl.status()).ui.transport).toBe("failed");
+      const second = new FakeTunnelChild();
+      await ctrl.tunnelConnect({ cwd: dir, spawnFn: (() => second) as never });
+      expect((await ctrl.status()).ui.transport).toBe("running");
+      await ctrl.tunnelDisconnect();
+      expect((await ctrl.status()).ui.transport).toBe("stopped");
+    } finally {
+      await ctrl.stop();
+    }
+  });
 });

@@ -538,6 +538,12 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
     tunnel = next;
     persistTail = persistTail.then(() => persistTunnelUi(p, next, pid)).catch(() => {});
   };
+  // Awaited on every orderly shutdown path so a landed write can never
+  // resurrect state after the file was removed (Windows rmdir of a live
+  // state dir included: an in-flight tmp file breaks recursive removal).
+  const flushTunnelUi = async (): Promise<void> => {
+    await persistTail.catch(() => {});
+  };
   const report = options.report ?? (() => {});
   const show = options.show ?? (await import("./native-approval.js")).showNativeApproval;
   const openSettings = options.launchSettings ?? launchSettingsForm;
@@ -824,6 +830,10 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
       const tunnelReport = (message: string): void => {
         tell(message);
         if (message === "Tunnel failed" || message.startsWith("Tunnel stopped")) {
+          // Unexpected death releases ownership so an explicit reconnect can
+          // proceed without a stale "already connected" guard. Deliberate
+          // disconnects report nothing (stopping suppresses them).
+          tunnelHandle = null;
           setTunnel("failed");
         }
       };
@@ -858,6 +868,7 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
         await running.stop().catch(() => {});
       }
       setTunnel("stopped");
+      await flushTunnelUi();
     },
     stop: async () => {
       if (closed) return;
@@ -887,6 +898,7 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
       }
       await trayHandle?.stop().catch(() => {});
       await closeBroker(handle);
+      await flushTunnelUi();
       await unlink(trayUiFile(p)).catch(() => {});
       await unlink(tunnelUiFile(p)).catch(() => {});
       const session = await readSession(p);
