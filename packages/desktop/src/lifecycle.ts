@@ -593,6 +593,17 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
           producerRunning = false;
           stopHeartbeat();
           stopLegacy();
+          // A restart is a stop followed by a start: in-flight approvals
+          // must not survive it. Cancel them first so no stale consent can
+          // be decided against the fresh session (fail-closed, like stop).
+          try {
+            const items = await pending(handle).catch(() => []);
+            for (const item of items) {
+              await cancel(handle, item.id).catch(() => {});
+            }
+          } catch {
+            // Cancellation is best-effort; undecided requests fail closed.
+          }
           await sweepExpired(handle).catch(() => {});
           producerRunning = true;
           canRestart = true;

@@ -160,6 +160,28 @@ describe("ackit desktop lifecycle (isolated state, owned processes only)", () =>
     }
   }, 30000);
 
+  it("renews consent on restart: in-flight approvals are denied, resident keeps running", async () => {
+    const ctrl = await launch({ stateDir, noTray: true });
+    try {
+      const filed = await requestApproval(ctrl.handle, {
+        action: "READ FILE",
+        target: "fixture",
+        choices: ["deny", "once"],
+        expires: Date.now() + 60000,
+      });
+      expect(await countPending(ctrl.brokerDir)).toBe(1);
+      await ctrl.action("restart");
+      expect(ctrl.running).toBe(true);
+      // No stale consent survives the restart.
+      expect(await countPending(ctrl.brokerDir)).toBe(0);
+      await expect(filed.result).resolves.toBe("deny");
+      const trayState = await ctrl.status();
+      expect(trayState.running).toBe(true);
+    } finally {
+      await ctrl.stop();
+    }
+  }, 30000);
+
   it("keeps pending approvals visible to the producer loop", async () => {
     const ctrl = await launch({ stateDir, noTray: true });
     try {
