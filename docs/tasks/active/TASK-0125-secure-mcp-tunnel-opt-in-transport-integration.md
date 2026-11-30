@@ -1,0 +1,83 @@
+---
+id: "TASK-0125"
+title: "Secure MCP Tunnel opt-in transport integration"
+status: pending
+schemaVersion: 2
+dependencies:
+  - "TASK-0120"
+  - "TASK-0124"
+createdAt: "2026-11-30"
+completedAt: null
+---
+
+## Purpose
+
+Eski operatordeki calisan saglayici baglanti yontemini gercek kaynak + guncel resmi teknik belgelerle karsilastirarak, desteklenen Secure MCP Tunnel baglantisini hedef repo icinde uretilebilir ve calistirilabilir hale getir. Core ACKit offline-first/deterministic/provider-neutral karakteri bozulmaz; bagli Desktop/transport ozelligi acik opt-in ve ayri guvenlik siniri olan opsiyonel bilesen olur. Ilave kendi barindirdigimiz veya ucuncu taraf proxy/relay/web sunucusu yok.
+
+## Scope
+
+- Provider-neutral transport abstraction + opt-in adapter; tek Desktop resident'in sahip oldugu lifecycle, process identity, health, connect/disconnect/reconnect, restart sonrasi recovery. Eski operator process/checkout, eski npm package, eski GitHub raw URL veya eski release'e runtime bagimlilik birakma.
+- MCP initialize/capabilities/tools-list/tools-call sozlesmesi, transport framing ve session lifecycle, auth ve reconnect. Eski plugin araclarinin tamami parity matrisiyle kiyaslanir; isim/sema uyumlulugu korunur veya acik, belgeli, test edilmis migration sunulur. Ayni permission engine kullanilir; connected profil direct/managed guvenlik sinirini bypass etmez.
+- Hata yonetimi: `Session terminated`, 429 gozlemleri, stale connector metadata, restart/disconnect, duplicate client/session ve backoff icin dogrulanabilir yonetim. Rate limit/access control bypass yok. Gercek hata nedeni ve sonraki adim kullaniciya gorunur. Transport hazir olmadan refresh cozumu sunulmaz.
+- Endpoint degisikligi gerekiyorsa guvenli migration; eski URL/token otomatik calisir varsayilmaz. Guvenli credential store (mevcut vault/DPAPI + desteklenen saglayici kurallari), explicit auth, redaction, revocation. Secret argv/git/UI log/telemetry'ye yazilmaz. Eski token korce tasinmaz, ucuncu taraf erisim bilgisi toplanmaz, guvenlik onaylari atlanmaz.
+- Local tool erisimleri yalniz yetkili root/command + explicit onay; native approval ve audit fail-closed; connector uzerinden kendine izin verme veya tool policy genisletme yok.
+- Offline core/direct/managed profiller agsiz test edilir. Transport yalniz acik baglan islemiyle ag kullanir. Connectivity ve offline mode durumlari ayrilir. Fixture/local/mock transport protocol regression gercek ChatGPT connector kabulunun yerine gecmez.
+- ADR-0038 ile sinir: core no-egress sozlesmesi korunur; yalniz yeni opsiyonel transport icin dar, acikca belgelenmis ve test edilmis izinli ag yuzeyi.
+
+## Out of scope
+
+- No core'a saglayici bagimliligi tasima; ChatGPT referanslari yalniz saglayiciya ozel adapter, gercek baglanti talimati ve zorunlu lisans/atif baglamlarinda.
+- No telemetri, aracı sunucu, gereksiz provider lock-in.
+- No push, merge, tag, release, publish, deployment, history rewrite, workflow dispatch.
+- No rate-limit bypass, no access-control zayiflatma, no guvenlik/egress testi zayiflatma.
+- Canli connector kabulunde gercek hosted baglanti yoksa `MCP CONNECTED`/GO ilani yok (TASK-0126 final kabulunde dogrulanir).
+
+## Dependencies
+
+- "TASK-0120" (P0 detached resident, tray publish recovery, restart consent renewal tabani).
+- "TASK-0124" (parity matrisi; hangi araclarin tasinacagi buradan okunur).
+
+## Affected files / expected areas
+
+- `packages/desktop/src/*` (transport adapter, lifecycle sahipligi, tray/panel baglanti durumu; core broker degismeden genisletme)
+- `packages/local-tools/src/**/*` (gerekli adapter yuzeyi; policy engine ayni kalir)
+- `docs/decisions/ADR-0038*` (ADR-0036'yi supersede eden opt-in transport siniri)
+- `docs/reference/connector*.md`, `packages/desktop/README.md` (baglanti profili kurulum/endpoint/auth talimati; secret yok)
+- `tests/unit/desktop/*`, `tests/integration/**/*transport*` (mock/fixture regression + canli kabul ayirimi)
+- `docs/evidence/TASK-0125*` (redacted transport evidence; canli credential yok)
+
+## Acceptance criteria
+
+- [ ] AC-001 Transport: desteklenen handshake + initialize/tools-list/tools-call fixture/local/mock transport uzerinde green; eski operator kapali kosulda calisiyor; eski checkout/runtime/remote'e bagimlilik yok (static scan + izole consumer).
+- [ ] AC-002 Guvenlik siniri: core/direct/offline managed profiller agsiz calisiyor; transport yalniz explicit baglan islemiyle ag kullaniyor; permission/consent engine ayni; denied/ask fail-closed negatifleri green.
+- [ ] AC-003 Hata gorunurlugu: session terminated/stale/duplicate/429 durumlari gercek neden + sonraki adimla raporlaniyor; transport hazir olmadan refresh cozumu sunulmuyor.
+- [ ] AC-004 Credential: DPAPI/vault store, explicit auth, redaction/revocation; secret argv/git/log/telemetry'de yok (hygiene + egress green).
+- [ ] AC-005 Gates: focused + affected full suite, lint/format/typecheck/build, smokes, hygiene/egress, doctor/task-doctor/scan --ci, `git diff --check`; mock testler ile gercek connector kabul testleri ayristirilmis.
+
+## Test steps
+
+1. Eski `control/operator.mjs` + `server.mjs:locateClient` + tunnel-client calistirma sozlesmesini resmi belgelerle karsilastir (URL/CLI/session/endpoint uydurma).
+2. Fixture transport: handshake/initialize/tools-list/tools-call + session lifecycle + reconnect/restart recovery.
+3. Guvenlik negatifleri: denied path, ask-onay olmadan isleme izin yok, replay/expiry/revocation, root-disi erisim reddi.
+4. Offline proof: core/direct/managed agsiz; transport kapaliyken baglanti girisimi acik hata veriyor.
+5. Canli kabul (ayri, kullanici-gated): eski operator STOPPED + eski checkout yokken yeni ACKit connector ChatGPT'de initialize/tools-list/guvenli calls (detay TASK-0126 A09-A11 ile koordine; bu gorev mock regresyonu bitirir).
+
+## Security considerations
+
+- Exact argv, no `shell:true`, bounded I/O/process lifetime; session/token 0600 + symlink-checked; broker nonce/expiry/single-use + fail-closed.
+- 429'u asmak icin rate-limit bypass yok; credential toplama yok; audit redacted + bounded.
+
+## Risks
+
+- Resmi baglanti yontemi ek altyapi gerektirirse desteklenmeyen yontemde sahte basarili transport yazilmaz; eksik altyapi ayrica belirtilir.
+- Provider-neutral soyutlama sizarsa core'a saglayici bagimliligi tasinir → adapter sinirini ADR-0038'de kilitle, core importlarini tara.
+
+## Rollback plan
+
+- Focused `git revert` newest-first of TASK-0125 commits; opt-in adapter devre disi birakilir (core/offline etkilenmez); disposable fixture state silinir; TASK-0120/0124 baglantisi korunur; master/remote refs untouched.
+
+## Completion notes
+
+(pending — transport sozlesmesi karari, adapter dosyalari, mock vs canli ayirimi, gates, HEAD buraya yazilacak.)
+
+Dependencies: TASK-0120, TASK-0124

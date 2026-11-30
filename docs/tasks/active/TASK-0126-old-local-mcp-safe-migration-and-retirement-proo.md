@@ -1,0 +1,79 @@
+---
+id: "TASK-0126"
+title: "Old Local MCP safe migration and retirement proof"
+status: pending
+schemaVersion: 2
+dependencies:
+  - "TASK-0124"
+createdAt: "2026-11-30"
+completedAt: null
+---
+
+## Purpose
+
+Kullanicinin eski local + GitHub repository'yi kendisi silebilmesi icin guvenli gecis ve silinebilirlik kanitini uret. Silme eylemi ajan tarafindan yapilmayacak. GO/NO-GO karari parity + bagimsiz artifact + canli connector + korunacak ayarlar + kalan runtime bagimliligi kanitlarina dayanacak; kanitlanmamis guvence verilmeyecek.
+
+## Scope
+
+1. Eski config/state semasi, runtime/install konumlari, kullanici ayarlari, startup/shortcut ve connector registration bagimliliklarinin salt okunur redacted envanteri (secret degerleri yok).
+2. Izinler, root listesi, cwd, dil/tema, notification, shortcut ve diger ayarlar icin guvenli migration/import: dry-run, degisiklik onizlemesi, schema validation, duplicate handling, explicit deny korunmasi, atomic persist, rollback, idempotency. Izin genisleten islem ve credential yeniden baglama acik kullanici onayi gerektirir. Eski state'e yazma yok. Gercek kullanici ayarlari ajan tarafindan kendiliginden degistirilmez; disposable fixture ile dogrulanir.
+3. Tek kurulum/packaged consumer testi: hedef checkout disinda ayri temp dizin + izole runtime/config ile artifact kurulumu; eski checkout ve eski remote erisilemez kabul edilen ortamda build/package/start, native UI, tools ve transport sozlesmesi dogrulanir. Eski gercek repo rename/delete ile test edilmez. Izole fixture'da eski yol hic bulunmaz; dependency cozunurlugu, package imports, scripts, executable resolution, git submodules, updater URL'leri, env fallback ve startup entries denetlenir. Eski remote yoklugu icin guvenli izole/mock network kosulu; gercek transport erisimini engelleyen testle canli baglanti testi karistirilmaz.
+4. Eski operator kapaliyken yeni ACKit ile gercek connector kabulu (TASK-0125 ile koordine). Eski operator baslatilmaz. Calisan eski PID/port/kayitli install varsa ownership tespiti; izinsiz sonlandirma yok. Ayri urune ait startup/service/task/shortcut kalintilari guvenli envanterle listelenir; destructive uninstall adimlari bu gorevde otomatik yurutulmez.
+5. README/kurulum/upgrade/migration/connector docs, examples, troubleshooting, lisans/NOTICE, package metadata ve artifact icerigi tek urun akisini anlatir. Eski repo URL/path'leri yalniz tarihsel/lisans/migration baglaminda kalabilir; runtime bagimlilik olamaz. Yeni urun adi/path'leri provider-neutral kalir.
+6. Privacy audit: mevcut tracked files ve ulasilabilir Git gecmisi makineye ozel mutlak path, kullanici adi, secret ve private state acisindan guvenli bicimde taranir (TASK-0121 kurallari). Secret bulunursa erisim/rotasyon ihtiyaci bildirilir, ham deger gosterilmez. Force push/rebase/history rewrite/tag movement/remote deletion yok.
+
+## Out of scope
+
+- No eski repository silme, uzak repo silme, token iptal, gecmis yeniden yazma (bu prompt yetki VERMEZ).
+- No push, merge, tag, release, publish, deployment, workflow dispatch (ayri acik yetki gerekir).
+- No gercek kullanici ayarlarina yazma; no eski state'e yazma; no izinsiz surec sonlandirma.
+- Kanitlanmamis `silebilirsin` beyanı yok.
+
+## Dependencies
+
+- "TASK-0124" (parity matrisi; neyin tasinacagi buradan okunur).
+- Canli connector kabulu icin "TASK-0125" ile koordinasyon (baglanti saglanmadan GO yok).
+
+## Affected files / expected areas
+
+- Migration/import araclari + docs (yeni dosyalar; mevcut store'lar atomic/validated kalir)
+- `docs/evidence/TASK-0126*` (dry-run onizlemeleri, izole consumer kanitlari, migration checklist, GO/NO-GO raporu; redacted)
+- README/kurulum/upgrade/migration/connector docs + package metadata (tek urun akisi)
+- Privacy tarama raporlari (deger ifsa etmeden; TASK-0121 ile tutarli)
+
+## Acceptance criteria
+
+- [ ] AC-001 Envanter: eski config/state semasi + konumlar + startup/shortcut/registration bagimliliklari redacted listede; secret degeri yok.
+- [ ] AC-002 Migration: dry-run + onizleme + validation + duplicate handling + deny korunmasi + atomic persist + rollback + idempotency fixture'larda green; izin genisletme ve credential rebinding acik onayli.
+- [ ] AC-003 Bagimsizlik: izole packed consumer eski checkout/remote yokken kurulum + build/package/start + native UI + tools/transport sozlesmesini geciyor; static dependency scan eski URL/path sızıntısı gostermiyor.
+- [ ] AC-004 Canli kabul: eski operator STOPPED iken yeni ACKit connector ChatGPT'de version + authorized git status + harmless fixture read + bir denied/native-ask islemi kanitli (mock degil gercek oturum; kullanici-gated tek test turu).
+- [ ] AC-005 GO/NO-GO: A01-A16 kapsayan kanitlarla ayri GO/NO-GO; eksik kriter varsa NO-GO + eksik yaziyor; kullanici eski projeyi silmekte kararli olsa bile kanitlanmamis guvence yok.
+- [ ] AC-006 Gates: focused + full suite, smokes, hygiene/egress, doctor/task-doctor/scan --ci, `git diff --check`; exact-head CI gercekten calismadiysa `CI PASS` yazilmaz.
+
+## Test steps
+
+1. Salt okunur envanter + redaksiyon kontrolu.
+2. Disposable fixture migration: valid/invalid/partial failure/restore/idempotency + dry-run diff.
+3. Izole packed consumer: temp dizin, izole config, eski yol yok, eski remote erisilemez kosulu; build/package/start/status/stop + native `--validate` + broker round-trip.
+4. Canli connector turu (kullanici-gated, tek birlestirilmis tur): tunnel baglan, endpoint/auth, gerekirse plugin reconnect/tools refresh, `ackit_version`, authorized `git status`, harmless read, explicit deny/ask, disconnect/reconnect. Eski MCP baslatma komutu verilmez.
+5. Privacy/hygiene taramasi + GO/NO-GO raporu.
+
+## Security considerations
+
+- Secret/token/raw credential hicbir evidence/log/export'a yazilmaz; redacted tani logu; audit ile diagnostic ayri.
+- Eski token'lar korce tasinmaz; migration izin genisletmesi acik onay ister; fail-closed korunur.
+
+## Risks
+
+- Eski ayarlar silindikten sonra geri alinamaz bilgiler → guvenli yerel backup secenegi acikca belirtilir.
+- Kullanici eski projeyi silmekte kararli olsa bile kanit eksikse GO verilmez; NO-GO + eksik kriter yazilir.
+
+## Rollback plan
+
+- Focused `git revert` newest-first of TASK-0126 commits; disposable fixture dirs silinir; gercek kullanici ayarlari degismedigi icin geri alma gerekmez; TASK-0124/0125 baglantisi korunur; master/remote refs untouched.
+
+## Completion notes
+
+(pending — envanter yolu, migration komutu/GUI akisi, izole consumer kaniti, canli kabul kaniti, GO/NO-GO ve gerekcesi, gates, HEAD buraya yazilacak.)
+
+Dependencies: TASK-0124

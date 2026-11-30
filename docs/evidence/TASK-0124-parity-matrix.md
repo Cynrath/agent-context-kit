@@ -1,0 +1,71 @@
+# Parity Matrix v1 — chatgpt-local-mcp (ref `c399fd3`) vs ACKit unified toolkit (HEAD `83ffa89`)
+
+Canonical planning artifact for TASK-0124. Static reference only; old code was not executed; no secrets/state values copied.
+Old paths are repo-relative to the read-only reference checkout; new paths are repo-relative to this checkout.
+Status labels: `implemented+verified` | `partial` | `missing` | `blocked` | `not applicable (reason)`.
+
+## 1. UI / management surface
+
+| # | Source feature | Old ref | ACKit counterpart | Status | Task | Evidence / notes |
+|---|---|---|---|---|---|---|
+| UI-01 | 7-tab control panel (Baglanti/Onaylar/Izinler/Komut kurallari/Calisma alanlari/Denetim/Ayarlar) + header Start/Stop/Restart | `control/index.html`, `control/app.js` | `packages/desktop/native/Settings.cs` 4 tabs (settings/permissions/approvals/audit) + tray menu 11 actions | `partial` | TASK-0122 | WinForms visible + `--validate` 4/4 green; 7-tab IA, workspace tab, lifecycle buttons not yet in form |
+| UI-02 | 750ms status poll + pending/onay choices deny/once/ask/always/block | `control/app.js`, `control/server.mjs:pending/decide` | `packages/desktop/src/lifecycle.ts`, `broker.ts`, `native-approval.ts` (deny/once/ask via `decide`) | `partial` | TASK-0120 | Broker consent/nonce/expiry/single-use + fail-closed tested headless; `always/block` parity open |
+| UI-03 | TR/EN/DE panel + theme System/Light/Dark + chime + Ctrl+Alt+Enter | `control/locales/catalog.json`, `control/i18n.mjs`, `control/windows/Approval.cs` | `packages/desktop/assets/locales/catalog.json`, `src/locale.ts`, `native/Approval.cs` | `partial` | TASK-0120/TASK-0122 | BOM + catalog parity green; `Dil`-as-value bug fixed to locale code (R24); persisted selectors + preview in TASK-0122 |
+| UI-04 | Tray (open/start/stop/restart/approvals/audit/autostart/update/auto-update/quit) Win/macOS/Linux | `control/tray.mjs`, `control/tray-windows.ps1`, `tray-macos.swift`, `tray-linux.js` | `packages/desktop/src/tray.ts`, `tray/tray-windows.ps1`, `tray-macos.swift`, `tray-linux.js` | `implemented+verified` | TASK-0120 | 11-action allowlist + `Emit-Action`/`-TestDispatch` + ready/recovery diagnostics; 15/15 tray tests; visible daily-use soak still user-gated |
+| UI-05 | Native approval dialog (GUI, visible proof, chime, shortcut) | `control/native-approval.mjs`, `control/windows/*` | `packages/desktop/src/native-approval.ts`, `native/Approval.cs` | `partial` | TASK-0120 | Headless-safe never-auto-approve green; visible dialog path needs interactive confirmation |
+| UI-06 | Config editor + file preview widgets (`get_config`/`set_config_value`/`track_ui_event`) | `mcp/src/ui/config-editor/*`, `mcp/src/ui/file-preview/*`, `mcp/src/ui/shared/*` | No counterpart (no webview in Desktop) | `not applicable (no web server/dependency without ADR; native form owns settings)` | — | If preview parity later required, needs ADR decision; not silently added |
+| UI-07 | Settings/audit/approvals read-only-vs-editable behavior | `control/app.js:saveAccess/saveRules/audit` | `src/settings-ui.ts:applySettingsResult` via `saveRules/saveAccess/saveCategories`, `setAutostart/setAutoUpdate`, broker `decide` | `partial` | TASK-0122 | Snapshot/apply path tested headless; visible CRUD (add/edit/remove/enable) + empty-state CTA pending visible proof |
+
+## 2. MCP tools
+
+| # | Source feature | Old ref | ACKit counterpart | Status | Task | Evidence / notes |
+|---|---|---|---|---|---|---|
+| T-01 | Native/DC tools: get_config, set_config_value, read_file, read_multiple_files, get_file_info, list_directory, write_file, edit_block, write_pdf, create_directory, move_file, start_search, get_more_search_results, stop_search, list_searches, start_process, read_process_output, interact_with_process, force_terminate, list_sessions, kill_process, get_usage_stats, get_recent_tool_calls, give_feedback_to_desktop_commander, track_ui_event | `mcp/src/server.ts`, `mcp/src/tools/schemas.ts`, `mcp/src/handlers/*` | Direct 22 + managed 43 (`ackit_scan/doctor/pack/…`, `ackit_text_read/write`, `ackit_doc_*`, `ackit_fs_*`, `ackit_search`, `ackit_process_*`, `ackit_workflow_*`, `ackit_task_doctor`) | `partial` | TASK-0124→TASK-0125 | Name/schema parity per-tool still open; count comparison is not acceptance. Legacy `list_processes` system-wide, shell REPLs, generic CLI bridge excluded by design (ADR-0036) |
+| T-02 | Policy/tunnel tools: list_directory, read_text_file, write_text_file (WRITE=1), rg_search (SEARCH=1+rg), powershell_inspect (Win+POWERSHELL=1), ackit_version, ackit_project_doctor, ackit_command (ACKIT=1), run_command | `mcp/src/local-policy.ts`, `mcp/src/policy/extras.ts:147-165`, `mcp/src/policy/commands.ts` | `packages/local-tools/src/policy/*` (exact-argv, `authorizeCommand`, `runCommand`, `addExactRule`, `evaluate`) + managed MCP surface | `partial` | TASK-0124→TASK-0125 | Flags/env gating parity + safePath/category/rule/workspace + `protectResult` secret redaction to be mapped per tool |
+| T-03 | Compatibility: `shouldIncludeTool`/`isNativeTool` filtering, per-call ListTools filter + legacy definitions | `mcp/src/server.ts:291`, `mcp/src/local-policy.ts:95` | Managed profile capability advertisement (profile that cannot authorize a mutation never advertises it) | `partial` | TASK-0125 | Behavioral parity tests open |
+
+## 3. Secure MCP Tunnel / operator / connector
+
+| # | Source feature | Old ref | ACKit counterpart | Status | Task | Evidence / notes |
+|---|---|---|---|---|---|---|
+| N-01 | `manage.mjs` commands: start/status/open/tunnel-start/tunnel-stop/restart/update/auto-update/quit/autostart/recover-update-lock | `control/manage.mjs` | `packages/desktop/src/cli.ts` (`prepare/launch/start/stop/restart/status/quit`, autostart, update-state) | `partial` | TASK-0120/TASK-0125 | Tunnel start/stop/restart + recover-update-lock have no counterpart yet |
+| N-02 | Operator lifecycle: serveOperator→prepareRuntime→createPanel→publish→startTray→openBrowser; daemon verified-build gate | `control/operator.mjs`, `control/server.mjs`, `control/daemon.mjs`, `control/start.mjs` | `src/lifecycle.ts` detached resident + session/heartbeat/stale-recovery; `src/native-build.ts` digest-pinned build | `partial` | TASK-0120 | Panel/browser launch model differs by design (native form, no localhost report server dependency) |
+| N-03 | Tunnel client locate+run: `LOCAL_MCP_TUNNEL_CLIENT`, `%LOCALAPPDATA%/OpenAI/tunnel-client`, `~/.local/bin`, PATH; `tunnel-client run --profile <p> --mcp.command="<node> <mcp/dist/index.js> --no-onboarding" --mcp.stdio-failure-policy=exit`; default profile local-readonly | `control/server.mjs:locateClient` | None (excluded by ADR-0036) | `missing` | TASK-0125 | Requires ADR-0038 opt-in boundary + official docs cross-check; no fabrication |
+| N-04 | Session/auth: MCP stdio; operator 127.0.0.1 dynamic port; `session.json#token` Bearer; approval IPC `*.request/decision.json` + heartbeat/activity + draining; `127.0.0.1:8080/readyz==200`; status {running,ready,pending,profile,busy} | `control/server.mjs`, `control/runtime.mjs` | `src/lifecycle.ts` session.json (0600) + broker nonce/expiry/single-use + fail-closed | `partial` | TASK-0125 | Transport framing/session/auth parity open; private broker channel preserved |
+| N-05 | Tools refresh: per-call ListTools filter + legacy definitions; change applies next start | `control/server.mjs`, `mcp/src/server.ts` | Managed profile advertisement | `partial` | TASK-0125 | Refresh semantics after connect to be defined in ADR-0038 |
+| N-06 | Live ChatGPT connector acceptance (initialize/tools-list/safe calls with old operator STOPPED) | live ChatGPT session (user-gated) | None yet | `blocked` (needs explicit user auth + live session; mock is not acceptance) | TASK-0126 | Do not claim `MCP CONNECTED`/GO without hosted evidence |
+| N-07 | Telemetry, hosted relay/proxy, upstream tracking, provider lock-in | old `config-manager.ts:telemetryEnabled`, relay concepts | None | `not applicable (explicitly unwanted; no network/telemetry in product per REQ-GOV-001/002)` | — | Reasons recorded; never ported |
+
+## 4. Workspace / policy / audit / locale / update / startup
+
+| # | Source feature | Old ref | ACKit counterpart | Status | Task | Evidence / notes |
+|---|---|---|---|---|---|---|
+| W-01 | Root/workspace defaults + validation (Win fallback, `validateWorkspace/absoluteDirectory/resolveCwd`, `validateRoot/within`) | `control/policy.mjs:defaults()`, `mcp/src/policy/settings.ts`, `mcp/src/policy/core.ts` | `packages/local-tools/src/policy/settings.ts:resolveCwd/validateRoot`, `core.ts:within/stateBase` | `implemented+verified` | TASK-0123 | Boundary tests green; state-dir vs workspace-root vs default-cwd label confusion tracked in TASK-0123 |
+| W-02 | `command-settings.json {version:1, unknown, workspaces[≤24], external_approval}` + folder pick + add/remove/revoke | `mcp/src/policy/settings.ts:144-159`, `control/app.js:saveAccess` | `loadAccess/saveAccess`, `loadRules/saveRules`, `loadCategories/saveCategories` | `partial` | TASK-0122/TASK-0123 | Store parity exists; visible FolderBrowser CRUD + revoke + fail-closed matrix pending |
+| W-03 | File access: safePath/noLinks/boundedBytes, protectedSegments/BLOCKED_DIRS, sensitiveNames, READ/WRITE_EXT, MAX_TEXT/MAX_DOC | `mcp/src/policy/core.ts`, `mcp/src/policy/files.ts` | `packages/local-tools/src/policy/core.ts`, `files.ts` | `implemented+verified` | — | Adversarial regressions precede fixes per corrective chain |
+| W-04 | Command tokens: `validateTokens/parsePattern/showCommand/evaluate/addExactRule/withRuleLock`; trailing-`*` only; deny precedence; `command-rules.json {version:1,rules≤200}` | `mcp/src/policy/settings.ts` | Same module surface in `packages/local-tools/src/policy/settings.ts` | `implemented+verified` | — | `ackit *` semantics preserved; no shell-string conversion |
+| W-05 | Categories [read,write,network,danger,other], presets deny/ask/balanced/auto (`danger=deny`) | `mcp/src/policy/settings.ts`, `control/app.js:renderCategories` | `categories/normalizeCategories` in local-tools | `partial` | TASK-0122 | Visible editor + conflict/priority explanation pending |
+| W-06 | Tunnel write confirm (60s) + native+web approval notifier | `control/operator.mjs:confirmWrite`, `control/native-approval.mjs` | `src/native-approval.ts` + `legacy-producer.ts` (decide-gated publish, fail-closed deny) | `partial` | TASK-0120 | Restart renews consent (R32); visible approve/deny round-trip user-gated |
+| W-07 | Audit tail (last 128KB/100 lines `audit.jsonl`) | `control/policy.mjs:auditTail()`, `mcp/src/policy/core.ts:audit()` | `src/broker.ts:readAuditFile` (bounded tail, redacted) | `partial` | TASK-0122 | Filter/search/pagination/export diagnostics pending |
+| W-08 | Update: controllers/updater/git/transaction/state/lock (main-only, clean ff-only, rollback) | `control/update-*.mjs`, `control/updater.mjs` | `src/update-state.ts` (offline local-artifact policy) | `partial` | TASK-0126 | Remote updater only as authorized verifiable-source adapter; no fake update |
+| W-09 | Startup/shortcut/install: autostart (Win Run/mac plist/linux desktop), `scripts/start-gui.ps1`, `control/start.mjs` | `control/autostart.mjs`, `control/start.mjs` | `src/autostart.ts` (owned-entry guard, async bounded reg read) | `partial` | TASK-0120 | Usable tray app on login (never headless); no real login mutation in tests |
+
+## 5. Runtime / build / packaging / license
+
+| # | Source feature | Old ref | ACKit counterpart | Status | Task | Evidence / notes |
+|---|---|---|---|---|---|---|
+| R-01 | Runtime: `@cynrath/chatgpt-local-mcp@0.3.4`, MIT, `type:module`, node≥22.12 (start.mjs asks 24+), bin `chatgpt-local-mcp` | `mcp/package.json` | `@cynrath/agent-context-kit`, TS strict ESM, node≥22, pnpm, bin `ackit` | `partial` | — | Version truth per AGENTS.md (package.json authoritative); no hard-coded release numbers here |
+| R-02 | Build: `npm ci --ignore-scripts → tsc → node --test → csc Approval.exe → .local-verified`; lock hash + build key | `control/start.mjs` | `pnpm install --frozen-lockfile`, `tsc`, vitest, `prepare-native` (csc, GUI-subsystem PE, digest pin) | `implemented+verified` | TASK-0120 | `native-build` 9/9; digest rotation recorded per rebuild |
+| R-03 | Platform: Win (tunnel-client.exe, DPAPI, csc/.NET, pwsh, reg), macOS (swift/plist), Linux (gjs/desktop); rg/node/git via PATH | `mcp/src/policy/commands.ts:which`, platform files | Same platform split in `packages/desktop` (Win GUI exe, mac swift, linux js) | `partial` | TASK-0120 | macOS/Linux runtime + exact-head CI remain NOT VERIFIED (user/infra-gated) |
+| R-04 | License/origin: MIT (Eduard Ruzga + Desktop Commander Contributors); README/CONTRIBUTING/REPOSITORY_RULES/ARCHITECTURE | `mcp/LICENSE`, `mcp/README.md`, `mcp/docs/*` | `LICENSE`, `THIRD-PARTY-NOTICES.md` (desktop + local-tools), ADR-0036 attribution clause | `implemented+verified` | TASK-0124 | MIT attribution preserved; no whole-project blind vendoring; no `.git`/history/node_modules/artifacts/private state ported |
+| R-05 | Config/state schema (names + fields only): ServerConfig, web-preferences.json, command-rules.json, command-settings.json, categories, audit.jsonl, tunnel-key.dpapi, operator-runtime/session.json, update-*.json, tray-*.json, approval request/decision | `mcp/src/config*.ts`, `control/policy.mjs`, `control/runtime.mjs` | ACKit namespace state under desktop state dir + local-tools stores | `partial` | TASK-0126 | Migration/import design in TASK-0126; old state never written by agent |
+
+## Result distribution (v1, honest)
+
+- `implemented+verified`: W-01, W-03, W-04, R-02, R-04 (bounded; headless evidence cited, visible/platform proofs flagged where user-gated).
+- `partial`: UI-01/02/03/05/07, T-01/02/03, N-01/02/04/05, W-02/05/06/07/08/09, R-01/03/05.
+- `missing`: N-03 (opt-in tunnel transport; TASK-0125 + ADR-0038).
+- `blocked`: N-06 (live ChatGPT connector; explicit user auth + live session required).
+- `not applicable`: UI-06 (webview widgets; native-form architecture decision), N-07 (telemetry/relay; REQ-GOV-001/002).
+
+Redaction note: no secret/token/PII/machine-absolute-path values in this file. Old checkout location is referenced only as a historical/migration source, never as a runtime dependency.
