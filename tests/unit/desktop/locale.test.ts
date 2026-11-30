@@ -34,6 +34,22 @@ describe("ackit desktop locale catalog (offline, provider-neutral)", () => {
     expect(typeof detectLocale()).toBe("string");
   });
 
+  it("honors ACKIT_DESKTOP_UI_LANGUAGE and rejects unknown overrides", () => {
+    expect(detectLocale({ ACKIT_DESKTOP_UI_LANGUAGE: "tr" })).toBe("tr");
+    expect(detectLocale({ ACKIT_DESKTOP_UI_LANGUAGE: "tr-TR" })).toBe("tr");
+    expect(detectLocale({ ACKIT_DESKTOP_UI_LANGUAGE: "DE" })).toBe("de");
+    expect(detectLocale({ ACKIT_DESKTOP_UI_LANGUAGE: "en_US.UTF-8" })).toBe("en");
+    const baseline = detectLocale({});
+    // Unknown or blank overrides fall through to system detection unchanged.
+    expect(detectLocale({ ACKIT_DESKTOP_UI_LANGUAGE: "xx" })).toBe(baseline);
+    expect(detectLocale({ ACKIT_DESKTOP_UI_LANGUAGE: "" })).toBe(baseline);
+    expect(detectLocale({ ACKIT_DESKTOP_UI_LANGUAGE: "   " })).toBe(baseline);
+    // The override reaches form, tray and approval strings via systemUi/uiFor.
+    expect(uiFor(detectLocale({ ACKIT_DESKTOP_UI_LANGUAGE: "tr" })).strings["Ayarlar"]).toBe(
+      "Ayarlar",
+    );
+  });
+
   it("translates known labels and falls back to the key", () => {
     expect(t("Başlat", uiFor("tr"))).toBe("Başlat");
     expect(t("no.such.key", uiFor("en"))).toBe("no.such.key");

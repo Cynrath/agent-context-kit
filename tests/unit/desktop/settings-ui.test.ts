@@ -466,6 +466,67 @@ describe("ackit desktop native settings UI", () => {
     await tick();
   });
 
+  it("survives ten open/close cycles plus interleaved second opens without locking", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const paths = desktopPaths(stateDir);
+    const reports: string[] = [];
+    const active: { current: ChildProcess | null } = { current: null };
+    const mkSpawn = (f: FakeChild) =>
+      (() => f) as unknown as Exclude<
+        Parameters<typeof launchSettingsForm>[0]["spawnFn"],
+        undefined
+      >;
+    const tabList = ["settings", "permissions", "approvals", "audit"] as const;
+    for (let i = 0; i < 10; i++) {
+      const tab = tabList[i % tabList.length] ?? "settings";
+      const fake = new FakeChild();
+      expect(
+        launchSettingsForm({
+          paths,
+          env: localEnv,
+          platform: "win32",
+          exe: "settings-test-fixture.exe",
+          isGuiExecutable: () => true,
+          tab,
+          active,
+          pending: async () => [],
+          decide: async () => {},
+          report: (m) => void reports.push(m),
+          spawnFn: mkSpawn(fake),
+          focusFn: () => true,
+        }),
+      ).toEqual({ opened: true });
+      // Interleaved duplicate while open must focus, never spawn or lock.
+      if (i % 3 === 0) {
+        const dup = new FakeChild();
+        expect(
+          launchSettingsForm({
+            paths,
+            env: localEnv,
+            platform: "win32",
+            exe: "settings-test-fixture.exe",
+            isGuiExecutable: () => true,
+            tab: "settings",
+            active,
+            pending: async () => [],
+            decide: async () => {},
+            report: (m) => void reports.push(m),
+            spawnFn: mkSpawn(dup),
+            focusFn: () => true,
+          }),
+        ).toEqual({ opened: false });
+        expect(dup.stdinWritten).toBe("");
+      }
+      for (let k = 0; k < 20 && fake.stdinWritten.length === 0; k++) await tick();
+      expect(fake.stdinWritten.length).toBeGreaterThan(0);
+      fake.finish('{"action":"cancel"}', 0);
+      await tick();
+      expect(active.current).toBeNull();
+    }
+    expect(reports.filter((m) => /zaten açık/.test(m)).length).toBeGreaterThan(0);
+    expect(active.current).toBeNull();
+  });
+
   it("surfaces piped stderr detail on malformed child output", async () => {
     const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
     const paths = desktopPaths(stateDir);

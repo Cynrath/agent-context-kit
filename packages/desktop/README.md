@@ -104,6 +104,12 @@ What to expect:
   override (`ACKIT_DESKTOP_UI_CATALOG`) is honored with explicit UTF-8
   decoding. Do not strip the BOM or edit these files with tools that
   drop it — verify with `ValidateOnly` on PowerShell 5.1.
+- UI language is detected from the OS (Windows display language, macOS
+  locale, `$LANG`/`LC_*`) and can be overridden with
+  `ACKIT_DESKTOP_UI_LANGUAGE=tr|en|de` (`tr-TR`/`TR` form also works;
+  unknown values are rejected and fall back to detection). The override
+  applies to the tray helper, the settings form and the approval dialogs;
+  it is read once at resident startup.
 
 ## Layout
 

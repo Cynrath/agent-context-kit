@@ -42,6 +42,18 @@ export function normalizeLocale(value: unknown): string {
 }
 
 export function detectLocale(env: NodeJS.ProcessEnv = process.env): string {
+  // Explicit override wins when it names a known catalog language
+  // (`ACKIT_DESKTOP_UI_LANGUAGE=tr`, also `tr-TR`/`TR` form). Unknown or empty
+  // values are rejected by falling through to system detection, and the
+  // choice is read once at startup (systemUi caches per process).
+  const override = env["ACKIT_DESKTOP_UI_LANGUAGE"];
+  if (typeof override === "string" && override.trim() !== "") {
+    const base = override
+      .trim()
+      .toLowerCase()
+      .split(/[-_.@]/)[0];
+    if (base !== undefined && Object.hasOwn(catalog.languages, base)) return base;
+  }
   if (process.platform === "win32") {
     try {
       const win = env["SystemRoot"] ?? env["SYSTEMROOT"] ?? "C:\\Windows";
