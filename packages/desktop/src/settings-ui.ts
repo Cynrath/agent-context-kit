@@ -190,6 +190,9 @@ export type LaunchSettingsOptions = {
   env?: NodeJS.ProcessEnv;
   /** Injectable for unit tests; production defaults to the real platform. */
   platform?: NodeJS.Platform | string;
+  /** Injectable GUI-exe resolution for unit tests; production resolves and validates the real helper. */
+  exe?: string;
+  isGuiExecutable?: (file: string) => boolean;
   tab: SettingsTab;
   pending: () => Promise<PendingSummary[]>;
   decide: (id: string, choice: ApprovalChoice) => Promise<void>;
@@ -233,8 +236,9 @@ export function launchSettingsForm(options: LaunchSettingsOptions): { opened: bo
     options.report(t("Yalnızca Windows."));
     return { opened: false };
   }
-  const exe = settingsExecutable();
-  if (!isGuiExecutable(exe)) {
+  const exe = options.exe ?? settingsExecutable();
+  const guiCheck = options.isGuiExecutable ?? isGuiExecutable;
+  if (!guiCheck(exe)) {
     options.report(t("Yerel işlem başarısız"));
     return { opened: false };
   }

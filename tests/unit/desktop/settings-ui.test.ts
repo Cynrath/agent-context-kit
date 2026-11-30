@@ -90,6 +90,8 @@ describe("ackit desktop native settings UI", () => {
       paths,
       env: localEnv,
       platform: "win32",
+      exe: "settings-test-fixture.exe",
+      isGuiExecutable: () => true,
       tab: "settings",
       active: { current: null },
       pending: async () => [],
@@ -179,6 +181,8 @@ describe("ackit desktop native settings UI", () => {
       paths,
       env: localEnv,
       platform: "win32",
+      exe: "settings-test-fixture.exe",
+      isGuiExecutable: () => true,
       tab: "permissions",
       active: { current: null },
       pending: async () => [],
@@ -210,6 +214,8 @@ describe("ackit desktop native settings UI", () => {
       paths,
       env: localEnv,
       platform: "win32",
+      exe: "settings-test-fixture.exe",
+      isGuiExecutable: () => true,
       tab: "audit",
       active: { current: null },
       pending: async () => [],
@@ -235,6 +241,8 @@ describe("ackit desktop native settings UI", () => {
       paths,
       env: localEnv,
       platform: "win32",
+      exe: "settings-test-fixture.exe",
+      isGuiExecutable: () => true,
       tab: "settings",
       active: { current: null },
       pending: async () => [],
@@ -267,6 +275,8 @@ describe("ackit desktop native settings UI", () => {
         paths,
         env: localEnv,
         platform: "win32",
+        exe: "settings-test-fixture.exe",
+        isGuiExecutable: () => true,
         tab: "settings",
         active,
         pending: async () => [],
@@ -281,6 +291,8 @@ describe("ackit desktop native settings UI", () => {
         paths,
         env: localEnv,
         platform: "win32",
+        exe: "settings-test-fixture.exe",
+        isGuiExecutable: () => true,
         tab: "permissions",
         active,
         pending: async () => [],
@@ -302,6 +314,8 @@ describe("ackit desktop native settings UI", () => {
       paths,
       env: localEnv,
       platform: "win32",
+      exe: "settings-test-fixture.exe",
+      isGuiExecutable: () => true,
       tab: "settings",
       active: { current: null },
       pending: async () => [],
@@ -309,6 +323,27 @@ describe("ackit desktop native settings UI", () => {
       report: (m) => void reports.push(m),
       spawnFn: (() => {
         throw new Error("nope");
+      }) as unknown as Exclude<Parameters<typeof launchSettingsForm>[0]["spawnFn"], undefined>,
+    });
+    expect(opened).toEqual({ opened: false });
+    expect(reports.length).toBeGreaterThan(0);
+  });
+
+  it("keeps the native form Windows-only when the platform gate fires", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const paths = desktopPaths(stateDir);
+    const reports: string[] = [];
+    const opened = launchSettingsForm({
+      paths,
+      env: localEnv,
+      platform: "darwin",
+      tab: "settings",
+      active: { current: null },
+      pending: async () => [],
+      decide: async () => {},
+      report: (m) => void reports.push(m),
+      spawnFn: (() => {
+        throw new Error("must not spawn off-platform");
       }) as unknown as Exclude<Parameters<typeof launchSettingsForm>[0]["spawnFn"], undefined>,
     });
     expect(opened).toEqual({ opened: false });
