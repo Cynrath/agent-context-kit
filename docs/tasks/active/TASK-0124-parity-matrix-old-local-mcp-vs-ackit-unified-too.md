@@ -3,8 +3,7 @@ id: "TASK-0124"
 title: "Parity matrix old Local MCP vs ACKit unified toolkit"
 status: pending
 schemaVersion: 2
-dependencies:
-  - "TASK-0120"
+dependencies: []
 createdAt: "2026-11-30"
 completedAt: null
 ---
@@ -29,7 +28,7 @@ Eski `chatgpt-local-mcp` (salt okunur referans, rev `c399fd3`) silinmeden once t
 
 ## Dependencies
 
-- "TASK-0120" (P0 broker/tray/settings tabani; matris hedef tarafi bu daldaki gercek davranisa gore yazar).
+- None. (Gerekce Round-39: statik envanter/matris isi TASK-0120'nin kullanici/CI-gated kabulune teknik olarak bagli degil; hedef taraf tree'deki gercek davranisa gore yazildi. Eski bag kaldirildi; final kabul TASK-0114'te.)
 
 ## Affected files / expected areas
 
@@ -71,4 +70,4 @@ Eski `chatgpt-local-mcp` (salt okunur referans, rev `c399fd3`) silinmeden once t
 
 (pending — matris dosya yolu, satir sayisi, durum dagilimi, gates cikti kodlari, HEAD ve redaksiyon notu buraya yazilacak.)
 
-Dependencies: TASK-0120
+Dependencies: none (graph-fix Round-39).

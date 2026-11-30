@@ -4,7 +4,6 @@ title: "Secure MCP Tunnel opt-in transport integration"
 status: pending
 schemaVersion: 2
 dependencies:
-  - "TASK-0120"
   - "TASK-0124"
 createdAt: "2026-11-30"
 completedAt: null
@@ -34,8 +33,7 @@ Eski operatordeki calisan saglayici baglanti yontemini gercek kaynak + guncel re
 
 ## Dependencies
 
-- "TASK-0120" (P0 detached resident, tray publish recovery, restart consent renewal tabani).
-- "TASK-0124" (parity matrisi; hangi araclarin tasinacagi buradan okunur).
+- "TASK-0124" (parity matrisi + P0 lifecycle kodu tree'de. Gerekce Round-39: TASK-0120'nin kalani user/CI-gated oldugu icin teknik onkosul degil; final kabul TASK-0114'te.)
 
 ## Affected files / expected areas
 
@@ -80,4 +78,4 @@ Eski operatordeki calisan saglayici baglanti yontemini gercek kaynak + guncel re
 
 (pending — transport sozlesmesi karari, adapter dosyalari, mock vs canli ayirimi, gates, HEAD buraya yazilacak.)
 
-Dependencies: TASK-0120, TASK-0124
+Dependencies: TASK-0124 (graph-fix Round-39).

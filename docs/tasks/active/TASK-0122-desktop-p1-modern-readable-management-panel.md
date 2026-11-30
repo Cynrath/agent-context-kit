@@ -4,7 +4,7 @@ title: "Desktop P1 modern readable management panel"
 status: pending
 schemaVersion: 2
 dependencies:
-  - "TASK-0120"
+  - "TASK-0124"
 createdAt: "2026-11-30"
 completedAt: null
 ---
@@ -32,7 +32,7 @@ Turn the proven-visible WinForms Settings helper into a modern, readable, truly 
 
 ## Dependencies
 
-- "TASK-0120" (P0 stabilization: visible GUI, focus/tab, diagnostics, tray publish must land first or in parallel without breaking this task's base).
+- "TASK-0124" (parity matrix grounds which behaviors to implement; P0 stabilization code is in-tree per TASK-0120 Round-38 green gates. Gerekce Round-39: TASK-0120'nin kalan kabulu user/CI-gated oldugu icin teknik onkosul degil; final kabul TASK-0114'te.)
 
 ## Affected files / expected areas
 
@@ -43,6 +43,13 @@ Turn the proven-visible WinForms Settings helper into a modern, readable, truly 
 - `packages/desktop/README.md` (native-only + new panel docs where contract changed)
 - `tests/unit/desktop/settings-ui.test.ts`, `tests/unit/desktop/lifecycle.test.ts` + layout/validate regressions
 - `docs/evidence/**` for TASK-0122 (redacted, no machine paths/secrets)
+
+## Implementation checklist
+
+- [ ] Phase 1 — permissions editor layout fix: reproduce the bounds/clipping collapse headlessly, fix Dock/AutoSize/column structure, extend `ValidateLayout()` with real geometry assertions + regression tests (no new selectors yet).
+- [ ] Phase 2 — language/theme selectors + persistence (System/TR/EN/DE + catalog languages), tray/form/approval coherence.
+- [ ] Phase 3 — lifecycle controls (Start/Stop/Restart/Quit/Refresh) + busy-state + typed actions; focus/tab routing; audit/approvals live lists.
+- [ ] Phase 4 — gates + user-gated visible walkthrough (DPI/resize/keyboard); no fabricated proof.
 
 ## Acceptance criteria
 

@@ -4,7 +4,6 @@ title: "Desktop workspace lifecycle scope and integration matrix"
 status: pending
 schemaVersion: 2
 dependencies:
-  - "TASK-0120"
   - "TASK-0122"
 createdAt: "2026-11-30"
 completedAt: null
@@ -32,8 +31,7 @@ Resolve the workspace/authorization confusion and the original unified-toolkit v
 
 ## Dependencies
 
-- "TASK-0120" (P0 broker/tray/settings base)
-- "TASK-0122" (P1 panel hosts the workspace UI)
+- "TASK-0122" (P1 panel hosts the workspace UI; P0 kodu tree'de per TASK-0120 Round-38. Gerekce Round-39: 0120'nin kalani user/CI-gated, teknik onkosul degil; final kabul TASK-0114'te.)
 
 ## Affected files / expected areas
 
