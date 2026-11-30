@@ -66,6 +66,7 @@ export type {
 } from "./lifecycle.js";
 export {
   countPending,
+  defaultMcpEntry,
   desktopCliEntry,
   desktopPaths,
   desktopStateDir,

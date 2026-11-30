@@ -518,6 +518,17 @@ describe("ackit desktop lifecycle (isolated state, owned processes only)", () =>
     }
   });
 
+  it("resolves the MCP entry from the installed layout or reports it missing", async () => {
+    const { existsSync } = await import("node:fs");
+    const { defaultMcpEntry } = await import("../../../packages/desktop/src/lifecycle.js");
+    const built = path.resolve("dist", "mcp", "stdio.js");
+    if (existsSync(built)) {
+      expect(defaultMcpEntry()).toBe(built);
+    } else {
+      expect(defaultMcpEntry()).toBeUndefined();
+    }
+  });
+
   it("quitting the resident never orphans the owned tunnel child", async () => {
     const { EventEmitter } = await import("node:events");
     class FakeTunnelChild extends EventEmitter {

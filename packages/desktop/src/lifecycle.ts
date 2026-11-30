@@ -456,10 +456,9 @@ export type LaunchOptions = {
   report?: (message: string) => void;
   launchSettings?: typeof launchSettingsForm;
   /**
-   * Absolute path of the ACKit MCP stdio entry the tunnel child runs.
-   * Supplied by the host CLI that owns the full installation (the Desktop
-   * package itself ships no MCP server); tunnel connect without it throws
-   * an explicit error instead of guessing a path.
+   * Override for the ACKit MCP stdio entry the tunnel child runs. Defaults
+   * to the installed layout via defaultMcpEntry(); a missing entry fails
+   * tunnel-connect explicitly instead of guessing a path.
    */
   mcpEntry?: string;
 };
@@ -817,9 +816,9 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
     },
     tunnelConnect: async (opts) => {
       if (tunnelHandle) throw new Error("Tunnel already connected; disconnect first");
-      const mcpEntry = options.mcpEntry;
+      const mcpEntry = options.mcpEntry ?? defaultMcpEntry();
       if (!mcpEntry) {
-        throw new Error("MCP entry unresolved for this host; launch via the ACKit CLI");
+        throw new Error("MCP entry unresolved for this installation; prepare the workspace first");
       }
       setTunnel("starting");
       const tunnelReport = (message: string): void => {
@@ -947,6 +946,28 @@ export function desktopCliEntry(): string {
   const adjacent = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "cli.js");
   if (existsSync(adjacent)) return adjacent;
   return path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "dist", "cli.js");
+}
+
+/**
+ * ACKit MCP stdio entry the tunnel child runs. Resolved from the installed
+ * layout with an existence check (the Desktop package ships no MCP server
+ * itself); undefined when absent so callers fail with an explicit error
+ * instead of guessing a path.
+ */
+export function defaultMcpEntry(): string | undefined {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    path.resolve(here, "..", "..", "..", "dist", "mcp", "stdio.js"),
+    path.resolve(here, "..", "mcp", "stdio.js"),
+  ];
+  for (const candidate of candidates) {
+    try {
+      if (existsSync(candidate)) return candidate;
+    } catch {
+      // Keep scanning; absence is reported by the caller.
+    }
+  }
+  return undefined;
 }
 
 export type LaunchDetachedOptions = {
