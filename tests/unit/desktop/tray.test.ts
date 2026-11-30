@@ -203,6 +203,35 @@ describe("ackit desktop tray host", () => {
     }
   });
 
+  it("reports the OS operation and code when state publication fails", async () => {
+    const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const outer = mkdtempSync((await import("node:path")).join(tmpdir(), "ackit-tray-"));
+    try {
+      // Use a file as the state dir so every publish hits ENOTDIR/ENOENT.
+      const fileAsDir = (await import("node:path")).join(outer, "not-a-dir");
+      writeFileSync(fileAsDir, "fixture");
+      const reports: string[] = [];
+      const { child } = fakeHelper();
+      const handle = await startTray({
+        dir: fileAsDir,
+        status: () => ({ ready: true, running: true, busy: false }),
+        action: () => {},
+        report: (m) => void reports.push(m),
+        platform: "win32",
+        startupTimeoutMs: 5000,
+        spawnFn: () => child,
+      });
+      // Allow the immediate publish plus at least one tick to fail.
+      await new Promise((r) => setTimeout(r, 1300));
+      expect(reports.join("\n")).toMatch(/Tray state publication failing/);
+      expect(reports.join("\n")).toMatch(/\(.+:.+\)/);
+      await handle?.stop();
+    } finally {
+      rmSync(outer, { recursive: true, force: true });
+    }
+  });
+
   it("fails closed on helper exit, reporting bounded stderr", async () => {
     const { mkdtempSync, rmSync } = await import("node:fs");
     const { tmpdir } = await import("node:os");

@@ -350,6 +350,150 @@ describe("ackit desktop native settings UI", () => {
     expect(reports.length).toBeGreaterThan(0);
   });
 
+  it("sends the locale code as language, never the display word", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const snap = await settingsSnapshot(desktopPaths(stateDir), localEnv, {
+      initialTab: "settings",
+      pending: async () => [],
+    });
+    expect(["tr", "en", "de"]).toContain(snap.language);
+    expect(snap.language).not.toBe("Dil");
+    expect(snap.language).not.toBe("Language");
+    expect(snap.language).not.toBe("Sprache");
+  });
+
+  it("focuses the owned window on second open instead of silently locking", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const paths = desktopPaths(stateDir);
+    const reports: string[] = [];
+    const active: { current: ChildProcess | null } = { current: null };
+    const mkSpawn = (f: FakeChild) =>
+      (() => f) as unknown as Exclude<
+        Parameters<typeof launchSettingsForm>[0]["spawnFn"],
+        undefined
+      >;
+    const first = new FakeChild();
+    expect(
+      launchSettingsForm({
+        paths,
+        env: localEnv,
+        platform: "win32",
+        exe: "settings-test-fixture.exe",
+        isGuiExecutable: () => true,
+        tab: "settings",
+        active,
+        pending: async () => [],
+        decide: async () => {},
+        report: (m) => void reports.push(m),
+        spawnFn: mkSpawn(first),
+        focusFn: () => true,
+      }),
+    ).toEqual({ opened: true });
+    reports.length = 0;
+    const second = new FakeChild();
+    expect(
+      launchSettingsForm({
+        paths,
+        env: localEnv,
+        platform: "win32",
+        exe: "settings-test-fixture.exe",
+        isGuiExecutable: () => true,
+        tab: "permissions",
+        active,
+        pending: async () => [],
+        decide: async () => {},
+        report: (m) => void reports.push(m),
+        spawnFn: mkSpawn(second),
+        focusFn: () => true,
+      }),
+    ).toEqual({ opened: false });
+    expect(second.stdinWritten).toBe("");
+    expect(reports.join("\n")).toMatch(/zaten açık/);
+    expect(reports.join("\n")).not.toMatch(/başarısız|failed/i);
+    first.finish('{"action":"cancel"}', 0);
+    await tick();
+  });
+
+  it("reports focus failure distinctly instead of claiming success", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const paths = desktopPaths(stateDir);
+    const reports: string[] = [];
+    const active: { current: ChildProcess | null } = { current: null };
+    const first = new FakeChild();
+    launchSettingsForm({
+      paths,
+      env: localEnv,
+      platform: "win32",
+      exe: "settings-test-fixture.exe",
+      isGuiExecutable: () => true,
+      tab: "settings",
+      active,
+      pending: async () => [],
+      decide: async () => {},
+      report: (m) => void reports.push(m),
+      spawnFn: (() => first) as unknown as Exclude<
+        Parameters<typeof launchSettingsForm>[0]["spawnFn"],
+        undefined
+      >,
+      focusFn: () => true,
+    });
+    reports.length = 0;
+    const second = new FakeChild();
+    launchSettingsForm({
+      paths,
+      env: localEnv,
+      platform: "win32",
+      exe: "settings-test-fixture.exe",
+      isGuiExecutable: () => true,
+      tab: "settings",
+      active,
+      pending: async () => [],
+      decide: async () => {},
+      report: (m) => void reports.push(m),
+      spawnFn: (() => second) as unknown as Exclude<
+        Parameters<typeof launchSettingsForm>[0]["spawnFn"],
+        undefined
+      >,
+      focusFn: () => false,
+    });
+    expect(reports.join("\n")).toMatch(/zaten açık/);
+    expect(reports.join("\n")).toMatch(/başarısız|failed|fehlgeschlagen/i);
+    first.finish('{"action":"cancel"}', 0);
+    await tick();
+  });
+
+  it("surfaces piped stderr detail on malformed child output", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const paths = desktopPaths(stateDir);
+    const reports: string[] = [];
+    const fake = new FakeChild() as FakeChild & {
+      stderr: EventEmitter & { setEncoding: () => void };
+    };
+    fake.stderr = Object.assign(new EventEmitter(), { setEncoding: () => {} });
+    launchSettingsForm({
+      paths,
+      env: localEnv,
+      platform: "win32",
+      exe: "settings-test-fixture.exe",
+      isGuiExecutable: () => true,
+      tab: "settings",
+      active: { current: null },
+      pending: async () => [],
+      decide: async () => {},
+      report: (m) => void reports.push(m),
+      spawnFn: (() => fake) as unknown as Exclude<
+        Parameters<typeof launchSettingsForm>[0]["spawnFn"],
+        undefined
+      >,
+    });
+    await tick();
+    fake.stderr.emit("data", "settings failed: FormatException");
+    fake.finish("not json", 0);
+    await tick();
+    expect(reports.join("\n")).toMatch(/başarısız|failed|fehlgeschlagen/i);
+    expect(reports.join(" ")).toContain("FormatException");
+  });
+
   it.runIf(process.platform === "win32" && existsSync(settingsExecutable()))(
     "ships a GUI-subsystem settings executable that validates every tab layout",
     { timeout: 120000 },

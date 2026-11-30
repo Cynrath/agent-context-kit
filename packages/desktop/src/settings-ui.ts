@@ -13,8 +13,9 @@
  * `windowsHide: false`, bounded piped stdio, owned child only.
  */
 
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import path from "node:path";
 import { loadAccess, loadCategories, loadRules, saveRules } from "@cynrath/ackit-local-tools";
 import { setAutostart } from "./autostart.js";
 import { readAuditFile } from "./broker.js";
@@ -116,7 +117,10 @@ export async function settingsSnapshot(
     pending: s.pending,
     autostart: s.autostart,
     autoUpdate: s.updateEnabled,
-    language: ui.strings["language"] ?? ui.language,
+    // Locale code (tr/en/de), never the localized display word. The display
+    // word lives in ui.strings["language"] ("Dil"/"Language"/"Sprache") and
+    // must stay a label; using it as the value rendered "Dil" as the value.
+    language: ui.language,
     accessText: `access: ${access === null ? "default" : "configured"}`,
     categoriesText: `categories: ${Array.isArray(categories) ? categories.length : 0} configured`,
     rules: rules.map((r) => ({
@@ -185,6 +189,8 @@ export async function applySettingsResult(
   return problems;
 }
 
+export type SettingsActive = { current: ChildProcess | null; tab?: SettingsTab };
+
 export type LaunchSettingsOptions = {
   paths: DesktopPaths;
   env?: NodeJS.ProcessEnv;
@@ -202,10 +208,43 @@ export type LaunchSettingsOptions = {
     args: string[],
     options: { env: NodeJS.ProcessEnv; windowsHide: boolean; stdio: ["pipe", "pipe", "pipe"] },
   ) => ChildProcess;
-  active?: { current: ChildProcess | null };
+  active?: SettingsActive;
+  /** Injectable focus probe; production brings the owned window to the front. */
+  focusFn?: (child: ChildProcess) => boolean;
 };
 
-const sharedActive: { current: ChildProcess | null } = { current: null };
+const sharedActive: SettingsActive = { current: null };
+
+/**
+ * Bring an owned settings window to the front (Windows only, best-effort).
+ * Exact argv, no shell, bounded timeout, owned pid only; never touches
+ * foreign processes. Returns true only when the OS reports success.
+ */
+function defaultFocus(child: ChildProcess): boolean {
+  try {
+    if (process.platform !== "win32") return false;
+    const pid = child.pid;
+    if (!Number.isSafeInteger(pid) || (pid as number) < 1) return false;
+    const root = process.env["SystemRoot"] ?? process.env["SYSTEMROOT"] ?? "C:\\Windows";
+    const ps = path.win32.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+    const script =
+      `try { Add-Type -Namespace Ackit -Name Focus -MemberDefinition ` +
+      `' [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd); ` +
+      `[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);' ` +
+      `-ErrorAction Stop; $p = Get-Process -Id ${pid as number} -ErrorAction Stop; ` +
+      `$h = $p.MainWindowHandle; if ($h -eq 0) { exit 2 }; ` +
+      `[void][Ackit.Focus]::ShowWindow($h, 9); ` +
+      `if ([Ackit.Focus]::SetForegroundWindow($h)) { exit 0 } else { exit 1 } } catch { exit 3 }`;
+    const r = spawnSync(ps, ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script], {
+      windowsHide: true,
+      timeout: 5000,
+      encoding: "utf8",
+    });
+    return r.status === 0;
+  } catch {
+    return false;
+  }
+}
 
 function asciiJson(value: unknown): string {
   // ASCII JSON keeps the redirected GUI process protocol independent of console encoding.
@@ -229,7 +268,20 @@ export function launchSettingsForm(options: LaunchSettingsOptions): { opened: bo
     active.current.exitCode === null &&
     active.current.signalCode === null
   ) {
-    options.report(t("Ayarlar zaten açık."));
+    // Single instance: focus the owned window, restore it, and keep the
+    // requested tab visible in the report. Never claim success when focus
+    // fails, and never silently drop unsaved content by force-switching tabs.
+    let focused = false;
+    try {
+      focused = (options.focusFn ?? defaultFocus)(active.current);
+    } catch {
+      focused = false;
+    }
+    if (focused) {
+      options.report(t("Ayarlar zaten açık."));
+    } else {
+      options.report(`${t("Ayarlar zaten açık.")}: ${t("Yerel işlem başarısız")}`);
+    }
     return { opened: false };
   }
   if (platform !== "win32") {
@@ -257,8 +309,12 @@ export function launchSettingsForm(options: LaunchSettingsOptions): { opened: bo
     return { opened: false };
   }
   active.current = child;
+  active.tab = options.tab;
   let output = "";
   let outputTooLarge = false;
+  let stderrTail = "";
+  let snapshotError: string | null = null;
+  let stdinError: string | null = null;
   child.stdout?.setEncoding("utf8");
   child.stdout?.on("data", (chunk: string) => {
     output += chunk;
@@ -271,6 +327,16 @@ export function launchSettingsForm(options: LaunchSettingsOptions): { opened: bo
       }
     }
   });
+  child.stderr?.setEncoding("utf8");
+  child.stderr?.on("data", (chunk: string) => {
+    stderrTail = `${stderrTail}${chunk}`.slice(-2048);
+  });
+  const detailSuffix = (): string => {
+    const raw = snapshotError ?? stdinError ?? stderrTail.trim();
+    if (!raw) return "";
+    // Bounded, single-line, no raw payload dumps.
+    return `: ${raw.replace(/\s+/g, " ").slice(0, 160)}`;
+  };
   const paths = options.paths;
   const decide = options.decide;
   const report = options.report;
@@ -278,7 +344,8 @@ export function launchSettingsForm(options: LaunchSettingsOptions): { opened: bo
     .then((snapshot) => {
       try {
         child.stdin?.end(asciiJson(snapshot), "utf8");
-      } catch {
+      } catch (error) {
+        stdinError = ((error as Error).message ?? "stdin failed").slice(0, 160);
         try {
           child.kill();
         } catch {
@@ -286,29 +353,45 @@ export function launchSettingsForm(options: LaunchSettingsOptions): { opened: bo
         }
       }
     })
-    .catch(() => {
+    .catch((error: unknown) => {
+      snapshotError = (((error as Error).message ?? "snapshot failed") as string).slice(0, 160);
       try {
         child.kill();
       } catch {
         // Owned child cleanup is best-effort.
       }
     });
-  child.on("error", () => {
-    if (active.current === child) active.current = null;
-    report(t("Yerel işlem başarısız"));
+  child.on("error", (error: unknown) => {
+    if (active.current === child) {
+      active.current = null;
+      delete active.tab;
+    }
+    const msg = ((error as Error).message ?? "").replace(/\s+/g, " ").slice(0, 160);
+    report(msg ? `${t("Yerel işlem başarısız")}: ${msg}` : t("Yerel işlem başarısız"));
   });
   child.on("close", () => {
-    if (active.current === child) active.current = null;
+    if (active.current === child) {
+      active.current = null;
+      delete active.tab;
+    }
     void (async () => {
+      if (snapshotError) {
+        report(`${t("Yerel işlem başarısız")}: ${snapshotError}`.slice(0, 200));
+        return;
+      }
+      if (stdinError) {
+        report(`${t("Yerel işlem başarısız")}: ${stdinError}`.slice(0, 200));
+        return;
+      }
       if (outputTooLarge) {
-        report(t("Yerel işlem başarısız"));
+        report(`${t("Yerel işlem başarısız")}${detailSuffix()}`.slice(0, 200));
         return;
       }
       let result: SettingsResult;
       try {
         result = JSON.parse(output.trim()) as SettingsResult;
       } catch {
-        report(t("Yerel işlem başarısız"));
+        report(`${t("Yerel işlem başarısız")}${detailSuffix()}`.slice(0, 200));
         return;
       }
       if (
@@ -316,7 +399,7 @@ export function launchSettingsForm(options: LaunchSettingsOptions): { opened: bo
         typeof result !== "object" ||
         (result.action !== "save" && result.action !== "cancel")
       ) {
-        report(t("Yerel işlem başarısız"));
+        report(`${t("Yerel işlem başarısız")}${detailSuffix()}`.slice(0, 200));
         return;
       }
       if (result.action === "cancel") return;

@@ -425,6 +425,11 @@ internal static class Program {
                 Console.Out.Flush();
                 return 0;
             }
-        } catch { return 1; }
+        } catch (Exception ex) {
+            // Bounded ASCII diagnostic on stderr; Node drains it without
+            // dumping payloads. Type name only: no paths, tokens, or content.
+            try { Console.Error.WriteLine("settings failed: " + ex.GetType().Name); } catch { }
+            return 1;
+        }
     }
 }

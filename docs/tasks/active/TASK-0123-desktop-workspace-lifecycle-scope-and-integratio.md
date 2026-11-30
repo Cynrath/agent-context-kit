@@ -1,0 +1,81 @@
+---
+id: "TASK-0123"
+title: "Desktop workspace lifecycle scope and integration matrix"
+status: pending
+schemaVersion: 2
+dependencies:
+  - "TASK-0120"
+  - "TASK-0122"
+createdAt: "2026-11-30"
+completedAt: null
+---
+
+## Purpose
+
+Resolve the workspace/authorization confusion and the original unified-toolkit vs ADR-0036 scope gap. Separate `ACKIT_DESKTOP_STATE_DIR` (state/IPC root) from managed MCP authorized workspace roots and default cwd in code, UI, docs and tests; wire safe workspace add/remove/revoke via the existing explicit authorization path; and publish an evidence-backed capability matrix (standalone reference vs ACKit Desktop) so hosted-tunnel expectations are decided openly, never faked in the GUI.
+
+## Scope
+
+- Discover and document current cwd/config/store resolution: repo config/store, runtime cwd resolution, `ACKIT_DESKTOP_STATE_DIR` vs `ACKIT_LOCAL_STATE_DIR` vs authorized roots; fix UI labels that conflate them.
+- Native FolderBrowser workspace pick with validation: exists, canonical/realpath, access, current authorization; default-cwd change only inside the authorized root; new-root authorization only via the existing explicit local mechanism (no auto-grant); UNC/reparse/symlink/junction/traversal tested per current policy (no boundary widening).
+- Root removal/revoke + workspace switch: pending/in-flight validity, stale consent fail-closed, atomic/concurrency-aware/validated stores, save/cancel + restart persistence; no silent migration/deletion/overwrite of test or real user state.
+- Capability matrix standalone (`<local-source-checkout>` read-only parity reference) vs ACKit Desktop: UI, config, workspace, transport, permission, notification, update, install, logging, lifecycle — each row implemented/partial/missing/excluded + code/test/ADR ref; hosted tunnel stays excluded per ADR-0036 until an explicit product decision lands; no fake tunnel buttons.
+- Read-only ChatGPT connector `Session terminated` diagnosis: correct standalone instance, registered session PID, expected loopback liveness, disposable-profile stdio initialize/tools/list only if needed; no token/session/secret exfiltration; never stop/reset live standalone processes; GUI fix never gated on connector success.
+- Redaction/privacy: no machine paths, temp state, screenshot secrets, raw logs in git/evidence/exports; TASK-0121 history rules honored (no rewrite/force-push in this task).
+
+## Out of scope
+
+- No push, merge, tag, release, publish, deployment, history rewrite, workflow dispatch, or pnpm/Node changes.
+- No hosted transport, provider credentials, cloud sessions, telemetry, or network product code (REQ-GOV-001/002).
+- No global hotkey, autostart production mutation, or live-install contact.
+- No unrelated release/growth/marketplace tasks; TASK-0114 stays blocked until its own gates pass.
+
+## Dependencies
+
+- "TASK-0120" (P0 broker/tray/settings base)
+- "TASK-0122" (P1 panel hosts the workspace UI)
+
+## Affected files / expected areas
+
+- `packages/desktop/src/settings-ui.ts`, `packages/desktop/src/lifecycle.ts`, `packages/desktop/src/locale.ts` (workspace fields only as needed)
+- `packages/desktop/native/Settings.cs` (workspace section only; P1 owns overall layout)
+- Managed MCP store/config resolution docs + `packages/desktop/README.md` (workspace vs state distinction)
+- `docs/decisions/*` (only if a scope decision is explicitly authorized; otherwise matrix references ADR-0036)
+- `docs/evidence/**` for TASK-0123 (redacted capability matrix + read-only connector notes)
+- Tests: workspace validation/revoke/fail-closed regressions; matrix is docs, not code
+
+## Acceptance criteria
+
+- [ ] AC-001 Separation: state dir, broker dir, default cwd, and authorized roots are distinct concepts in code, UI labels, docs and tests; no UI path conflates state-directory change with cwd change.
+- [ ] AC-002 Workspace safety: add/select/remove/revoke validated (exists/canonical/access/authorization); outside-root default change refused; new roots require explicit authorization; symlink/junction/traversal denied per policy; cancel mutates nothing; restart persists safely.
+- [ ] AC-003 Fail-closed: root removal/revoke invalidates stale consent; pending/in-flight approvals cannot authorize via removed roots; stores atomic + validated; audit reflects changes without secrets.
+- [ ] AC-004 Matrix honesty: capability matrix published with per-row status + refs; hosted tunnel marked excluded per ADR-0036 with open product-decision note; GUI contains no fake tunnel/credential/remote-update affordances.
+- [ ] AC-005 Gates: focused tests green, then standard gates (`install --frozen-lockfile`, lint, format, typecheck, build, full suite, smokes, hygiene, egress, doctor/task-doctor/scan --ci, `git diff --check`); connector notes read-only + redacted; no fabricated proof.
+
+## Test steps
+
+1. Resolution survey: record current env/config/store/cwd precedence from code (no live mutation).
+2. Validation matrix: missing dir, file-not-dir, outside-root, symlink/junction, UNC/traversal, unauthorized root, authorized add/remove/revoke, cancel-no-mutation, restart persistence — all against isolated state + disposable authorize flow.
+3. Consent: pending request against a root, then revoke root, then decide must fail-closed; replay/expiry/late-decision negatives where applicable.
+4. Matrix: fill every row from source (file/test/ADR), mark honestly, link refs; connector check read-only (status/session-pid/loopback, disposable stdio only if justified).
+5. Gates per AC-005 with exit codes/counts/HEAD/platform; redacted evidence only.
+
+## Security considerations
+
+- No auto-grant, no `allow *`, no approval weakening, no shell bypass; explicit authorization path only.
+- Canonical/realpath checks, symlink/junction/traversal denial per policy; atomic validated stores; 0600 + symlink-checked session/state files.
+- No secrets, tokens, session JSON, full user paths, or raw payloads in evidence/logs/exports; redacted local diagnostics only.
+
+## Risks
+
+- Workspace vs state confusion persists → fix labels + docs together with code, not code alone.
+- Scope-creep into hosted transport → hard stop; record decision need instead of implementing.
+- Live standalone disturbance → read-only by default; disposable profiles only; never signal foreign PIDs.
+
+## Rollback plan
+
+- Focused `git revert` newest-first of TASK-0123 commits; remove disposable state dirs; `task doctor` + `git status --short --branch` clean; TASK-0120/0122 linkage unchanged; master/source/live-install/remote refs untouched.
+
+## Completion notes
+
+(pending — record exact resolution findings, validation results, matrix location, connector observations, gates, HEAD, and safe user commands.)

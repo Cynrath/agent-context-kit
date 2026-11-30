@@ -218,13 +218,48 @@ export async function startTray(options: {
     if (closed || updating) return;
     updating = true;
     const tmp = `${file}.tmp`;
+    let op = "write";
     try {
-      await fs.writeFile(tmp, JSON.stringify(trayStatus(await status())), { mode: 0o600 });
-      if (!closed) await fs.rename(tmp, file);
+      const payload = JSON.stringify(trayStatus(await status()));
+      // Bounded single retry for transient Windows sharing/AV races; the
+      // PowerShell reader may hold the file while we rename over it.
+      for (let attempt = 0; ; attempt += 1) {
+        try {
+          op = "write";
+          await fs.writeFile(tmp, payload, { mode: 0o600 });
+          if (!closed) {
+            op = "rename";
+            await fs.rename(tmp, file);
+          }
+          break;
+        } catch (error) {
+          const code = (error as NodeJS.ErrnoException).code ?? "";
+          const transient =
+            code === "EPERM" || code === "EBUSY" || code === "EACCES" || code === "EMFILE";
+          if (transient && attempt === 0 && !closed) {
+            op = "retry-write";
+            await new Promise((r) => setTimeout(r, 50));
+            continue;
+          }
+          (error as { publishOp?: string }).publishOp = op;
+          throw error;
+        }
+      }
       if (publishFailures > 0) publishFailures = 0;
-    } catch {
+    } catch (error) {
       publishFailures += 1;
-      if (publishFailures === 1) report(t("Tray state publication failing; use the CLI"));
+      if (publishFailures === 1) {
+        const err = error as NodeJS.ErrnoException & { publishOp?: unknown };
+        const code = typeof err.code === "string" ? err.code : "unknown";
+        const opTag = typeof err.publishOp === "string" && err.publishOp ? err.publishOp : op;
+        const msg = (err.message ?? "").replace(/\s+/g, " ").slice(0, 120);
+        report(
+          `${t("Tray state publication failing; use the CLI")} (${opTag}:${code})${msg ? ` ${msg}` : ""}`.slice(
+            0,
+            300,
+          ),
+        );
+      }
     } finally {
       await fs.unlink(tmp).catch(() => {});
       updating = false;
