@@ -203,6 +203,69 @@ describe("ackit desktop tray host", () => {
     }
   });
 
+  it.runIf(process.platform === "win32")(
+    "soaks concurrent writer/reader state publication without writer failures",
+    { timeout: 60000 },
+    async () => {
+      // Real Windows PowerShell 5.1 reader (visible tray icon for ~10 s) vs the
+      // Node writer: the exact file-sharing contention the goal question asks
+      // about. No balloons fire (no trayMessage), the icon is removed on stop.
+      const { mkdtempSync, rmSync, readdirSync, readFileSync, existsSync } = await import(
+        "node:fs"
+      );
+      const { tmpdir } = await import("node:os");
+      const dir = mkdtempSync((await import("node:path")).join(tmpdir(), "ackit-tray-soak-"));
+      try {
+        let n = 0;
+        const reports: string[] = [];
+        const handle = await startTray({
+          dir,
+          status: () => {
+            n += 1;
+            return {
+              ready: true,
+              running: true,
+              busy: false,
+              pending: n % 7,
+              autostart: n % 2 === 0,
+            };
+          },
+          action: () => {},
+          report: (m) => void reports.push(m),
+          platform: "win32",
+          startupTimeoutMs: 15000,
+        });
+        expect(await handle?.whenReady).toBe("ready");
+        const names = readdirSync(dir).filter((f) => /^tray-[0-9a-f]+\.json$/.test(f));
+        expect(names).toHaveLength(1);
+        const file = (await import("node:path")).join(dir, names[0] as string);
+        let reads = 0;
+        let valid = 0;
+        const deadline = Date.now() + 10000;
+        while (Date.now() < deadline) {
+          reads += 1;
+          try {
+            JSON.parse(readFileSync(file, "utf8"));
+            valid += 1;
+          } catch {
+            // Counted by the assertion below; never swallowed silently.
+          }
+          await new Promise((r) => setTimeout(r, 250));
+        }
+        await handle?.stop();
+        expect(valid).toBe(reads);
+        expect(reports.filter((m) => m.includes("publication failing"))).toEqual([]);
+        expect(existsSync(file)).toBe(false);
+        // Reader-side transient errors stay visible in reports; the soak only
+        // passes while the helper keeps rendering instead of going stale.
+        const readerErrors = reports.filter((m) => m.includes("helper reported an error")).length;
+        expect(readerErrors).toBeLessThanOrEqual(2);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
   it("reports the OS operation and code when state publication fails", async () => {
     const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
     const { tmpdir } = await import("node:os");
