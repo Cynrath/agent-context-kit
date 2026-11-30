@@ -77,6 +77,56 @@ describe("ackit desktop native approval channel", () => {
     }
   });
 
+  it("surfaces a lost decide race via onError instead of an unhandled rejection", async () => {
+    const items = [item("a".repeat(48)), item("b".repeat(48))];
+    const shown: { id: string; resolve: (c: "deny" | "once") => void }[] = [];
+    const decisions: [string, string][] = [];
+    let errors = 0;
+    const rejections: unknown[] = [];
+    const onUnhandled = (reason: unknown): void => void rejections.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    const notifier = createApprovalNotifier({
+      interval: 60000,
+      pending: async () => [...items],
+      decide: async (id, choice) => {
+        // Simulate the broker losing the race: expiry, sweep, cancel, or a
+        // competing decision resolving first (BROKER_ALREADY_DECIDED).
+        if (id === items[0]?.id) throw new Error("Approval already resolved");
+        decisions.push([id, choice]);
+        const at = items.findIndex((x) => x.id === id);
+        if (at >= 0) items.splice(at, 1);
+      },
+      show: (shownItem) => {
+        let resolve!: (c: "deny" | "once") => void;
+        const result = new Promise<"deny" | "once">((a) => {
+          resolve = a;
+        });
+        shown.push({ id: shownItem.id, resolve });
+        return { result, cancel: () => {} };
+      },
+      onError: () => {
+        errors++;
+      },
+    });
+    try {
+      const pause = () => new Promise((r) => setImmediate(r));
+      await notifier.tick();
+      expect(shown).toHaveLength(1);
+      shown[0]?.resolve("once");
+      await pause();
+      await pause();
+      expect(errors).toBe(1);
+      expect(decisions).toEqual([]);
+      expect(rejections).toEqual([]);
+      items.shift();
+      await notifier.tick();
+      expect(shown).toHaveLength(2);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+      notifier.stop();
+    }
+  });
+
   it.runIf(process.platform !== "win32")("refuses to spawn without a verified helper", () => {
     expect(() => showNativeApproval(item("d".repeat(48)))).toThrow(/preparation/i);
   });

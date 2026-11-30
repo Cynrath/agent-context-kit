@@ -220,7 +220,15 @@ export function createApprovalNotifier(options: {
         .then(
           async (choice) => {
             if (closed || active !== current) return;
-            if ((item.choices as string[]).includes(choice)) await decide(item.id, choice);
+            if (!(item.choices as string[]).includes(choice)) return;
+            // Fail closed: a lost race (expiry, sweep, cancel, or a competing
+            // decision resolving first) must surface via onError, never as an
+            // unhandled rejection and never as an unvalidated approval.
+            try {
+              await decide(item.id, choice);
+            } catch {
+              if (!closed && active === current) onError();
+            }
           },
           () => {
             if (!closed && active === current) onError();
