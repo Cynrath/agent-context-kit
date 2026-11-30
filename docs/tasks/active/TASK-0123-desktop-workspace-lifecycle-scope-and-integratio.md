@@ -1,7 +1,7 @@
 ---
 id: "TASK-0123"
 title: "Desktop workspace lifecycle scope and integration matrix"
-status: pending
+status: active
 schemaVersion: 2
 dependencies:
   - "TASK-0122"
@@ -41,6 +41,12 @@ Resolve the workspace/authorization confusion and the original unified-toolkit v
 - `docs/decisions/*` (only if a scope decision is explicitly authorized; otherwise matrix references ADR-0036)
 - `docs/evidence/**` for TASK-0123 (redacted capability matrix + read-only connector notes)
 - Tests: workspace validation/revoke/fail-closed regressions; matrix is docs, not code
+
+## Implementation checklist
+
+- [x] Phase 1 — snapshot/apply plumbing: workspaces + unknown + external_approval + categories + defaultCwd in snapshot; validated save (new roots need explicit flag), atomic per-store, idempotent. Done 2026-11-30: `ui-prefs`-pattern `workspace-prefs.ts` (defaultCwd always inside authorized roots, else refused/invalid), snapshot carries workspaces/unknown/categories/cwd+validity, apply validates-then-single-save (+explicit new-root confirm gate, silent revoke allowed); `workspace-settings.test.ts` 5/5 + settings-ui 27/27 green; gates green.
+- [ ] Phase 2 — native UI: workspace list + FolderBrowser add/remove, categories combos, cwd picker, explicit new-root confirm, ValidateLayout geometry.
+- [ ] Phase 3 — revoke/consent matrix + restart persistence regressions; docs; user-gated visible walkthrough.
 
 ## Acceptance criteria
 

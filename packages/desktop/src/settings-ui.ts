@@ -16,8 +16,18 @@
 
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { realpath } from "node:fs/promises";
 import path from "node:path";
-import { loadAccess, loadCategories, loadRules, saveRules } from "@cynrath/ackit-local-tools";
+import {
+  type Access,
+  type Decision,
+  loadAccess,
+  loadCategories,
+  loadRules,
+  saveAccess,
+  saveCategories,
+  saveRules,
+} from "@cynrath/ackit-local-tools";
 import { setAutostart } from "./autostart.js";
 import { readAuditFile } from "./broker.js";
 import { type DesktopPaths, status } from "./lifecycle.js";
@@ -26,6 +36,12 @@ import type { ApprovalChoice } from "./native-approval.js";
 import { isGuiExecutable, safeNativeEnv, settingsExecutable } from "./native-build.js";
 import { loadUiPrefs, normalizeUiPrefs, saveUiPrefs } from "./ui-prefs.js";
 import { autoUpdateEnabled, setAutoUpdate } from "./update-state.js";
+import {
+  canonicalWorkspaceDir,
+  loadWorkspaceCwd,
+  resolveDefaultCwd,
+  saveWorkspaceCwd,
+} from "./workspace-prefs.js";
 
 export type SettingsTab = "settings" | "permissions" | "approvals" | "audit";
 
@@ -46,6 +62,17 @@ export type SettingsSnapshot = {
   languageSetting: string;
   /** Effective theme for the form (`"System"` follows the OS registry). */
   theme: string;
+  /** Authorized workspace roots (canonical absolute paths). */
+  workspaces: string[];
+  /** Fallback decision for tools without an exact rule. */
+  unknownDecision: string;
+  externalApproval: boolean;
+  /** Per-category decisions. */
+  categories: Record<string, string>;
+  /** Default working directory (null = none set). */
+  defaultCwd: string | null;
+  /** False when the stored default no longer resolves inside authorized roots. */
+  defaultCwdValid: boolean;
   accessText: string;
   categoriesText: string;
   rules: { id: string; pattern: string; decision: string; enabled: boolean }[];
@@ -75,9 +102,16 @@ export type SettingsResult =
       autoUpdate: boolean;
       rules: unknown;
       decisions: SettingsDecision[];
-      /** Absent (older helper) means keep the current preference. */
+      /** Absent fields (older helper) keep their current values. */
       language?: unknown;
       theme?: unknown;
+      workspaces?: unknown;
+      unknownDecision?: unknown;
+      externalApproval?: unknown;
+      categories?: unknown;
+      defaultCwd?: unknown;
+      /** Must be exactly true to add a root that was not authorized before. */
+      newRootsConfirmed?: unknown;
     }
   | { action: "cancel" };
 
@@ -131,6 +165,20 @@ export async function settingsSnapshot(
     options.pending().catch(() => [] as PendingSummary[]),
     readAuditFile(p.brokerDir, 50).catch(() => [] as string[]),
   ]);
+  const storedCwd = loadWorkspaceCwd(p.stateDir);
+  const resolvedCwd = await resolveDefaultCwd(
+    env,
+    access ?? { version: 1, unknown: "ask", workspaces: [], external_approval: true },
+    storedCwd,
+  ).catch(() => ({ cwd: storedCwd, valid: storedCwd === null }));
+  const categoryMap: Record<string, string> =
+    categories !== null && typeof categories === "object" && !Array.isArray(categories)
+      ? Object.fromEntries(
+          Object.entries(
+            (categories as { categories?: Record<string, unknown> }).categories ?? {},
+          ).map(([k, v]) => [k, typeof v === "string" ? v : "ask"]),
+        )
+      : {};
   const now = Date.now();
   return {
     product: "ACKit Desktop",
@@ -152,6 +200,12 @@ export async function settingsSnapshot(
     theme: stored.theme,
     accessText: `access: ${access === null ? "default" : "configured"}`,
     categoriesText: `categories: ${Array.isArray(categories) ? categories.length : 0} configured`,
+    workspaces: access === null ? [] : [...access.workspaces],
+    unknownDecision: access === null ? "ask" : access.unknown,
+    externalApproval: access === null ? true : access.external_approval,
+    categories: categoryMap,
+    defaultCwd: resolvedCwd.cwd,
+    defaultCwdValid: resolvedCwd.valid,
     rules: rules.map((r) => ({
       id: r.id,
       pattern: r.pattern,
@@ -232,6 +286,94 @@ export async function applySettingsResult(
     await saveRules(env, result.rules);
   } catch (error) {
     problems.push(`rules: ${(error as Error).message}`.slice(0, 180));
+  }
+  // Authoritative workspace roots + unknown decision + external approval.
+  // Everything is validated before anything is written; the single
+  // saveAccess call keeps the store atomic. Roots that were not authorized
+  // before require explicit confirmation (no silent grants).
+  try {
+    if (
+      result.workspaces !== undefined ||
+      result.unknownDecision !== undefined ||
+      result.externalApproval !== undefined
+    ) {
+      const current: Access =
+        (await loadAccess(env).catch(() => null)) ??
+        ({ version: 1, unknown: "ask", workspaces: [], external_approval: true } as Access);
+      const unknown: Decision =
+        result.unknownDecision === undefined
+          ? current.unknown
+          : (result.unknownDecision as Decision);
+      if (unknown !== "allow" && unknown !== "ask" && unknown !== "deny") {
+        throw new Error("Unknown fallback decision");
+      }
+      const externalApproval =
+        result.externalApproval === undefined ? current.external_approval : result.externalApproval;
+      if (typeof externalApproval !== "boolean") throw new Error("Invalid external approval flag");
+      let workspaces = current.workspaces;
+      if (result.workspaces !== undefined) {
+        if (!Array.isArray(result.workspaces)) throw new Error("Invalid workspaces list");
+        const canonical: string[] = [];
+        for (let i = 0; i < result.workspaces.length; i++) {
+          try {
+            canonical.push(await canonicalWorkspaceDir(env, result.workspaces[i]));
+          } catch {
+            throw new Error(`Invalid workspace entry ${i}`);
+          }
+        }
+        const known = new Set<string>();
+        for (const w of current.workspaces) {
+          try {
+            const c = await realpath(w as string);
+            known.add(process.platform === "win32" ? c.toLowerCase() : c);
+          } catch {
+            // Unresolvable stored roots stay comparable by their raw form.
+            known.add(process.platform === "win32" ? String(w).toLowerCase() : String(w));
+          }
+        }
+        const fresh = canonical.filter((c) => {
+          const key = process.platform === "win32" ? c.toLowerCase() : c;
+          if (known.has(key)) return false;
+          known.add(key);
+          return true;
+        });
+        if (fresh.length > 0 && result.newRootsConfirmed !== true) {
+          throw new Error("New workspaces need explicit confirmation");
+        }
+        workspaces = canonical;
+      }
+      await saveAccess(env, {
+        version: 1,
+        unknown,
+        workspaces,
+        external_approval: externalApproval,
+      });
+    }
+  } catch (error) {
+    problems.push(`workspaces: ${(error as Error).message}`.slice(0, 180));
+  }
+  // Category presets/decisions ride on the validated store; one atomic save.
+  try {
+    if (result.categories !== undefined) {
+      await saveCategories(env, { version: 1, categories: result.categories });
+    }
+  } catch (error) {
+    problems.push(`categories: ${(error as Error).message}`.slice(0, 180));
+  }
+  // Default cwd must resolve inside the CURRENT authorized roots (after any
+  // workspace change above); null clears it. Outside roots is always refused.
+  try {
+    if (result.defaultCwd !== undefined) {
+      const effective: Access =
+        (await loadAccess(env).catch(() => null)) ??
+        ({ version: 1, unknown: "ask", workspaces: [], external_approval: true } as Access);
+      const raw = result.defaultCwd === "" ? null : result.defaultCwd;
+      if (raw !== null && typeof raw !== "string")
+        throw new Error("Invalid default working directory");
+      await saveWorkspaceCwd(p.stateDir, env, effective, raw as string | null);
+    }
+  } catch (error) {
+    problems.push(`default cwd: ${(error as Error).message}`.slice(0, 180));
   }
   for (const d of decisions) {
     try {

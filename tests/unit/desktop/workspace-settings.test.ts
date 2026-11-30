@@ -1,0 +1,252 @@
+import { realpathSync } from "node:fs";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  applySettingsResult,
+  type SettingsResult,
+  settingsSnapshot,
+} from "../../../packages/desktop/src/settings-ui.js";
+import { loadWorkspaceCwd } from "../../../packages/desktop/src/workspace-prefs.js";
+
+function scratchRoot(): string {
+  // Policy roots reject home-nested paths by design (and on Windows the
+  // AppData containment of tmpdir()), so tests use a runner-provided or
+  // machine-local base outside the user profile. Never hard-code a drive;
+  // override with ACKIT_TEST_SCRATCH on exotic hosts.
+  const raw = (() => {
+    const override = process.env["ACKIT_TEST_SCRATCH"];
+    if (override) return override;
+    if (process.platform === "win32") {
+      const runnerTemp = process.env["RUNNER_TEMP"];
+      if (runnerTemp) return runnerTemp;
+      return path.join(path.parse(tmpdir()).root, "Users", "Public");
+    }
+    return tmpdir();
+  })();
+  try {
+    return realpathSync(raw);
+  } catch {
+    return raw;
+  }
+}
+
+describe("ackit desktop workspace and permission settings", () => {
+  let dir = "";
+  let stateDir = "";
+  let fakeAppData = "";
+  let localEnv: NodeJS.ProcessEnv;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(path.join(scratchRoot(), "ackit-ws-"));
+    stateDir = path.join(dir, "state");
+    await mkdir(stateDir, { recursive: true });
+    fakeAppData = await mkdtemp(path.join(scratchRoot(), "ackit-ws-appdata-"));
+    localEnv = {
+      ...process.env,
+      ACKIT_LOCAL_STATE_DIR: path.join(dir, "local-tools"),
+      APPDATA: fakeAppData,
+      LOCALAPPDATA: fakeAppData,
+    };
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+    await rm(fakeAppData, { recursive: true, force: true });
+  });
+
+  async function authorizeRoot(name: string): Promise<string> {
+    const root = path.join(dir, name);
+    await mkdir(root, { recursive: true });
+    return realpathSync(root);
+  }
+
+  async function baseSave(): Promise<Extract<SettingsResult, { action: "save" }>> {
+    const { autostartStatus } = await import("../../../packages/desktop/src/autostart.js");
+    return {
+      action: "save",
+      autostart: await autostartStatus().catch(() => false),
+      autoUpdate: false,
+      rules: [],
+      decisions: [],
+    };
+  }
+
+  it("carries workspaces, unknown decision, categories and default cwd in the snapshot", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const { saveAccess } = await import("@cynrath/ackit-local-tools");
+    const ws1 = await authorizeRoot("ws1");
+    const ws2 = await authorizeRoot("ws2");
+    const cwd = path.join(ws1, "proj");
+    await mkdir(cwd, { recursive: true });
+    await saveAccess(localEnv, {
+      version: 1,
+      unknown: "ask",
+      workspaces: [ws1, ws2],
+      external_approval: true,
+    });
+    const ok = await applySettingsResult(
+      desktopPaths(stateDir),
+      localEnv,
+      { ...(await baseSave()), defaultCwd: cwd },
+      { decide: async () => {} },
+    );
+    expect(ok).toEqual([]);
+    const snap = await settingsSnapshot(desktopPaths(stateDir), localEnv, {
+      initialTab: "settings",
+      pending: async () => [],
+    });
+    expect(new Set(snap.workspaces)).toEqual(new Set([ws1, ws2]));
+    expect(snap.unknownDecision).toBe("ask");
+    expect(snap.externalApproval).toBe(true);
+    expect(snap.categories["danger"]).toBe("deny");
+    expect(snap.defaultCwd).toBe(cwd);
+    expect(snap.defaultCwdValid).toBe(true);
+    expect(snap.defaultCwd).not.toContain("..");
+  });
+
+  it("persists a full workspace set, unknown decision and categories atomically", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const { loadAccess, loadCategories } = await import("@cynrath/ackit-local-tools");
+    const ws1 = await authorizeRoot("ws1");
+    const ws2 = await authorizeRoot("ws2");
+    const paths = desktopPaths(stateDir);
+    const problems = await applySettingsResult(
+      paths,
+      localEnv,
+      {
+        ...(await baseSave()),
+        workspaces: [ws1, ws2],
+        unknownDecision: "deny",
+        externalApproval: false,
+        categories: { read: "allow", write: "ask", network: "deny", danger: "deny", other: "ask" },
+        newRootsConfirmed: true,
+      },
+      { decide: async () => {} },
+    );
+    expect(problems).toEqual([]);
+    const access = await loadAccess(localEnv);
+    expect(new Set(access.workspaces)).toEqual(new Set([ws1, ws2]));
+    expect(access.unknown).toBe("deny");
+    expect(access.external_approval).toBe(false);
+    expect((await loadCategories(localEnv)).categories["read"]).toBe("allow");
+  });
+
+  it("rejects relative, missing, file and out-of-policy paths without writing", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const { loadAccess } = await import("@cynrath/ackit-local-tools");
+    const ws1 = await authorizeRoot("ws1");
+    const paths = desktopPaths(stateDir);
+    const file = path.join(dir, "note.txt");
+    await writeFile(file, "x");
+    for (const bad of ["relative/path", path.join(dir, "missing"), file]) {
+      const problems = await applySettingsResult(
+        paths,
+        localEnv,
+        { ...(await baseSave()), workspaces: [ws1, bad], newRootsConfirmed: true },
+        { decide: async () => {} },
+      );
+      expect(problems.join("\n")).toMatch(/workspaces/i);
+    }
+    expect((await loadAccess(localEnv)).workspaces).toEqual([]);
+    const badDecision = await applySettingsResult(
+      paths,
+      localEnv,
+      { ...(await baseSave()), unknownDecision: "sometimes" },
+      { decide: async () => {} },
+    );
+    expect(badDecision.join("\n")).toMatch(/workspaces/i);
+    const badCategories = await applySettingsResult(
+      paths,
+      localEnv,
+      { ...(await baseSave()), categories: { read: "sometimes" } },
+      { decide: async () => {} },
+    );
+    expect(badCategories.join("\n")).toMatch(/categories/i);
+  });
+
+  it("requires explicit confirmation for new roots and allows silent revoke", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const { loadAccess } = await import("@cynrath/ackit-local-tools");
+    const ws1 = await authorizeRoot("ws1");
+    const ws2 = await authorizeRoot("ws2");
+    const paths = desktopPaths(stateDir);
+    const seed = await applySettingsResult(
+      paths,
+      localEnv,
+      { ...(await baseSave()), workspaces: [ws1], newRootsConfirmed: true },
+      { decide: async () => {} },
+    );
+    expect(seed).toEqual([]);
+    const unconfirmed = await applySettingsResult(
+      paths,
+      localEnv,
+      { ...(await baseSave()), workspaces: [ws1, ws2] },
+      { decide: async () => {} },
+    );
+    expect(unconfirmed.join("\n")).toMatch(/confirm/i);
+    expect((await loadAccess(localEnv)).workspaces).toEqual([ws1]);
+    const confirmed = await applySettingsResult(
+      paths,
+      localEnv,
+      { ...(await baseSave()), workspaces: [ws1, ws2], newRootsConfirmed: true },
+      { decide: async () => {} },
+    );
+    expect(confirmed).toEqual([]);
+    // Revoking (narrowing) never needs confirmation.
+    const revoked = await applySettingsResult(
+      paths,
+      localEnv,
+      { ...(await baseSave()), workspaces: [ws1] },
+      { decide: async () => {} },
+    );
+    expect(revoked).toEqual([]);
+    expect((await loadAccess(localEnv)).workspaces).toEqual([ws1]);
+  });
+
+  it("rejects a default cwd outside authorized roots and flags stale defaults", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const ws1 = await authorizeRoot("ws1");
+    const outside = await authorizeRoot("outside");
+    const inside = path.join(ws1, "proj");
+    await mkdir(inside, { recursive: true });
+    const paths = desktopPaths(stateDir);
+    const seed = await applySettingsResult(
+      paths,
+      localEnv,
+      { ...(await baseSave()), workspaces: [ws1], newRootsConfirmed: true },
+      { decide: async () => {} },
+    );
+    expect(seed).toEqual([]);
+    const denied = await applySettingsResult(
+      paths,
+      localEnv,
+      { ...(await baseSave()), defaultCwd: outside },
+      { decide: async () => {} },
+    );
+    expect(denied.join("\n")).toMatch(/default cwd/i);
+    expect(loadWorkspaceCwd(stateDir)).toBeNull();
+    const ok = await applySettingsResult(
+      paths,
+      localEnv,
+      { ...(await baseSave()), defaultCwd: inside },
+      { decide: async () => {} },
+    );
+    expect(ok).toEqual([]);
+    expect(loadWorkspaceCwd(stateDir)).toBe(inside);
+    // Revoking the root that holds the default invalidates it in the snapshot.
+    const revoked = await applySettingsResult(
+      paths,
+      localEnv,
+      { ...(await baseSave()), workspaces: [] },
+      { decide: async () => {} },
+    );
+    expect(revoked).toEqual([]);
+    const snap = await settingsSnapshot(desktopPaths(stateDir), localEnv, {
+      initialTab: "settings",
+      pending: async () => [],
+    });
+    expect(snap.defaultCwdValid).toBe(false);
+  });
+});

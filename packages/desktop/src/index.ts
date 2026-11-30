@@ -148,3 +148,11 @@ export {
   setAutoUpdate,
 } from "./update-state.js";
 export { deleteSealed, hasSealed, loadSealed, saveSealed } from "./vault.js";
+export {
+  canonicalWorkspaceDir,
+  insideRoots,
+  loadWorkspaceCwd,
+  resolveDefaultCwd,
+  saveWorkspaceCwd,
+  WORKSPACE_PREFS_FILE,
+} from "./workspace-prefs.js";
