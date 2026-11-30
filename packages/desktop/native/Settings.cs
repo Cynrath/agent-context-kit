@@ -170,7 +170,11 @@ internal sealed class SettingsForm : Form {
         AcceptButton = save;
         CancelButton = cancel;
         SettingsTheme.Apply(this, useDark, useHigh);
-        Shown += (o, e) => { WasShown = true; Activate(); };
+        Shown += (o, e) => {
+            WasShown = true;
+            Activate();
+            try { Console.WriteLine("shown"); Console.Out.Flush(); } catch { }
+        };
     }
 
     void DrawTabHeader(object sender, DrawItemEventArgs e) {

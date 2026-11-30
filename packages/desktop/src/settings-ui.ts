@@ -10,7 +10,8 @@
  * without partial silent application where the store allows it.
  *
  * No network, no hosted transport, no shell interpolation: exact argv,
- * `windowsHide: false`, bounded piped stdio, owned child only.
+ * `windowsHide: false`, bounded piped stdio, a single `shown` visibility
+ * handshake line, owned child only.
  */
 
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
@@ -212,6 +213,11 @@ export type LaunchSettingsOptions = {
   tab: SettingsTab;
   /** Native theme override; defaults to System (OS registry). Light/Dark are honored by the form. */
   theme?: "System" | "Light" | "Dark";
+  /**
+   * Bounded wait for the form's `shown` handshake line before a silent child
+   * is treated as never-visible and killed. Defaults to 30000; tests inject less.
+   */
+  startupTimeoutMs?: number;
   pending: () => Promise<PendingSummary[]>;
   decide: (id: string, choice: ApprovalChoice) => Promise<void>;
   report: (message: string) => void;
@@ -324,22 +330,70 @@ export function launchSettingsForm(options: LaunchSettingsOptions): { opened: bo
   active.current = child;
   active.tab = options.tab;
   let output = "";
+  let lineBuffer = "";
+  let sawShown = false;
+  let startupTimedOut = false;
   let outputTooLarge = false;
   let stderrTail = "";
   let snapshotError: string | null = null;
   let stdinError: string | null = null;
-  child.stdout?.setEncoding("utf8");
-  child.stdout?.on("data", (chunk: string) => {
-    output += chunk;
-    if (output.length > 65536) {
-      outputTooLarge = true;
-      try {
-        child.kill();
-      } catch {
-        // Owned child cleanup is best-effort.
+  const killOwned = (): void => {
+    try {
+      child.kill();
+    } catch {
+      // Owned child cleanup is best-effort.
+    }
+  };
+  // The form proves visibility with one `shown` line; it is consumed here so
+  // the result parser only ever sees the single-line JSON document.
+  const noteLine = (line: string): void => {
+    if (line === "shown") {
+      sawShown = true;
+      if (startupTimer !== null) {
+        clearTimeout(startupTimer);
+        startupTimer = null;
+      }
+      return;
+    }
+    if (line !== "") {
+      output += `${line}\n`;
+      if (output.length > 65536) {
+        outputTooLarge = true;
+        killOwned();
       }
     }
+  };
+  child.stdout?.setEncoding("utf8");
+  child.stdout?.on("data", (chunk: string) => {
+    lineBuffer += chunk;
+    if (lineBuffer.length > 131072) {
+      outputTooLarge = true;
+      killOwned();
+      return;
+    }
+    let newline = lineBuffer.indexOf("\n");
+    while (newline >= 0) {
+      noteLine(lineBuffer.slice(0, newline).trim());
+      lineBuffer = lineBuffer.slice(newline + 1);
+      newline = lineBuffer.indexOf("\n");
+    }
   });
+  // Process started != form shown: a GUI child that never proves visibility
+  // is killed and reported instead of lingering as a headless zombie.
+  const startupTimeoutMs = options.startupTimeoutMs ?? 30000;
+  let startupTimer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
+    startupTimer = null;
+    if (
+      !sawShown &&
+      active.current === child &&
+      child.exitCode === null &&
+      child.signalCode === null
+    ) {
+      startupTimedOut = true;
+      killOwned();
+    }
+  }, startupTimeoutMs);
+  if (typeof startupTimer.unref === "function") startupTimer.unref();
   child.stderr?.setEncoding("utf8");
   child.stderr?.on("data", (chunk: string) => {
     stderrTail = `${stderrTail}${chunk}`.slice(-2048);
@@ -383,10 +437,22 @@ export function launchSettingsForm(options: LaunchSettingsOptions): { opened: bo
     report(msg ? `${t("Yerel işlem başarısız")}: ${msg}` : t("Yerel işlem başarısız"));
   });
   child.on("close", () => {
+    if (startupTimer !== null) {
+      clearTimeout(startupTimer);
+      startupTimer = null;
+    }
     if (active.current === child) {
       active.current = null;
       delete active.tab;
     }
+    // A result written without a trailing newline still counts.
+    const tail = lineBuffer.trim();
+    lineBuffer = "";
+    if (tail !== "" && tail !== "shown") output += tail;
+    else if (tail === "shown") sawShown = true;
+    const shownFallback = sawShown
+      ? "settings window closed without a result"
+      : "settings window never became visible";
     void (async () => {
       if (snapshotError) {
         report(`${t("Yerel işlem başarısız")}: ${snapshotError}`.slice(0, 200));
@@ -400,11 +466,16 @@ export function launchSettingsForm(options: LaunchSettingsOptions): { opened: bo
         report(`${t("Yerel işlem başarısız")}${detailSuffix()}`.slice(0, 200));
         return;
       }
+      if (startupTimedOut && output.trim() === "") {
+        report(`${t("Yerel işlem başarısız")}: settings window did not appear`.slice(0, 200));
+        return;
+      }
       let result: SettingsResult;
       try {
         result = JSON.parse(output.trim()) as SettingsResult;
       } catch {
-        report(`${t("Yerel işlem başarısız")}${detailSuffix()}`.slice(0, 200));
+        const suffix = detailSuffix() || `: ${shownFallback}`;
+        report(`${t("Yerel işlem başarısız")}${suffix}`.slice(0, 200));
         return;
       }
       if (
@@ -412,7 +483,8 @@ export function launchSettingsForm(options: LaunchSettingsOptions): { opened: bo
         typeof result !== "object" ||
         (result.action !== "save" && result.action !== "cancel")
       ) {
-        report(`${t("Yerel işlem başarısız")}${detailSuffix()}`.slice(0, 200));
+        const suffix = detailSuffix() || `: ${shownFallback}`;
+        report(`${t("Yerel işlem başarısız")}${suffix}`.slice(0, 200));
         return;
       }
       if (result.action === "cancel") return;

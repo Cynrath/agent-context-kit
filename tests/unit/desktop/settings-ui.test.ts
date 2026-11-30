@@ -588,6 +588,91 @@ describe("ackit desktop native settings UI", () => {
     }
   });
 
+  it("consumes the shown handshake line before applying the result", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const paths = desktopPaths(stateDir);
+    const reports: string[] = [];
+    const fake = new FakeChild();
+    launchSettingsForm({
+      paths,
+      env: localEnv,
+      platform: "win32",
+      exe: "settings-test-fixture.exe",
+      isGuiExecutable: () => true,
+      tab: "settings",
+      active: { current: null },
+      pending: async () => [],
+      decide: async () => {},
+      report: (m) => void reports.push(m),
+      spawnFn: (() => fake) as unknown as Exclude<
+        Parameters<typeof launchSettingsForm>[0]["spawnFn"],
+        undefined
+      >,
+    });
+    await tick();
+    fake.stdout.emit("data", "shown\n");
+    fake.finish('{"action":"cancel"}', 0);
+    await tick();
+    expect(reports).toEqual([]);
+  });
+
+  it("reports a distinct diagnostic when the form never becomes visible", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const paths = desktopPaths(stateDir);
+    const reports: string[] = [];
+    const fake = new FakeChild();
+    launchSettingsForm({
+      paths,
+      env: localEnv,
+      platform: "win32",
+      exe: "settings-test-fixture.exe",
+      isGuiExecutable: () => true,
+      tab: "settings",
+      active: { current: null },
+      pending: async () => [],
+      decide: async () => {},
+      report: (m) => void reports.push(m),
+      spawnFn: (() => fake) as unknown as Exclude<
+        Parameters<typeof launchSettingsForm>[0]["spawnFn"],
+        undefined
+      >,
+    });
+    await tick();
+    fake.finish("", 0);
+    await tick();
+    await tick();
+    expect(reports.join("\n")).toMatch(/never became visible/);
+  });
+
+  it("kills a child that never shows within the startup timeout", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const paths = desktopPaths(stateDir);
+    const reports: string[] = [];
+    const fake = new FakeChild();
+    launchSettingsForm({
+      paths,
+      env: localEnv,
+      platform: "win32",
+      exe: "settings-test-fixture.exe",
+      isGuiExecutable: () => true,
+      tab: "settings",
+      active: { current: null },
+      pending: async () => [],
+      decide: async () => {},
+      report: (m) => void reports.push(m),
+      spawnFn: (() => fake) as unknown as Exclude<
+        Parameters<typeof launchSettingsForm>[0]["spawnFn"],
+        undefined
+      >,
+      startupTimeoutMs: 200,
+    });
+    await new Promise((r) => setTimeout(r, 450));
+    expect(fake.killResult).toBe(true);
+    fake.emit("close", 1);
+    await tick();
+    expect(reports.join(" ")).toContain("did not appear");
+  });
+
   it.runIf(process.platform === "win32" && existsSync(settingsExecutable()))(
     "ships a GUI-subsystem settings executable that validates every tab layout",
     { timeout: 180000 },
