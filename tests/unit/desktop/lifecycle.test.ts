@@ -455,4 +455,128 @@ describe("ackit desktop lifecycle (isolated state, owned processes only)", () =>
     const { lstat } = await import("node:fs/promises");
     await expect(lstat(paths.sessionFile)).rejects.toThrow();
   });
+
+  it("owns one tunnel child with explicit connect, persisted state, and clean disconnect", async () => {
+    const { EventEmitter } = await import("node:events");
+    class FakeTunnelChild extends EventEmitter {
+      exitCode: number | null = null;
+      signalCode: null = null;
+      killed: string[] = [];
+      stdout = Object.assign(new EventEmitter(), { resume: () => {} });
+      stderr = Object.assign(new EventEmitter(), { resume: () => {} });
+      kill(signal?: NodeJS.Signals): boolean {
+        this.killed.push(signal ?? "SIGTERM");
+        this.exitCode = 1;
+        this.emit("exit", 1, null);
+        return true;
+      }
+    }
+    const exe = path.join(dir, "tunnel-client.exe");
+    await writeFile(exe, "fixture");
+    const fakeEnv = {
+      ...process.env,
+      LOCAL_MCP_TUNNEL_CLIENT: exe,
+      PATH: dir,
+      HOME: dir,
+      USERPROFILE: dir,
+    };
+    const ctrl = await launch({
+      stateDir,
+      env: fakeEnv,
+      noTray: true,
+      mcpEntry: path.join(dir, "mcp-stdio.js"),
+    });
+    try {
+      expect((await ctrl.status()).ui.transport).toBe("stopped");
+      const fake = new FakeTunnelChild();
+      const spawnFn = (() => fake) as never;
+      await ctrl.tunnelConnect({ cwd: dir, spawnFn });
+      expect((await ctrl.status()).ui.transport).toBe("running");
+      const { readFile } = await import("node:fs/promises");
+      // Publication is async but ordered; poll briefly for the landed write.
+      let published = { transport: "" };
+      for (let i = 0; i < 40; i++) {
+        try {
+          published = JSON.parse(
+            await readFile(path.join(stateDir, "transport-ui.json"), "utf8"),
+          ) as { transport: string };
+        } catch {
+          // Not written yet; keep polling within the bound.
+        }
+        if (published.transport === "running") break;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      expect(published.transport).toBe("running");
+      await expect(ctrl.tunnelConnect({ cwd: dir, spawnFn })).rejects.toThrow("already connected");
+      await ctrl.tunnelDisconnect();
+      expect((await ctrl.status()).ui.transport).toBe("stopped");
+      expect(fake.killed).toEqual(["SIGTERM"]);
+      await ctrl.stop();
+      expect(fake.killed).toEqual(["SIGTERM"]);
+    } finally {
+      await ctrl.stop();
+    }
+  });
+
+  it("quitting the resident never orphans the owned tunnel child", async () => {
+    const { EventEmitter } = await import("node:events");
+    class FakeTunnelChild extends EventEmitter {
+      exitCode: number | null = null;
+      signalCode: null = null;
+      killed: string[] = [];
+      stdout = Object.assign(new EventEmitter(), { resume: () => {} });
+      stderr = Object.assign(new EventEmitter(), { resume: () => {} });
+      kill(signal?: NodeJS.Signals): boolean {
+        this.killed.push(signal ?? "SIGTERM");
+        this.exitCode = 1;
+        this.emit("exit", 1, null);
+        return true;
+      }
+    }
+    const exe = path.join(dir, "tunnel-client.exe");
+    await writeFile(exe, "fixture");
+    const fakeEnv = {
+      ...process.env,
+      LOCAL_MCP_TUNNEL_CLIENT: exe,
+      PATH: dir,
+      HOME: dir,
+      USERPROFILE: dir,
+    };
+    const ctrl = await launch({
+      stateDir,
+      env: fakeEnv,
+      noTray: true,
+      mcpEntry: path.join(dir, "mcp-stdio.js"),
+    });
+    const fake = new FakeTunnelChild();
+    await ctrl.tunnelConnect({ cwd: dir, spawnFn: (() => fake) as never });
+    expect((await ctrl.status()).ui.transport).toBe("running");
+    await ctrl.stop();
+    expect(fake.killed).toEqual(["SIGTERM"]);
+    expect((await status(desktopPaths(stateDir), fakeEnv)).ui.transport).toBe("stopped");
+  });
+
+  it("reports transport stopped for corrupt files and dead owner pids", async () => {
+    const { spawnSync } = await import("node:child_process");
+    const ctrl = await launch({ stateDir, env: process.env, noTray: true });
+    try {
+      const paths = desktopPaths(stateDir);
+      const live = await status(paths, process.env);
+      expect(live.session?.live).toBe(true);
+      await writeFile(path.join(stateDir, "transport-ui.json"), "{corrupt");
+      expect((await status(paths, process.env)).ui.transport).toBe("stopped");
+      const dead = spawnSync(process.execPath, ["-e", ""], { encoding: "utf8" });
+      expect(dead.status).toBe(0);
+      await new Promise((r) => setTimeout(r, 250));
+      await writeFile(
+        path.join(stateDir, "transport-ui.json"),
+        JSON.stringify({ transport: "running", pid: dead.pid }),
+      );
+      // A `running` claim whose owner pid is dead is reported stopped, never
+      // as a live connection.
+      expect((await status(paths, process.env)).ui.transport).toBe("stopped");
+    } finally {
+      await ctrl.stop();
+    }
+  });
 });

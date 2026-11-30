@@ -54,6 +54,7 @@ export type {
   DesktopController,
   DesktopPaths,
   DesktopStatus,
+  DesktopTransport,
   DesktopTrayUi,
   DesktopUiState,
   DetachedResident,

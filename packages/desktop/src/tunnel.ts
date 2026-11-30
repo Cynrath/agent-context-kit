@@ -42,6 +42,8 @@ export type TunnelState = "stopped" | "starting" | "running" | "failed";
 export type TunnelHandle = {
   /** Current transport state (child-alive = running). */
   state: () => TunnelState;
+  /** Owned child pid (undefined when the spawn failed before fork). */
+  pid: number | undefined;
   /** Resolves once the child is spawned (or failed); never rejects. */
   whenReady: Promise<TunnelState>;
   /** Bounded SIGTERM-then-SIGKILL shutdown of the OWNED child only. */
@@ -249,6 +251,7 @@ export async function connectTunnel(options: TunnelConnectOptions): Promise<Tunn
   };
   return {
     state: () => state,
+    pid: typeof child.pid === "number" ? child.pid : undefined,
     whenReady,
     stop,
   };

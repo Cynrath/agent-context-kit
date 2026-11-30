@@ -54,6 +54,12 @@ import {
   type TrayState,
   type TrayUiState,
 } from "./tray.js";
+import {
+  connectTunnel,
+  type TunnelHandle,
+  type TunnelSpawnFn,
+  type TunnelState,
+} from "./tunnel.js";
 import { loadUiPrefs } from "./ui-prefs.js";
 import {
   acquireUpdateLock,
@@ -268,7 +274,9 @@ export async function countPending(brokerDir: string, now: number = Date.now()):
  * reports `ready: true` alongside `ui.tray: "failed"`.
  */
 export type DesktopTrayUi = TrayUiState | "disabled";
-export type DesktopUiState = { tray: DesktopTrayUi };
+/** Explicit Secure MCP Tunnel transport state; never inferred from broker readiness. */
+export type DesktopTransport = TunnelState;
+export type DesktopUiState = { tray: DesktopTrayUi; transport: DesktopTransport };
 /** In-memory controller status: broker state plus the explicit UI field. */
 export type ControllerStatus = TrayState & { ui: DesktopUiState };
 
@@ -313,6 +321,73 @@ async function readTrayUi(p: DesktopPaths): Promise<DesktopTrayUi | null> {
   }
 }
 
+function tunnelUiFile(p: DesktopPaths): string {
+  return path.join(p.stateDir, "transport-ui.json");
+}
+
+function livePid(pid: unknown): boolean {
+  try {
+    if (!Number.isSafeInteger(pid) || (pid as number) < 1) return false;
+    process.kill(pid as number, 0);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ESRCH") return false;
+    return true;
+  }
+}
+
+async function persistTunnelUi(
+  p: DesktopPaths,
+  transport: DesktopTransport,
+  pid?: number,
+): Promise<void> {
+  try {
+    await mkdir(p.stateDir, { recursive: true, mode: 0o700 });
+    const file = tunnelUiFile(p);
+    const tmp = `${file}.tmp-${randomBytes(6).toString("hex")}`;
+    try {
+      await writeFile(tmp, JSON.stringify(pid === undefined ? { transport } : { transport, pid }), {
+        flag: "wx",
+        mode: 0o600,
+      });
+      await rename(tmp, file);
+    } finally {
+      await unlink(tmp).catch(() => {});
+    }
+  } catch {
+    // Transport publication is best-effort; the in-memory status stays authoritative.
+  }
+}
+
+/**
+ * Fail-closed transport read: unknown files mean stopped, and a `running`
+ * claim whose owner pid is dead is reported as stopped (a crashed resident
+ * can orphan the child; never report a ghost as connected).
+ */
+async function readTunnelUi(p: DesktopPaths): Promise<DesktopTransport> {
+  try {
+    const file = tunnelUiFile(p);
+    const st = await lstat(file);
+    if (!st.isFile() || st.isSymbolicLink() || st.size > 1024) return "stopped";
+    const v = JSON.parse(await readFile(file, "utf8")) as {
+      transport?: unknown;
+      pid?: unknown;
+    };
+    if (
+      v.transport !== "stopped" &&
+      v.transport !== "starting" &&
+      v.transport !== "running" &&
+      v.transport !== "failed"
+    ) {
+      return "stopped";
+    }
+    if (v.transport === "running" && v.pid !== undefined && !livePid(v.pid)) return "stopped";
+    return v.transport;
+  } catch {
+    return "stopped";
+  }
+}
+
 export type DesktopStatus = {
   prepared: boolean;
   stale: string;
@@ -348,8 +423,10 @@ export async function status(
   const running = brokerUp && !paused;
   const pendingCount = session && live ? await countPending(session.brokerDir) : 0;
   // Out-of-process UI state comes only from the resident-published file;
-  // unknown or dead sessions never report tray-ready.
+  // unknown or dead sessions never report tray-ready. Transport defaults to
+  // stopped: it is opt-in and never inferred from broker readiness.
   const tray: DesktopTrayUi = live ? ((await readTrayUi(p)) ?? "starting") : "unavailable";
+  const transport: DesktopTransport = live ? await readTunnelUi(p) : "stopped";
   return {
     prepared: stamp !== null,
     stale,
@@ -365,7 +442,7 @@ export async function status(
     updateEnabled: await autoUpdateEnabled(p.stateDir).catch(() => false),
     update: await readUpdateResult(p.stateDir).catch(() => null),
     session: session ? { pid: session.pid, startedAt: session.startedAt, live } : null,
-    ui: { tray },
+    ui: { tray, transport },
   };
 }
 
@@ -378,6 +455,13 @@ export type LaunchOptions = {
   show?: typeof import("./native-approval.js").showNativeApproval;
   report?: (message: string) => void;
   launchSettings?: typeof launchSettingsForm;
+  /**
+   * Absolute path of the ACKit MCP stdio entry the tunnel child runs.
+   * Supplied by the host CLI that owns the full installation (the Desktop
+   * package itself ships no MCP server); tunnel connect without it throws
+   * an explicit error instead of guessing a path.
+   */
+  mcpEntry?: string;
 };
 
 export type DesktopController = {
@@ -388,6 +472,20 @@ export type DesktopController = {
   status: () => Promise<ControllerStatus>;
   action: (action: TrayAction) => Promise<void>;
   stop: () => Promise<void>;
+  /**
+   * Explicit opt-in tunnel connect/disconnect. Connect requires explicit
+   * parameters every time (nothing auto-reconnects); duplicate connect
+   * throws instead of leaking a second child. `spawnFn` is a test seam;
+   * production always spawns the resolved first-party client.
+   */
+  tunnelConnect: (opts: {
+    profile?: string;
+    cwd: string;
+    root?: string;
+    apiKey?: string;
+    spawnFn?: TunnelSpawnFn;
+  }) => Promise<void>;
+  tunnelDisconnect: () => Promise<void>;
 };
 
 /** Launch the resident approval producer with heartbeat, tray and session IPC. */
@@ -426,6 +524,21 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
   // persisted for out-of-process `status()`; never infer tray-ready from
   // broker-ready.
   let trayUi: DesktopTrayUi = options.noTray ? "disabled" : "starting";
+  // Secure MCP Tunnel transport is owned by this resident exactly like the
+  // tray: one handle, explicit connect/disconnect, persisted for
+  // out-of-process `status()`. Transport is opt-in and stays "stopped"
+  // unless the user explicitly connects; it is never tied to broker
+  // readiness.
+  let tunnelHandle: TunnelHandle | null = null;
+  let tunnel: DesktopTransport = "stopped";
+  // Persisted transitions are serialized: concurrent fire-and-forget writes
+  // could otherwise land out of order (a stale "starting" overwriting
+  // "running"). The queue never rejects; persist itself never throws.
+  let persistTail: Promise<void> = Promise.resolve();
+  const setTunnel = (next: DesktopTransport, pid?: number): void => {
+    tunnel = next;
+    persistTail = persistTail.then(() => persistTunnelUi(p, next, pid)).catch(() => {});
+  };
   const report = options.report ?? (() => {});
   const show = options.show ?? (await import("./native-approval.js")).showNativeApproval;
   const openSettings = options.launchSettings ?? launchSettingsForm;
@@ -559,7 +672,7 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
         updateBusy,
         ...(trayMessage ? { trayMessage } : {}),
         pending: await countPending(p.brokerDir),
-        ui: { tray },
+        ui: { tray, transport: tunnel },
       };
     },
     action: async (action: TrayAction): Promise<void> => {
@@ -702,9 +815,61 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
           return;
       }
     },
+    tunnelConnect: async (opts) => {
+      if (tunnelHandle) throw new Error("Tunnel already connected; disconnect first");
+      const mcpEntry = options.mcpEntry;
+      if (!mcpEntry) {
+        throw new Error("MCP entry unresolved for this host; launch via the ACKit CLI");
+      }
+      setTunnel("starting");
+      const tunnelReport = (message: string): void => {
+        tell(message);
+        if (message === "Tunnel failed" || message.startsWith("Tunnel stopped")) {
+          setTunnel("failed");
+        }
+      };
+      const handle = await connectTunnel({
+        cwd: opts.cwd,
+        profile: opts.profile,
+        root: opts.root,
+        apiKey: opts.apiKey,
+        mcpCommand: { node: process.execPath, entry: mcpEntry },
+        env,
+        spawnFn: opts.spawnFn,
+        report: tunnelReport,
+      }).catch((error: unknown) => {
+        setTunnel("failed");
+        throw error instanceof Error ? error : new Error("Tunnel failed to start");
+      });
+      tunnelHandle = handle;
+      setTunnel("running", handle.pid);
+      try {
+        await handle.whenReady;
+        if (tunnelHandle === handle) {
+          setTunnel(handle.state(), handle.pid);
+        }
+      } catch {
+        // whenReady never rejects; a failed spawn surfaces via report/exit.
+      }
+    },
+    tunnelDisconnect: async () => {
+      const running = tunnelHandle;
+      tunnelHandle = null;
+      if (running) {
+        await running.stop().catch(() => {});
+      }
+      setTunnel("stopped");
+    },
     stop: async () => {
       if (closed) return;
       closed = true;
+      // Owned tunnel first: never orphan the provider child on quit.
+      const ownedTunnel = tunnelHandle;
+      tunnelHandle = null;
+      if (ownedTunnel) {
+        await ownedTunnel.stop().catch(() => {});
+      }
+      setTunnel("stopped");
       producerRunning = false;
       stopHeartbeat();
       notifier.stop();
@@ -724,6 +889,7 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
       await trayHandle?.stop().catch(() => {});
       await closeBroker(handle);
       await unlink(trayUiFile(p)).catch(() => {});
+      await unlink(tunnelUiFile(p)).catch(() => {});
       const session = await readSession(p);
       if (session?.pid === process.pid) {
         await unlink(p.sessionFile).catch(() => {});

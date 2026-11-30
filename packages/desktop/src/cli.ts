@@ -105,6 +105,9 @@ export async function runDesktopCli(
           // Explicit UI field, distinct from broker readiness: never infer
           // tray-ready from broker-ready.
           out(`  tray: ${s.ui.tray}`);
+          // Explicit Secure MCP Tunnel transport state (opt-in; stopped unless
+          // connected through the resident). Never implies broker readiness.
+          out(`  transport: ${s.ui.transport}`);
           out(
             `  native helper: ${s.native.exe ?? "(none, this platform)"} valid=${s.native.valid}`,
           );
