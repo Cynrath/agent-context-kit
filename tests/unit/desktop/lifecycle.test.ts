@@ -263,10 +263,51 @@ describe("ackit desktop lifecycle (isolated state, owned processes only)", () =>
     ).rejects.toThrow(/did not become ready/);
     expect(seen.exe).toBe(process.execPath);
     expect(seen.args).toEqual(["C:\\cli entry\\cli.js", "launch", "--no-tray"]);
-    expect(seen.options).toMatchObject({ detached: true, windowsHide: true, stdio: "ignore" });
+    expect(seen.options).toMatchObject({ detached: true, windowsHide: true });
+    // Detached diagnostics go to a bounded owner-only log, never ignored.
+    expect(seen.options?.["stdio"]).toEqual(["ignore", expect.any(Number), expect.any(Number)]);
     expect(seen.options).not.toHaveProperty("shell");
     const childEnv = (seen.options as { env?: NodeJS.ProcessEnv } | undefined)?.env;
     expect(childEnv?.["ACKIT_DESKTOP_STATE_DIR"]).toBe(spaced);
+    const { existsSync } = await import("node:fs");
+    expect(existsSync(path.join(spaced, "resident.log"))).toBe(true);
+  });
+
+  it("rotates the resident log when it exceeds the bound", async () => {
+    const { statSync } = await import("node:fs");
+    const big = "x".repeat(300000);
+    await mkdir(stateDir, { recursive: true });
+    await writeFile(path.join(stateDir, "resident.log"), big);
+    await expect(
+      launchDetached({
+        stateDir,
+        noTray: true,
+        timeoutMs: 1200,
+        pollMs: 200,
+        spawnFn: () => ({}) as unknown as import("node:child_process").ChildProcess,
+      }),
+    ).rejects.toThrow(/did not become ready/);
+    expect(statSync(path.join(stateDir, "resident.prev.log")).size).toBe(300000);
+    expect(statSync(path.join(stateDir, "resident.log")).size).toBeLessThan(262144);
+  });
+
+  it("falls back to ignored stdio when the resident log cannot be opened", async () => {
+    const blocker = path.join(dir, "blocker");
+    await writeFile(blocker, "not a directory");
+    const seen: { options?: Record<string, unknown> } = {};
+    await expect(
+      launchDetached({
+        stateDir: path.join(blocker, "state"),
+        noTray: true,
+        timeoutMs: 1200,
+        pollMs: 200,
+        spawnFn: (_exe, _args, options) => {
+          seen.options = options as unknown as Record<string, unknown>;
+          return {} as unknown as import("node:child_process").ChildProcess;
+        },
+      }),
+    ).rejects.toThrow(/did not become ready/);
+    expect(seen.options?.["stdio"]).toBe("ignore");
   });
 
   it("builds a verified settings snapshot for open/permissions/audit/approvals", async () => {

@@ -45,6 +45,7 @@ import {
   settingsExecutable,
   staleNativeReason,
 } from "./native-build.js";
+import { closeResidentLog, openResidentLog } from "./resident-log.js";
 import { launchSettingsForm, type SettingsActive, type SettingsTab } from "./settings-ui.js";
 import {
   startTray,
@@ -760,7 +761,12 @@ export type LaunchDetachedOptions = {
   spawnFn?: (
     exe: string,
     args: string[],
-    options: { detached: boolean; windowsHide: boolean; stdio: "ignore"; env: NodeJS.ProcessEnv },
+    options: {
+      detached: boolean;
+      windowsHide: boolean;
+      stdio: "ignore" | ["ignore", number, number];
+      env: NodeJS.ProcessEnv;
+    },
   ) => ChildProcess;
 };
 
@@ -802,12 +808,22 @@ export async function launchDetached(
   }
   const childEnv: NodeJS.ProcessEnv = { ...env, ACKIT_DESKTOP_STATE_DIR: p.stateDir };
   const args = [cliEntry, "launch", ...(options.noTray ? ["--no-tray"] : [])];
-  const child = spawnFn(process.execPath, args, {
-    detached: true,
-    windowsHide: true,
-    stdio: "ignore",
-    env: childEnv,
-  });
+  // The detached child has no terminal: its console output (tray readiness
+  // and failures, action errors) is appended to a bounded owner-only log
+  // instead of vanishing into ignored stdio. The parent fd is closed right
+  // after spawn; the child keeps its own copy.
+  const log = openResidentLog(p.stateDir);
+  let child: ChildProcess;
+  try {
+    child = spawnFn(process.execPath, args, {
+      detached: true,
+      windowsHide: true,
+      stdio: log ? ["ignore", log.fd, log.fd] : "ignore",
+      env: childEnv,
+    });
+  } finally {
+    closeResidentLog(log);
+  }
   void child;
   const deadline = Date.now() + timeoutMs;
   for (;;) {

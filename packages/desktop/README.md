@@ -75,9 +75,13 @@ What to expect:
   `Stop` action (or `stop` while paused) it reports `running: no,
   ready: no` — never falsely ready while paused.
 - `start` (or `launch --detach`) spawns a detached resident with no visible
-  console (`detached:true, windowsHide:true, stdio:ignore`) and returns
+  console (`detached:true, windowsHide:true`) and returns
   only after bounded verified readiness; closing the launching terminal
-  leaves the resident alive (verified by session identity). `stop`
+  leaves the resident alive (verified by session identity). The detached
+  child's console output (tray readiness/failures, action errors) is
+  appended to `resident.log` inside the state directory (owner-only,
+  rotated at 256 KiB to `resident.prev.log`); foreground `launch` prints
+  the same events to the terminal. `stop`
   shuts down the owned resident and tray; stale state is removed only
   for the recorded pid.
 - `launch` (foreground) opens the private broker, starts the native approval
