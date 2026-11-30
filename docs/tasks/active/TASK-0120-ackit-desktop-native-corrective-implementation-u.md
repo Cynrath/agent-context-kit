@@ -236,3 +236,5 @@ Round-17 evidence 2026-11-28 (HEAD `1ca0709`, clean tree): operator-port check â
 Rollback: `git revert` TASK-0120 commits newest-first; remove disposable state dirs; `task doctor` + `git status --short --branch` clean; TASK-0114 linkage unchanged; master/source/live-install/remote refs untouched.
 
 (pending â€” record exact commands, exit codes, counts, observed UI vs outstanding human/platform checks, HEAD, and safe user verification commands; keep TASK-0114 blocked until exact-head CI + visible Windows UI + macOS/Linux runtime evidence pass or authorized scope decisions are recorded through governance.)
+
+Privacy follow-up: redact machine-specific absolute source-checkout paths in this task and the two affected archived task records. Historical commits remain subject to a separate maintainer-approved remediation; no history rewrite performed. Required local doctor and scan gates are pending; acceptance status remains unchanged.
