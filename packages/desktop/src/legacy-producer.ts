@@ -161,10 +161,18 @@ export function startLegacyProducer(options: LegacyProducerOptions): {
       ).result;
       const choice: LegacyDecision =
         native === "once" && (req.choices as string[]).includes("once") ? "once" : "deny";
-      await decide(handle, realId, stored.nonce, choice === "once" ? "once" : "deny").catch(
-        () => {},
-      );
-      await publishDecision(dir, id, choice);
+      // Fail closed: only a broker-validated decision may publish `choice`.
+      // A rejected `decide()` (unknown request, nonce mismatch, expiry,
+      // revoked choice, closed broker) must deny, never publish the
+      // unvalidated `once` the native window returned.
+      let authorized = false;
+      try {
+        await decide(handle, realId, stored.nonce, choice);
+        authorized = true;
+      } catch {
+        authorized = false;
+      }
+      await publishDecision(dir, id, authorized ? choice : "deny");
     } catch {
       await publishDecision(dir, id, "deny");
     } finally {

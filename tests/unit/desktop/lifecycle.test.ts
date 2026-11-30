@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -81,6 +81,84 @@ describe("ackit desktop lifecycle (isolated state, owned processes only)", () =>
       await first.stop();
     }
   });
+
+  it("offers restart on a fresh running resident via the real controller status", async () => {
+    const ctrl = await launch({ stateDir, noTray: true });
+    try {
+      // Regression: `canRestart` was false until the first stop/start cycle,
+      // wrongly disabling the tray Restart item on every fresh launch.
+      const trayState = await ctrl.status();
+      expect(trayState.running).toBe(true);
+      expect(trayState.canRestart).toBe(true);
+    } finally {
+      await ctrl.stop();
+    }
+  });
+
+  it("exposes tray UI state distinctly from broker readiness", async () => {
+    const ctrl = await launch({ stateDir, noTray: true });
+    try {
+      const trayState = await ctrl.status();
+      expect(trayState.ui.tray).toBe("disabled");
+      const s = await status(desktopPaths(stateDir));
+      expect(s.ui.tray).toBe("disabled");
+      expect(s.running).toBe(true);
+      expect(s.ready).toBe(true);
+    } finally {
+      await ctrl.stop();
+    }
+  });
+
+  it("fails closed on stop: heartbeat cleared, legacy halted, in-flight denied", async () => {
+    const ctrl = await launch({ stateDir, noTray: true });
+    try {
+      expect(ctrl.running).toBe(true);
+      const activeFile = path.join(ctrl.brokerDir, "active");
+      const before = (await lstat(activeFile)).mtimeMs;
+      // In-flight broker approval must be denied/cancelled by the stop.
+      const filed = await requestApproval(ctrl.handle, {
+        action: "READ FILE",
+        target: "fixture",
+        choices: ["deny", "once"],
+        expires: Date.now() + 60000,
+      });
+      expect(await countPending(ctrl.brokerDir)).toBe(1);
+      await ctrl.action("stop");
+      expect(ctrl.running).toBe(false);
+      const trayState = await ctrl.status();
+      expect(trayState.running).toBe(false);
+      await expect(filed.result).resolves.toBe("deny");
+      expect(await countPending(ctrl.brokerDir)).toBe(0);
+      // A new legacy file request after the stop must not be serviced:
+      // the legacy loop is halted, so no decision file appears.
+      const id = "d".repeat(48);
+      await writeFile(
+        path.join(ctrl.brokerDir, `${id}.request.json`),
+        JSON.stringify({
+          id,
+          kind: "operation",
+          action: "READ FILE",
+          target: "x",
+          preview: "p",
+          choices: ["deny", "once"],
+          expires: Date.now() + 60000,
+        }),
+      );
+      await new Promise((r) => setTimeout(r, 900));
+      const names = await readdir(ctrl.brokerDir);
+      expect(names.includes(`${id}.decision.json`)).toBe(false);
+      // The heartbeat interval is cleared: the liveness marker stops
+      // advancing past one interval.
+      await new Promise((r) => setTimeout(r, 6000));
+      const after = (await lstat(activeFile)).mtimeMs;
+      expect(after).toBe(before);
+      // Resume works after a fail-closed stop.
+      await ctrl.action("start");
+      expect(ctrl.running).toBe(true);
+    } finally {
+      await ctrl.stop();
+    }
+  }, 30000);
 
   it("keeps pending approvals visible to the producer loop", async () => {
     const ctrl = await launch({ stateDir, noTray: true });

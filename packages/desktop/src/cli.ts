@@ -102,6 +102,9 @@ export async function runDesktopCli(
           out(
             `  running: ${s.running ? "yes" : "no"}  ready: ${s.ready ? "yes" : "no"}  pending: ${s.pending}`,
           );
+          // Explicit UI field, distinct from broker readiness: never infer
+          // tray-ready from broker-ready.
+          out(`  tray: ${s.ui.tray}`);
           out(
             `  native helper: ${s.native.exe ?? "(none, this platform)"} valid=${s.native.valid}`,
           );
@@ -125,7 +128,12 @@ export async function runDesktopCli(
       case "start": {
         const noTray = rest.includes("--no-tray");
         const resident = await launchDetached({ stateDir: paths.stateDir, env, noTray });
-        out(`ACKit Desktop running (detached pid ${resident.pid}). Terminal can be closed.`);
+        const tray = await status(paths, env)
+          .then((s) => s.ui.tray)
+          .catch(() => "unavailable" as const);
+        out(
+          `ACKit Desktop running (detached pid ${resident.pid}). Terminal can be closed. Tray: ${tray}.`,
+        );
         return 0;
       }
       case "launch": {
@@ -133,7 +141,12 @@ export async function runDesktopCli(
         const detach = rest.includes("--detach");
         if (detach) {
           const resident = await launchDetached({ stateDir: paths.stateDir, env, noTray });
-          out(`ACKit Desktop running (detached pid ${resident.pid}). Terminal can be closed.`);
+          const tray = await status(paths, env)
+            .then((s) => s.ui.tray)
+            .catch(() => "unavailable" as const);
+          out(
+            `ACKit Desktop running (detached pid ${resident.pid}). Terminal can be closed. Tray: ${tray}.`,
+          );
           return 0;
         }
         const ctrl = await launch({ stateDir: paths.stateDir, env, noTray, report: out });
@@ -158,7 +171,12 @@ export async function runDesktopCli(
         const noTray = rest.includes("--no-tray");
         if (!(await stopResident(paths, out, err))) return 1;
         const resident = await launchDetached({ stateDir: paths.stateDir, env, noTray });
-        out(`ACKit Desktop running (detached pid ${resident.pid}). Terminal can be closed.`);
+        const tray = await status(paths, env)
+          .then((s) => s.ui.tray)
+          .catch(() => "unavailable" as const);
+        out(
+          `ACKit Desktop running (detached pid ${resident.pid}). Terminal can be closed. Tray: ${tray}.`,
+        );
         return 0;
       }
       case "settings": {

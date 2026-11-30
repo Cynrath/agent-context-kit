@@ -196,6 +196,60 @@ describe("ackit desktop legacy producer (consent file <-> real broker)", () => {
     }
   });
 
+  it("denies when broker validation rejects even though the native window approved once", async () => {
+    const { cancel } = await import("../../../packages/desktop/src/broker.js");
+    const live = handle as BrokerHandle;
+    // Production `service` path via `tick()`: the native window returns
+    // "once", but the broker request is revoked before `decide()` runs, so
+    // `decide()` must reject and the published file must be "deny".
+    const showOnceThenRevoked = (item: { id: string }): ReturnType<typeof showOnce> => {
+      const result = (async (): Promise<"once"> => {
+        await cancel(live, item.id).catch(() => {});
+        return "once";
+      })();
+      return { result, cancel: () => {} };
+    };
+    const producer = startLegacyProducer({
+      dir: brokerDir,
+      handle: live,
+      show: showOnceThenRevoked as typeof showOnce,
+      intervalMs: 60000,
+    });
+    try {
+      const id = "c".repeat(48);
+      await writeFile(
+        path.join(brokerDir, `${id}.request.json`),
+        JSON.stringify({
+          id,
+          kind: "operation",
+          action: "READ FILE",
+          target: "x",
+          preview: "p",
+          choices: ["deny", "once"],
+          expires: Date.now() + 60000,
+        }),
+      );
+      await producer.tick();
+      const start = Date.now();
+      for (;;) {
+        try {
+          const body = await readFile(path.join(brokerDir, `${id}.decision.json`), "utf8");
+          // Fail-open would publish the unvalidated "once"; fail-closed denies.
+          expect(body).toBe(JSON.stringify({ id, choice: "deny" }));
+          expect(body).not.toContain('"once"');
+          return;
+        } catch (error) {
+          if (error instanceof Error && /persistent|failed|Expected/i.test(error.message))
+            throw error;
+          if (Date.now() - start > 10000) throw new Error("Denied decision file never appeared");
+          await new Promise((r) => setTimeout(r, 50));
+        }
+      }
+    } finally {
+      producer.stop();
+    }
+  });
+
   it("publishes deny when the broker is closed", { timeout: 30000 }, async () => {
     const { closeBroker } = await import("../../../packages/desktop/src/broker.js");
     const closedHandle = handle as BrokerHandle;

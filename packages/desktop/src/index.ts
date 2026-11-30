@@ -10,7 +10,16 @@
  * - tray/shortcut/chime are best-effort by platform with a documented skip.
  */
 
-export { autostartStatus, cliEntry, setAutostart, startupSpec } from "./autostart.js";
+export type { AutostartStatusOptions, RegResult, SetAutostartOptions } from "./autostart.js";
+export {
+  _clearAutostartCacheForTest,
+  autostartStatus,
+  cliEntry,
+  REG_CACHE_TTL_MS,
+  REG_TIMEOUT_MS,
+  setAutostart,
+  startupSpec,
+} from "./autostart.js";
 export type {
   ApprovalRequest,
   BrokerHandle,
@@ -41,9 +50,12 @@ export { runDesktopCli } from "./cli.js";
 export type { LegacyDecision, LegacyProducerOptions } from "./legacy-producer.js";
 export { startLegacyProducer } from "./legacy-producer.js";
 export type {
+  ControllerStatus,
   DesktopController,
   DesktopPaths,
   DesktopStatus,
+  DesktopTrayUi,
+  DesktopUiState,
   DetachedResident,
   LaunchDetachedOptions,
   LaunchOptions,

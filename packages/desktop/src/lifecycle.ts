@@ -23,6 +23,7 @@ import { stateBase } from "@cynrath/ackit-local-tools";
 import { autostartStatus, setAutostart } from "./autostart.js";
 import {
   type BrokerHandle,
+  cancel,
   closeBroker,
   decide,
   isBrokerAvailable,
@@ -45,7 +46,13 @@ import {
   staleNativeReason,
 } from "./native-build.js";
 import { launchSettingsForm, type SettingsTab } from "./settings-ui.js";
-import { startTray, type TrayAction, type TrayState } from "./tray.js";
+import {
+  startTray,
+  type TrayAction,
+  type TrayHandle,
+  type TrayState,
+  type TrayUiState,
+} from "./tray.js";
 import {
   acquireUpdateLock,
   assertUpdateAllowed,
@@ -249,6 +256,61 @@ export async function countPending(brokerDir: string, now: number = Date.now()):
   return count;
 }
 
+/**
+ * Tray UI liveness, distinct from broker `ready`.
+ *
+ * `disabled` means the resident was launched with `--no-tray`; the other
+ * states come from the tray helper handshake (`starting` → `ready`/`failed`)
+ * with `unavailable` for headless/unsupported hosts. This field is never
+ * inferred from broker readiness: a `ready` broker with a failed helper
+ * reports `ready: true` alongside `ui.tray: "failed"`.
+ */
+export type DesktopTrayUi = TrayUiState | "disabled";
+export type DesktopUiState = { tray: DesktopTrayUi };
+/** In-memory controller status: broker state plus the explicit UI field. */
+export type ControllerStatus = TrayState & { ui: DesktopUiState };
+
+function trayUiFile(p: DesktopPaths): string {
+  return path.join(p.stateDir, "tray-ui.json");
+}
+
+async function persistTrayUi(p: DesktopPaths, tray: DesktopTrayUi): Promise<void> {
+  try {
+    await mkdir(p.stateDir, { recursive: true, mode: 0o700 });
+    const file = trayUiFile(p);
+    const tmp = `${file}.tmp-${randomBytes(6).toString("hex")}`;
+    try {
+      await writeFile(tmp, JSON.stringify({ tray }), { flag: "wx", mode: 0o600 });
+      await rename(tmp, file);
+    } finally {
+      await unlink(tmp).catch(() => {});
+    }
+  } catch {
+    // UI publication is best-effort; the in-memory status stays authoritative.
+  }
+}
+
+async function readTrayUi(p: DesktopPaths): Promise<DesktopTrayUi | null> {
+  try {
+    const file = trayUiFile(p);
+    const st = await lstat(file);
+    if (!st.isFile() || st.isSymbolicLink() || st.size > 1024) return null;
+    const v = JSON.parse(await readFile(file, "utf8")) as { tray?: unknown };
+    if (
+      v.tray === "starting" ||
+      v.tray === "ready" ||
+      v.tray === "failed" ||
+      v.tray === "unavailable" ||
+      v.tray === "disabled"
+    ) {
+      return v.tray;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export type DesktopStatus = {
   prepared: boolean;
   stale: string;
@@ -260,6 +322,8 @@ export type DesktopStatus = {
   updateEnabled: boolean;
   update: Awaited<ReturnType<typeof readUpdateResult>>;
   session: { pid: number; startedAt: string; live: boolean } | null;
+  /** Explicit tray UI state; never inferred from broker `ready`. */
+  ui: DesktopUiState;
 };
 
 export async function status(
@@ -281,6 +345,9 @@ export async function status(
   const brokerUp = session ? live && (await isBrokerAvailable(session.brokerDir)) : false;
   const running = brokerUp && !paused;
   const pendingCount = session && live ? await countPending(session.brokerDir) : 0;
+  // Out-of-process UI state comes only from the resident-published file;
+  // unknown or dead sessions never report tray-ready.
+  const tray: DesktopTrayUi = live ? ((await readTrayUi(p)) ?? "starting") : "unavailable";
   return {
     prepared: stamp !== null,
     stale,
@@ -296,6 +363,7 @@ export async function status(
     updateEnabled: await autoUpdateEnabled(p.stateDir).catch(() => false),
     update: await readUpdateResult(p.stateDir).catch(() => null),
     session: session ? { pid: session.pid, startedAt: session.startedAt, live } : null,
+    ui: { tray },
   };
 }
 
@@ -315,7 +383,7 @@ export type DesktopController = {
   brokerDir: string;
   handle: BrokerHandle;
   running: boolean;
-  status: () => Promise<TrayState>;
+  status: () => Promise<ControllerStatus>;
   action: (action: TrayAction) => Promise<void>;
   stop: () => Promise<void>;
 };
@@ -341,11 +409,18 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
   await unlink(p.pausedFile).catch(() => {});
   const handle = await openBroker({ dir: p.brokerDir });
   let producerRunning = true;
-  let canRestart = false;
+  // Restart is available as soon as the resident is running; the previous
+  // `false`-until-first-stop value wrongly disabled the tray Restart item on
+  // every fresh launch.
+  let canRestart = true;
   let busy = false;
   let updateBusy = false;
   let closed = false;
   let trayMessage: { id: string; text: string } | null = null;
+  // Tray UI liveness is tracked separately from broker readiness and
+  // persisted for out-of-process `status()`; never infer tray-ready from
+  // broker-ready.
+  let trayUi: DesktopTrayUi = options.noTray ? "disabled" : "starting";
   const report = options.report ?? (() => {});
   const show = options.show ?? (await import("./native-approval.js")).showNativeApproval;
   const openSettings = options.launchSettings ?? launchSettingsForm;
@@ -364,7 +439,20 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
   // The heartbeat stays referenced: it IS the resident loop. stop() clears it,
   // so the process exits once the controller is stopped; all other timers
   // (notifier, legacy producer, tray) are unref'd owned children.
-  const heartbeat = setInterval(() => void touch(), 5000);
+  // Pause (`action("stop")`) also clears it so a paused resident stops
+  // asserting liveness; `action("start")`/`restart` recreates it.
+  let heartbeat: ReturnType<typeof setInterval> | null = setInterval(() => void touch(), 5000);
+  const stopHeartbeat = (): void => {
+    if (heartbeat) {
+      clearInterval(heartbeat);
+      heartbeat = null;
+    }
+  };
+  const startHeartbeat = (): void => {
+    if (!heartbeat && !closed) {
+      heartbeat = setInterval(() => void touch(), 5000);
+    }
+  };
 
   const decideById = async (id: string, choice: ApprovalChoice): Promise<void> => {
     const req = await readRequest(handle, id);
@@ -396,14 +484,30 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
 
   // The managed MCP profile authorizes through local-tools consent files;
   // this producer presents each one in the native window via the real broker.
-  const legacy = startLegacyProducer({
-    dir: p.brokerDir,
-    handle,
-    show,
-    report: (message) => {
-      trayMessage = { id: randomBytes(8).toString("hex"), text: message.slice(0, 120) };
-    },
-  });
+  // Pause stops its loop; resume recreates it. In-flight broker work is
+  // denied/cancelled by the stop handler so nothing approves while paused.
+  const createLegacy = (): ReturnType<typeof startLegacyProducer> =>
+    startLegacyProducer({
+      dir: p.brokerDir,
+      handle,
+      show,
+      report: (message) => {
+        trayMessage = { id: randomBytes(8).toString("hex"), text: message.slice(0, 120) };
+      },
+    });
+  let legacy = createLegacy();
+  const stopLegacy = (): void => {
+    try {
+      legacy.stop();
+    } catch {
+      // Owned producer cleanup is best-effort.
+    }
+  };
+  const startLegacy = (): void => {
+    if (closed || producerRunning === false) return;
+    stopLegacy();
+    legacy = createLegacy();
+  };
 
   const ctrl: DesktopController = {
     paths: p,
@@ -412,8 +516,30 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
     get running() {
       return producerRunning;
     },
-    status: async (): Promise<TrayState> => {
+    status: async (): Promise<ControllerStatus> => {
       const updateEnabled = await autoUpdateEnabled(p.stateDir).catch(() => false);
+      // Consume the tray helper's own readiness query; never parse helper
+      // text or infer UI state from broker state.
+      let tray: DesktopTrayUi = trayUi;
+      if (trayHandle) {
+        try {
+          const current = trayHandle.uiState();
+          if (
+            current === "starting" ||
+            current === "ready" ||
+            current === "failed" ||
+            current === "unavailable"
+          ) {
+            tray = current;
+            if (tray !== trayUi) {
+              trayUi = tray;
+              void persistTrayUi(p, trayUi);
+            }
+          }
+        } catch {
+          // Keep the cached value; a query failure never claims tray-ready.
+        }
+      }
       return {
         ready: producerRunning && !closed,
         running: producerRunning,
@@ -424,6 +550,7 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
         updateBusy,
         ...(trayMessage ? { trayMessage } : {}),
         pending: await countPending(p.brokerDir),
+        ui: { tray },
       };
     },
     action: async (action: TrayAction): Promise<void> => {
@@ -433,20 +560,40 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
           producerRunning = true;
           canRestart = true;
           await unlink(p.pausedFile).catch(() => {});
+          startHeartbeat();
+          startLegacy();
           await touch();
           return;
-        case "stop":
+        case "stop": {
+          // Fail closed: stop scheduling new work (heartbeat + legacy loop)
+          // and deny/cancel in-flight approvals before persisting the pause.
           producerRunning = false;
           canRestart = true;
+          stopHeartbeat();
+          stopLegacy();
+          try {
+            const items = await pending(handle).catch(() => []);
+            for (const item of items) {
+              await cancel(handle, item.id).catch(() => {});
+            }
+          } catch {
+            // Cancellation is best-effort; undecided requests fail closed.
+          }
+          await sweepExpired(handle).catch(() => {});
           await mkdir(p.stateDir, { recursive: true, mode: 0o700 }).catch(() => {});
           await writeFile(p.pausedFile, "paused", { flag: "w", mode: 0o600 }).catch(() => {});
           return;
+        }
         case "restart":
           producerRunning = false;
+          stopHeartbeat();
+          stopLegacy();
           await sweepExpired(handle).catch(() => {});
           producerRunning = true;
           canRestart = true;
           await unlink(p.pausedFile).catch(() => {});
+          startHeartbeat();
+          startLegacy();
           await touch();
           return;
         case "approvals":
@@ -521,11 +668,12 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
       if (closed) return;
       closed = true;
       producerRunning = false;
-      clearInterval(heartbeat);
+      stopHeartbeat();
       notifier.stop();
-      legacy.stop();
+      stopLegacy();
       await trayHandle?.stop().catch(() => {});
       await closeBroker(handle);
+      await unlink(trayUiFile(p)).catch(() => {});
       const session = await readSession(p);
       if (session?.pid === process.pid) {
         await unlink(p.sessionFile).catch(() => {});
@@ -534,7 +682,10 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
     },
   };
 
-  let trayHandle: { stop: () => Promise<void> } | null = null;
+  // Tray readiness is awaited and recorded via the helper's own
+  // `whenReady`/`uiState` query; no helper output is parsed here and no
+  // network port is introduced.
+  let trayHandle: TrayHandle | null = null;
   if (!options.noTray) {
     trayHandle = await startTray({
       dir: p.stateDir,
@@ -542,6 +693,28 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
       action: (a) => ctrl.action(a),
       report,
     });
+    if (!trayHandle) {
+      trayUi = "unavailable";
+    } else {
+      try {
+        trayUi = trayHandle.uiState();
+      } catch {
+        trayUi = "starting";
+      }
+      void trayHandle.whenReady.then(
+        (next) => {
+          trayUi = next;
+          void persistTrayUi(p, trayUi);
+        },
+        () => {
+          trayUi = "failed";
+          void persistTrayUi(p, trayUi);
+        },
+      );
+    }
+    await persistTrayUi(p, trayUi);
+  } else {
+    await persistTrayUi(p, trayUi);
   }
   await writeSession(p, {
     version: 1,
@@ -581,8 +754,15 @@ export type DetachedResident = {
 
 /**
  * Start a detached resident with no visible console and return only after
- * bounded verified readiness. Exact argv, no shell interpolation, owned
- * session identity, duplicate-launch prevention and stale recovery.
+ * bounded verified broker readiness. Exact argv, no shell interpolation,
+ * owned session identity, duplicate-launch prevention and stale recovery.
+ *
+ * Readiness here is broker/session readiness only (`running && ready` with a
+ * live session pid). Tray UI readiness is tracked separately in the
+ * resident's controller status and the persisted `ui.tray` field of
+ * `status()` (`starting`/`ready`/`failed`/`unavailable`/`disabled`); this
+ * function never claims tray-ready from broker-ready. Use `status`/`stop`
+ * to inspect the explicit UI field.
  */
 export async function launchDetached(
   options: LaunchDetachedOptions = {},

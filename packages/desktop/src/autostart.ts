@@ -9,9 +9,16 @@
  *   the usable tray app detached (`ackit-desktop start`, tray enabled,
  *   no visible console), never headless `--no-tray`;
  * - a foreign pre-existing entry is never overwritten or removed.
+ *
+ * Status reads never block the event loop: the Windows `reg.exe` query runs
+ * as an async child with a bounded timeout and a short TTL cache, so the
+ * per-tick `autostartStatus()` call from the tray/status path stays
+ * non-blocking. Timeouts and errors return a defined fallback (`false`, or
+ * the fresh cached value) without throwing; callers already treat a
+ * rejection as disabled.
  */
 
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { lstat, mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -20,6 +27,11 @@ import { fileURLToPath } from "node:url";
 const LABEL = "com.ackit.desktop";
 const REG_KEY = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 const REG_NAME = "ACKitDesktop";
+
+/** Bounded `reg.exe` read: async so tray/status ticks never block. */
+export const REG_TIMEOUT_MS = 5000;
+/** Short TTL so repeated tray ticks share one query result. */
+export const REG_CACHE_TTL_MS = 8000;
 
 export function cliEntry(): string {
   return path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "dist", "cli.js");
@@ -66,59 +78,237 @@ export function startupSpec(
   throw new Error("Unsupported OS");
 }
 
-function reg(args: string[]) {
-  return spawnSync(
-    path.join(process.env["SystemRoot"] ?? "C:\\Windows", "System32", "reg.exe"),
-    args,
-    { encoding: "utf8", windowsHide: true },
+export type RegResult = { status: number | null; stdout: string };
+
+function regExePath(): string {
+  return path.join(process.env["SystemRoot"] ?? "C:\\Windows", "System32", "reg.exe");
+}
+
+/**
+ * Run `reg.exe` with exact argv, `windowsHide: true`, and a bounded timeout.
+ * Never rejects: timeouts and spawn errors resolve with `status: null` so the
+ * caller can fall back to the cache or `false` without throwing.
+ */
+function runRegQuery(args: string[], timeoutMs: number = REG_TIMEOUT_MS): Promise<RegResult> {
+  return new Promise((resolve) => {
+    let stdout = "";
+    let settled = false;
+    let child: ReturnType<typeof spawn>;
+    try {
+      // Exact argv, no shell; GUI-subsystem callers must never flash a console.
+      child = spawn(regExePath(), args, {
+        windowsHide: true,
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+    } catch {
+      resolve({ status: null, stdout: "" });
+      return;
+    }
+    const timer = setTimeout(
+      () => {
+        if (settled) return;
+        settled = true;
+        try {
+          child.kill();
+        } catch {
+          // Owned child cleanup is best-effort on timeout.
+        }
+        resolve({ status: null, stdout });
+      },
+      Math.max(1, timeoutMs),
+    );
+    if (typeof timer.unref === "function") timer.unref();
+    const done = (status: number | null): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ status, stdout });
+    };
+    child.stdout?.setEncoding("utf8");
+    child.stdout?.on("data", (chunk: string) => {
+      stdout += chunk;
+      if (stdout.length > 65536) stdout = stdout.slice(0, 65536);
+    });
+    // Drain stderr so a verbose helper cannot backpressure the pipe.
+    child.stderr?.setEncoding("utf8");
+    child.stderr?.on("data", () => {});
+    child.on("error", () => {
+      done(null);
+    });
+    child.on("close", (code) => {
+      done(typeof code === "number" ? code : null);
+    });
+  });
+}
+
+type StatusCache = { value: boolean; at: number; spec: string };
+let statusCache: StatusCache | null = null;
+let inflight: Promise<boolean> | null = null;
+
+/** Test seam: reset the TTL cache and any shared in-flight read. */
+export function _clearAutostartCacheForTest(): void {
+  statusCache = null;
+  inflight = null;
+}
+
+export type AutostartStatusOptions = {
+  platform?: NodeJS.Platform | string;
+  home?: string;
+  nodeExe?: string;
+  entry?: string;
+  now?: () => number;
+  timeoutMs?: number;
+  /** Injected `reg.exe` query (exact argv still enforced by the caller). */
+  queryReg?: (args: string[]) => Promise<RegResult>;
+};
+
+function withTimeout<T>(work: Promise<T>, timeoutMs: number, onTimeout: () => T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const timeout = new Promise<T>((resolve) => {
+    timer = setTimeout(
+      () => {
+        resolve(onTimeout());
+      },
+      Math.max(1, timeoutMs),
+    );
+    if (typeof (timer as unknown as { unref?: () => void }).unref === "function") {
+      (timer as unknown as { unref: () => void }).unref();
+    }
+  });
+  return Promise.race([work, timeout]).then(
+    (value) => {
+      if (timer) clearTimeout(timer);
+      return value;
+    },
+    (error) => {
+      if (timer) clearTimeout(timer);
+      throw error;
+    },
   );
 }
 
 /** Read-only: true when the owned ACKit entry is registered. Never writes. */
-export async function autostartStatus(): Promise<boolean> {
-  const spec = startupSpec();
-  if ("registry" in spec && spec.registry) {
-    const r = reg(["query", REG_KEY, "/v", REG_NAME]);
-    return r.status === 0 && r.stdout.includes(spec.value);
+export async function autostartStatus(options: AutostartStatusOptions = {}): Promise<boolean> {
+  const nowFn = options.now ?? Date.now;
+  const spec = startupSpec(
+    options.platform ?? process.platform,
+    options.home ?? os.homedir(),
+    options.nodeExe ?? process.execPath,
+    options.entry ?? cliEntry(),
+  );
+  if (!("registry" in spec && spec.registry)) {
+    try {
+      return (await readFile(spec.file, "utf8")) === spec.content;
+    } catch {
+      return false;
+    }
   }
-  try {
-    return (await readFile(spec.file, "utf8")) === spec.content;
-  } catch {
-    return false;
+  const now = nowFn();
+  if (statusCache && statusCache.spec === spec.value && now - statusCache.at < REG_CACHE_TTL_MS) {
+    return statusCache.value;
   }
+  if (inflight) return inflight;
+  const timeoutMs = options.timeoutMs ?? REG_TIMEOUT_MS;
+  const query =
+    options.queryReg ?? ((args: string[]): Promise<RegResult> => runRegQuery(args, timeoutMs));
+  const work: Promise<boolean> = (async (): Promise<boolean> => {
+    try {
+      // The injected seam is still bounded so a slow fake cannot hang ticks.
+      const r = await withTimeout(query(["query", REG_KEY, "/v", REG_NAME]), timeoutMs, () => ({
+        status: null,
+        stdout: "",
+      }));
+      if (r.status === null) {
+        const at = nowFn();
+        if (
+          statusCache &&
+          statusCache.spec === spec.value &&
+          at - statusCache.at < REG_CACHE_TTL_MS
+        ) {
+          return statusCache.value;
+        }
+        return false;
+      }
+      const value = r.status === 0 && r.stdout.includes(spec.value);
+      statusCache = { value, at: nowFn(), spec: spec.value };
+      return value;
+    } catch {
+      const at = nowFn();
+      if (
+        statusCache &&
+        statusCache.spec === spec.value &&
+        at - statusCache.at < REG_CACHE_TTL_MS
+      ) {
+        return statusCache.value;
+      }
+      return false;
+    } finally {
+      inflight = null;
+    }
+  })();
+  inflight = work;
+  return work;
 }
 
+export type SetAutostartOptions = {
+  timeoutMs?: number;
+  queryReg?: (args: string[]) => Promise<RegResult>;
+};
+
 /** Enable/disable login startup. A foreign entry is never overwritten. */
-export async function setAutostart(enabled: boolean): Promise<void> {
+export async function setAutostart(
+  enabled: boolean,
+  options: SetAutostartOptions = {},
+): Promise<void> {
   const spec = startupSpec();
-  if ("registry" in spec && spec.registry) {
-    const old = reg(["query", REG_KEY, "/v", REG_NAME]);
-    if (old.status === 0 && !old.stdout.includes(spec.value)) {
-      throw new Error("A different startup entry exists; not overwritten");
-    }
-    if (enabled && old.status !== 0) {
+  if (!("registry" in spec && spec.registry)) {
+    await mkdir(path.dirname(spec.file), { recursive: true, mode: 0o700 });
+    try {
+      const s = await lstat(spec.file);
       if (
-        reg(["add", REG_KEY, "/v", REG_NAME, "/t", "REG_SZ", "/d", spec.value, "/f"]).status !== 0
+        !s.isFile() ||
+        s.isSymbolicLink() ||
+        (await readFile(spec.file, "utf8")) !== spec.content
       ) {
-        throw new Error("Startup registration failed");
+        throw new Error("A different startup entry exists; not overwritten");
       }
-    }
-    if (!enabled && old.status === 0) {
-      if (reg(["delete", REG_KEY, "/v", REG_NAME, "/f"]).status !== 0) {
-        throw new Error("Startup removal failed");
-      }
+      if (!enabled) await unlink(spec.file);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      if (enabled) await writeFile(spec.file, spec.content, { flag: "wx", mode: 0o600 });
     }
     return;
   }
-  await mkdir(path.dirname(spec.file), { recursive: true, mode: 0o700 });
-  try {
-    const s = await lstat(spec.file);
-    if (!s.isFile() || s.isSymbolicLink() || (await readFile(spec.file, "utf8")) !== spec.content) {
-      throw new Error("A different startup entry exists; not overwritten");
+  const timeoutMs = options.timeoutMs ?? REG_TIMEOUT_MS;
+  const query =
+    options.queryReg ?? ((args: string[]): Promise<RegResult> => runRegQuery(args, timeoutMs));
+  const bounded = (args: string[]): Promise<RegResult> =>
+    withTimeout(query(args), timeoutMs, () => ({ status: null, stdout: "" }));
+  const old = await bounded(["query", REG_KEY, "/v", REG_NAME]);
+  if (old.status === null) throw new Error("Startup status check timed out");
+  if (old.status === 0 && !old.stdout.includes(spec.value)) {
+    throw new Error("A different startup entry exists; not overwritten");
+  }
+  if (enabled && old.status !== 0) {
+    const added = await bounded([
+      "add",
+      REG_KEY,
+      "/v",
+      REG_NAME,
+      "/t",
+      "REG_SZ",
+      "/d",
+      spec.value,
+      "/f",
+    ]);
+    if (added.status !== 0) {
+      throw new Error("Startup registration failed");
     }
-    if (!enabled) await unlink(spec.file);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    if (enabled) await writeFile(spec.file, spec.content, { flag: "wx", mode: 0o600 });
+  }
+  if (!enabled && old.status === 0) {
+    const removed = await bounded(["delete", REG_KEY, "/v", REG_NAME, "/f"]);
+    if (removed.status !== 0) {
+      throw new Error("Startup removal failed");
+    }
   }
 }
