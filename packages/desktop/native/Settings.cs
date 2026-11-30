@@ -105,14 +105,22 @@ internal sealed class SettingsForm : Form {
     TextBox patternBox;
     ComboBox decisionBox;
     CheckBox ruleEnabledBox;
+    Button addRuleBtn;
+    Button delRuleBtn;
+    TableLayoutPanel editorPanel;
+    TextBox infoBox;
     ListView approvalsView;
     TextBox approvalPreview;
+    TableLayoutPanel bottomPanel;
+    Button denyBtn;
+    Button onceBtn;
     TextBox auditBox;
     readonly TabControl tabs;
     readonly ToolTip tips = new ToolTip();
     readonly bool useDark;
     readonly bool useHigh;
     internal bool WasShown;
+    bool quietShown;
 
     string T(string key) {
         string v;
@@ -173,7 +181,9 @@ internal sealed class SettingsForm : Form {
         Shown += (o, e) => {
             WasShown = true;
             Activate();
-            try { Console.WriteLine("shown"); Console.Out.Flush(); } catch { }
+            if (!quietShown) {
+                try { Console.WriteLine("shown"); Console.Out.Flush(); } catch { }
+            }
         };
     }
 
@@ -272,9 +282,13 @@ internal sealed class SettingsForm : Form {
 
     TabPage BuildPermissionsTab() {
         var page = new TabPage(T("İzinler")) { Tag = "permissions", Padding = new Padding(12) };
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1 };
-        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        // Root grid: list (all remaining space), editor row, info row.
+        // A single grid owns every row so no Dock.Bottom box can overlay the
+        // list or the editor (the previous Fill+Bottom z-order did exactly that).
+        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1 };
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         rulesView = new ListView { View = View.Details, CheckBoxes = true, FullRowSelect = true, Dock = DockStyle.Fill, MultiSelect = false };
         rulesView.Columns.Add("", 30);
         rulesView.Columns.Add(T("İzin"), 80);
@@ -285,30 +299,38 @@ internal sealed class SettingsForm : Form {
         }
         rulesView.ItemChecked += (o, e) => { /* applied on save */ };
         rulesView.SelectedIndexChanged += (o, e) => FillRuleEditor();
-        layout.Controls.Add(rulesView, 0, 0);
-        var editor = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 5, AutoSize = true };
-        patternBox = new TextBox { Dock = DockStyle.Fill };
+        root.Controls.Add(rulesView, 0, 0);
+        // Editor row: pattern stretches, the rest sizes to content. Explicit
+        // column styles plus Dock.Top/GrowAndShrink keep every control inside
+        // the row at any page size (the old Dock.Fill + style-less grid
+        // collapsed and clipped this row).
+        editorPanel = new TableLayoutPanel {
+            Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 5, Margin = new Padding(0, 6, 0, 0)
+        };
+        editorPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        for (int i = 0; i < 4; i++) editorPanel.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        patternBox = new TextBox { Dock = DockStyle.Fill, MinimumSize = new Size(120, 0) };
         decisionBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 90 };
         decisionBox.Items.AddRange(new object[] { "deny", "ask", "allow" });
         decisionBox.SelectedIndex = 1;
         ruleEnabledBox = new CheckBox { Text = T("Etkin"), Checked = true, AutoSize = true };
-        var addBtn = new Button { Text = T("Kural ekle"), AutoSize = true };
-        addBtn.Click += (o, e) => AddRule();
-        var delBtn = new Button { Text = T("Sil"), AutoSize = true };
-        delBtn.Click += (o, e) => DeleteRule();
-        editor.Controls.Add(patternBox, 0, 0);
-        editor.Controls.Add(decisionBox, 1, 0);
-        editor.Controls.Add(ruleEnabledBox, 2, 0);
-        editor.Controls.Add(addBtn, 3, 0);
-        editor.Controls.Add(delBtn, 4, 0);
-        layout.Controls.Add(editor, 0, 1);
-        var info = new TextBox {
+        addRuleBtn = new Button { Text = T("Kural ekle"), AutoSize = true };
+        addRuleBtn.Click += (o, e) => AddRule();
+        delRuleBtn = new Button { Text = T("Sil"), AutoSize = true };
+        delRuleBtn.Click += (o, e) => DeleteRule();
+        editorPanel.Controls.Add(patternBox, 0, 0);
+        editorPanel.Controls.Add(decisionBox, 1, 0);
+        editorPanel.Controls.Add(ruleEnabledBox, 2, 0);
+        editorPanel.Controls.Add(addRuleBtn, 3, 0);
+        editorPanel.Controls.Add(delRuleBtn, 4, 0);
+        root.Controls.Add(editorPanel, 0, 1);
+        infoBox = new TextBox {
             Text = (snap.accessText ?? "") + "\r\n" + (snap.categoriesText ?? "") + "\r\n" + T("Açık engelleme kuralları her zaman önceliklidir."),
-            ReadOnly = true, BorderStyle = BorderStyle.FixedSingle, Multiline = true, Height = 64, Dock = DockStyle.Bottom, ScrollBars = ScrollBars.Vertical
+            ReadOnly = true, BorderStyle = BorderStyle.FixedSingle, Multiline = true, Height = 64, Dock = DockStyle.Top, ScrollBars = ScrollBars.Vertical
         };
-        page.Controls.Add(layout);
-        page.Controls.Add(info);
-        info.BringToFront();
+        root.Controls.Add(infoBox, 0, 2);
+        page.Controls.Add(root);
         return page;
     }
 
@@ -359,20 +381,26 @@ internal sealed class SettingsForm : Form {
         }
         approvalsView.SelectedIndexChanged += (o, e) => FillApprovalPreview();
         layout.Controls.Add(approvalsView, 0, 0);
-        var bottom = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1 };
-        bottom.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        bottom.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        // Preview stretches, decision buttons size to content. The buttons
+        // live in a Dock.Top/GrowAndShrink strip so they can never be pushed
+        // to negative coordinates (the old Dock.Fill + AutoSize strip did).
+        bottomPanel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1 };
+        bottomPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        bottomPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         approvalPreview = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill };
-        bottom.Controls.Add(approvalPreview, 0, 0);
-        var deciders = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, AutoSize = true };
-        var deny = new Button { Text = T("Reddet"), AutoSize = true };
-        deny.Click += (o, e) => DecideSelected("deny");
-        var once = new Button { Text = T("Bir kez izin ver"), AutoSize = true };
-        once.Click += (o, e) => DecideSelected("once");
-        deciders.Controls.Add(deny);
-        deciders.Controls.Add(once);
-        bottom.Controls.Add(deciders, 0, 1);
-        layout.Controls.Add(bottom, 0, 1);
+        bottomPanel.Controls.Add(approvalPreview, 0, 0);
+        var deciders = new FlowLayoutPanel {
+            Dock = DockStyle.Top, FlowDirection = FlowDirection.RightToLeft,
+            AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0, 6, 0, 0)
+        };
+        denyBtn = new Button { Text = T("Reddet"), AutoSize = true };
+        denyBtn.Click += (o, e) => DecideSelected("deny");
+        onceBtn = new Button { Text = T("Bir kez izin ver"), AutoSize = true };
+        onceBtn.Click += (o, e) => DecideSelected("once");
+        deciders.Controls.Add(denyBtn);
+        deciders.Controls.Add(onceBtn);
+        bottomPanel.Controls.Add(deciders, 0, 1);
+        layout.Controls.Add(bottomPanel, 0, 1);
         page.Controls.Add(layout);
         return page;
     }
@@ -443,9 +471,97 @@ internal sealed class SettingsForm : Form {
         if (tabs.ItemSize.Height < 30) return false;
         if (autostartBox == null || autoUpdateBox == null) return false;
         if (patternBox == null || decisionBox == null || ruleEnabledBox == null) return false;
+        if (addRuleBtn == null || delRuleBtn == null || editorPanel == null || infoBox == null) return false;
+        if (denyBtn == null || onceBtn == null || bottomPanel == null) return false;
         if (approvalPreview == null || auditBox == null) return false;
         // Every labeled row must carry a readable label (localization present).
         foreach (TabPage p in tabs.TabPages) { if (string.IsNullOrEmpty(p.Text)) return false; }
+        // Real geometry: show the form far off-screen (never visible to the
+        // user, no taskbar entry), run the message pump so every tab lays
+        // out exactly as on display, measure, then close. Showing needs a
+        // window station; without one this honestly fails instead of
+        // claiming an unchecked layout is valid.
+        bool editorsOk = false;
+        bool approvalsOk = false;
+        bool shown = false;
+        quietShown = true;
+        try {
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.Manual;
+            Location = new Point(-32000, -32000);
+            Show();
+            shown = true;
+            Application.DoEvents();
+            foreach (TabPage p in tabs.TabPages) {
+                tabs.SelectedTab = p;
+                Application.DoEvents();
+            }
+            if (tabs.TabPages.Count > 0) tabs.SelectedTab = tabs.TabPages[0];
+            Application.DoEvents();
+            editorsOk = EditorGeometryOk();
+            approvalsOk = ApprovalsGeometryOk();
+        } catch {
+            return false;
+        } finally {
+            quietShown = false;
+            if (shown) {
+                try { Close(); } catch { }
+            }
+        }
+        if (!editorsOk) return false;
+        if (!approvalsOk) return false;
+        return true;
+    }
+
+    static Rectangle PageRect(Control c) {
+        int x = c.Bounds.X;
+        int y = c.Bounds.Y;
+        Control p = c.Parent;
+        while (p != null && !(p is TabPage)) {
+            x += p.Bounds.X;
+            y += p.Bounds.Y;
+            p = p.Parent;
+        }
+        return new Rectangle(x, y, c.Bounds.Width, c.Bounds.Height);
+    }
+
+    bool EditorGeometryOk() {
+        Control[] editors = new Control[] { patternBox, decisionBox, ruleEnabledBox, addRuleBtn, delRuleBtn };
+        foreach (Control c in editors) {
+            if (c.Bounds.Width <= 0 || c.Bounds.Height <= 0) return false;
+        }
+        for (int i = 0; i < editors.Length; i++) {
+            for (int j = i + 1; j < editors.Length; j++) {
+                if (editors[i].Bounds.IntersectsWith(editors[j].Bounds)) return false;
+            }
+        }
+        // Distinct keyboard tab order across the editor row.
+        for (int i = 0; i < editors.Length; i++) {
+            for (int j = i + 1; j < editors.Length; j++) {
+                if (editors[i].TabIndex == editors[j].TabIndex) return false;
+            }
+        }
+        // The editor row must not intersect the info box: the previous
+        // Dock.Bottom overlay covered exactly these controls.
+        Rectangle row = PageRect(editorPanel);
+        Rectangle info = PageRect(infoBox);
+        if (info.Width <= 0 || info.Height <= 0) return false;
+        if (row.IntersectsWith(info)) return false;
+        if (row.X < 0 || row.Y < 0) return false;
+        if (rulesView.Bounds.Width <= 0 || rulesView.Bounds.Height <= 0) return false;
+        return true;
+    }
+
+    bool ApprovalsGeometryOk() {
+        if (denyBtn.Bounds.Width <= 0 || denyBtn.Bounds.Height <= 0) return false;
+        if (onceBtn.Bounds.Width <= 0 || onceBtn.Bounds.Height <= 0) return false;
+        if (denyBtn.Bounds.IntersectsWith(onceBtn.Bounds)) return false;
+        // Decision buttons must be on-screen in page coordinates: the old
+        // strip pushed them to negative coordinates no user could reach.
+        if (PageRect(denyBtn).Y < 0 || PageRect(onceBtn).Y < 0) return false;
+        if (PageRect(denyBtn).X < 0 || PageRect(onceBtn).X < 0) return false;
+        if (approvalPreview.Bounds.Width <= 0 || approvalPreview.Bounds.Height <= 0) return false;
+        if (approvalsView.Bounds.Width <= 0 || approvalsView.Bounds.Height <= 0) return false;
         return true;
     }
 

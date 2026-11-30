@@ -1,7 +1,7 @@
 ---
 id: "TASK-0122"
 title: "Desktop P1 modern readable management panel"
-status: pending
+status: active
 schemaVersion: 2
 dependencies:
   - "TASK-0124"
@@ -46,7 +46,7 @@ Turn the proven-visible WinForms Settings helper into a modern, readable, truly 
 
 ## Implementation checklist
 
-- [ ] Phase 1 — permissions editor layout fix: reproduce the bounds/clipping collapse headlessly, fix Dock/AutoSize/column structure, extend `ValidateLayout()` with real geometry assertions + regression tests (no new selectors yet).
+- [x] Phase 1 — permissions editor layout fix: reproduced the bounds/clipping collapse headlessly, fixed Dock/AutoSize/column structure, extended `ValidateLayout()` with real geometry assertions + regression tests (no new selectors yet).
 - [ ] Phase 2 — language/theme selectors + persistence (System/TR/EN/DE + catalog languages), tray/form/approval coherence.
 - [ ] Phase 3 — lifecycle controls (Start/Stop/Restart/Quit/Refresh) + busy-state + typed actions; focus/tab routing; audit/approvals live lists.
 - [ ] Phase 4 — gates + user-gated visible walkthrough (DPI/resize/keyboard); no fabricated proof.
@@ -85,4 +85,4 @@ Turn the proven-visible WinForms Settings helper into a modern, readable, truly 
 
 ## Completion notes
 
-(pending — record exact commands, exit codes, counts, observed vs outstanding human/platform checks, HEAD, and safe user verification commands.)
+Phase 1 done 2026-11-30 (base `cbcbb79` + working tree, Windows 11 x64, Node 26.13.1, pnpm 11.22.0): disposable off-screen probe (removed afterwards) measured the old `Settings.cs` layout with the real message pump — Permissions info box (`Dock.Bottom` + `BringToFront`) overlays the list+editor grid (same rect), approvals decision buttons at negative Y (off-screen), editor columns style-less. Old construction-only `--validate` on the stale digest exe still exits 0 (`validated`), proving the old gate could not catch this class. Fix: permissions grid owns all three rows (list/editor/info, no overlay), explicit editor column styles (pattern Percent-fill + 4x AutoSize, Dock.Top/GrowAndShrink), approvals deciders strip Dock.Top/GrowAndShrink, buttons/boxes promoted to fields; `ValidateLayout()` now shows the form far off-screen (no taskbar entry, nothing user-visible), pumps messages per tab, and asserts sizes/non-overlap/no-cover/onscreen/tab-order + distinct TabIndex (C# 5, ASCII-only, exit 3 fail-closed without a window station; `--validate` stdout stays exactly `validated`, `shown` line suppressed during validation only). Passing-after: manual 12-combo matrix (System/Light/Dark x 4 tabs) all exit 0 `validated`; focused `tests/unit/desktop` 13 files 99 passed + 2 skipped; `typecheck`/`build`/`lint`/`format:check` 0; `prepare-native` exit 0, new digest recorded by build. Remaining: Phase 2 selectors, Phase 3 lifecycle controls, Phase 4 user-gated visible DPI/resize/keyboard walkthrough; AC-002..004 open.
