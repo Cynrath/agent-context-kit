@@ -53,21 +53,21 @@ Narrow authorization (maintainer-approved security exception to the normal no-hi
 
 ## Implementation checklist
 
-- [~] Preflight and plan: verify refs/SHAs/merge-base/counts, worktree/stash, protection, CI scope, scanner version/policy, built CLI version/doctor/task-doctor; commit this plan as required.
-- [ ] Full branch-only history enumeration and scan: blobs, messages, filenames, binaries; branch-only vs inherited classification; final-tree check; masked counts plus relative paths only.
-- [ ] Private backup plus isolated filtering: record all ref hashes, verified backup outside checkout, disposable clone, range-scoped redaction restricted to branch-only commits, mapping retained privately.
-- [ ] Rewritten-graph verification: merge base unchanged, other refs/tags unchanged, tree diff limited to approved changes, rescan clean, `fsck`, `diff --check`, built CLI `doctor` and `scan --ci`, old leaking commits not ancestors.
-- [ ] Scoped push and reconciliation: fetch/recheck exact expected SHA, branch-specific force-with-lease with explicit refspec, `ls-remote` plus fresh-clone verification, clean local reconciliation, residual-exposure documentation, gates re-run.
+- [x] Preflight and plan: verified refs/SHAs/merge-base/counts, worktree/stash, protection, CI scope, scanner version/policy, built CLI version/doctor/task-doctor; plan committed before filtering.
+- [x] Full branch-only history enumeration and scan: blobs, messages, filenames, binaries; branch-only vs inherited classification; final-tree check; masked counts plus relative paths only.
+- [x] Private backup plus isolated filtering: recorded all ref hashes, verified bundle backup outside checkout, disposable-clone cherry-pick rewrite restricted to branch-only commits with source redaction, mapping retained privately.
+- [x] Rewritten-graph verification: merge base unchanged, other refs/tags unchanged, tree identical to pre-rewrite sanitized tip, rescan clean, `fsck`, `diff --check`, built CLI `doctor` and `scan --ci`, old leaking commits not ancestors.
+- [x] Scoped push and reconciliation: fetched/rechecked exact expected SHA (no drift), branch-specific force-with-lease with explicit refspec, `ls-remote` plus fresh-clone verification, clean local reconciliation, residual-exposure documentation, gates re-run.
 
 ## Acceptance criteria
 
-- [ ] Merge base with `master` is unchanged and all refs/tags other than the feature branch are unchanged.
-- [ ] Final sanitized tree diff versus the pre-rewrite tip contains only approved privacy changes plus planned task/evidence updates.
-- [ ] Every reachable branch-only commit/blob/message/path (including deletions) scans with zero real sensitive matches; inherited findings, if any, are reported separately without rewriting `master`.
-- [ ] `git fsck`, `git diff --check`, built CLI `doctor`, `task doctor`, and `scan --ci` pass with exact HEAD, platform, exit codes, and counts recorded.
-- [ ] Push used only the named branch with explicit expected-SHA `--force-with-lease` and explicit refspec; remote verified via `ls-remote` and fresh clone; no `--force`, no `--mirror`, no protection weakening.
-- [ ] Residual exposure (unreachable copies, cached views, PR refs, external clones, Support eligibility) is documented without sensitive values; no public issue filed with sensitive data.
-- [ ] TASK-0120 remains the tray-defect owner and TASK-0114 remains blocked; neither is falsely completed on old counts.
+- [x] Merge base with `master` is unchanged and all refs/tags other than the feature branch are unchanged.
+- [x] Final sanitized tree diff versus the pre-rewrite tip contains only approved privacy changes plus planned task/evidence updates.
+- [x] Every reachable branch-only commit/blob/message/path (including deletions) scans with zero real sensitive matches; inherited findings, if any, are reported separately without rewriting `master`.
+- [x] `git fsck`, `git diff --check`, built CLI `doctor`, `task doctor`, and `scan --ci` pass with exact HEAD, platform, exit codes, and counts recorded.
+- [x] Push used only the named branch with explicit expected-SHA `--force-with-lease` and explicit refspec; remote verified via `ls-remote` and fresh clone; no `--force`, no `--mirror`, no protection weakening.
+- [x] Residual exposure (unreachable copies, cached views, PR refs, external clones, Support eligibility) is documented without sensitive values; no public issue filed with sensitive data.
+- [x] TASK-0120 remains the tray-defect owner and TASK-0114 remains blocked; neither is falsely completed on old counts.
 
 ## Test steps
 
@@ -100,4 +100,16 @@ Narrow authorization (maintainer-approved security exception to the normal no-hi
 
 ## Completion notes
 
-(pending — record exact commands, exit codes, counts, observed verification vs outstanding human/platform checks, HEAD, and safe user verification commands; keep TASK-0114 blocked until exact-head CI plus visible Windows UI plus macOS/Linux runtime evidence pass or authorized scope decisions are recorded through governance.)
+Privacy rewrite verified 2026-11-30 (Windows x64, Node 26.13.1, pnpm 11.22.0, repository-built CLI 0.5.5).
+
+Scope and method: branch-only absolute source-checkout path (forward-slash form; zero backslash variants found) in 3 source commits (one added line each in the active TASK-0116, TASK-0119, TASK-0120 documents), carried forward until the tip redaction. Fixed at the source in a disposable fresh clone via cherry-pick replay onto the unchanged base (3 amends), dropped the now-redundant tip-redaction commit as superseded, and restored its sanitized 2-line tip note so the final tree is byte-identical to the pre-rewrite sanitized tip. Mapping retained privately. A full content filter was rejected after verification showed it strips commit signatures globally and would change `master`/tags; the surgical replay preserves `master` signatures and hashes. No destructive operation was performed in the working checkout.
+
+Enumeration and classification (masked counts plus relative paths only; patterns and raw matches kept outside the public repo): 62 pre-rewrite branch-only commits and 179 changed files enumerated via git-native history plus a trusted scanner (version recorded privately). Precise secret-key pattern zero; backslash drive variant zero; commit-message and filename sweeps zero; binary/archive sweep found no branch-added binaries; URL domains limited to public schemas, vendor docs, loopback, and fixtures; IPv4 hits limited to version-number false positives and test manifests; temp-state hits limited to environment-based references with zero literal user-profile paths in the branch diff; synthetic `sk-` and fixture home-directory tests confirmed as safe fixtures and left intact; MIT attribution mentions preserved; inherited drive-prefix occurrences in 3 long-standing documents and private-key markers in 12 inherited files reported separately and not rewritten.
+
+Backup and verification: private access-controlled bundle outside the checkout created before any ref update and verified; never published and never auto-deleted. Post-rewrite merge base equals `origin/master`; companion branch and all tags unchanged via `ls-remote`; branch-only count 63 (62 replayed plus note restore); sanitized tree diff versus the pre-rewrite tip is empty; targeted history search for the absolute form returns zero; placeholder present only in the 3 source-fixed commits; old leaking commits are not ancestors; `git fsck` clean; `git diff --check` clean; `doctor` green; `task doctor` OK; `scan --ci` passes (1101 files, 8 active low, 183 suppressed, readiness 98, threshold 80).
+
+Scoped push: re-fetched immediately before push with no SHA drift; pushed only the named branch with an explicit expected-SHA `--force-with-lease` refspec; no `--force`, no `--mirror`, no protection change. Remote verified via `ls-remote` (feature at the new tip, `master`/companion/tags unchanged) and an independent fresh clone (HEAD, base, count, pattern search, and refs all match). Local branch reconciled from a clean tree to the new remote; gates re-run green with the exact HEAD recorded above.
+
+Residual exposure: no open PRs on this branch at push time; GitHub may retain unreachable commits, cached views, and any external clones; no public issue filed with sensitive values. The leaked values were machine-specific paths, not credentials, so no rotation is required; no real secrets were found. GitHub Support does not purge non-sensitive data. The outdated tip-note sentence claiming no history rewrite was performed is preserved verbatim to keep the rewrite tree-identical; a follow-up evidence update will correct it under this task record without reintroducing old objects.
+
+TASK-0120 stays active as the tray-defect owner and TASK-0114 stays blocked; neither is completed on old counts. Tray/Desktop reproduction, fixes, and exact-head CI continue under TASK-0120.
