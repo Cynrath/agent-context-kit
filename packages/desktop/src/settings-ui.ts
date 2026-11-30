@@ -34,6 +34,7 @@ import { type DesktopPaths, status } from "./lifecycle.js";
 import { detectLocale, languageNames, refreshSystemUi, t, uiFor } from "./locale.js";
 import type { ApprovalChoice } from "./native-approval.js";
 import { isGuiExecutable, safeNativeEnv, settingsExecutable } from "./native-build.js";
+import { loadTunnelProfile, resolveTunnelProfile, saveTunnelProfile } from "./tunnel-profile.js";
 import { loadUiPrefs, normalizeUiPrefs, saveUiPrefs } from "./ui-prefs.js";
 import { autoUpdateEnabled, setAutoUpdate } from "./update-state.js";
 import {
@@ -73,6 +74,10 @@ export type SettingsSnapshot = {
   defaultCwd: string | null;
   /** False when the stored default no longer resolves inside authorized roots. */
   defaultCwdValid: boolean;
+  /** Stored tunnel connection profile (null = none set; never connects by itself). */
+  tunnelProfile: { profile: string; root: string | null; cwd: string | null } | null;
+  /** False when the stored profile no longer validates against current roots. */
+  tunnelProfileValid: boolean;
   accessText: string;
   categoriesText: string;
   rules: { id: string; pattern: string; decision: string; enabled: boolean }[];
@@ -110,6 +115,7 @@ export type SettingsResult =
       externalApproval?: unknown;
       categories?: unknown;
       defaultCwd?: unknown;
+      tunnelProfile?: unknown;
       /** Must be exactly true to add a root that was not authorized before. */
       newRootsConfirmed?: unknown;
     }
@@ -171,6 +177,12 @@ export async function settingsSnapshot(
     access ?? { version: 1, unknown: "ask", workspaces: [], external_approval: true },
     storedCwd,
   ).catch(() => ({ cwd: storedCwd, valid: storedCwd === null }));
+  const storedProfile = loadTunnelProfile(p.stateDir);
+  const resolvedProfile = await resolveTunnelProfile(
+    env,
+    access ?? { version: 1, unknown: "ask", workspaces: [], external_approval: true },
+    storedProfile,
+  ).catch(() => ({ profile: storedProfile, valid: storedProfile === null }));
   const categoryMap: Record<string, string> =
     categories !== null && typeof categories === "object" && !Array.isArray(categories)
       ? Object.fromEntries(
@@ -206,6 +218,8 @@ export async function settingsSnapshot(
     categories: categoryMap,
     defaultCwd: resolvedCwd.cwd,
     defaultCwdValid: resolvedCwd.valid,
+    tunnelProfile: resolvedProfile.profile,
+    tunnelProfileValid: resolvedProfile.valid,
     rules: rules.map((r) => ({
       id: r.id,
       pattern: r.pattern,
@@ -374,6 +388,20 @@ export async function applySettingsResult(
     }
   } catch (error) {
     problems.push(`default cwd: ${(error as Error).message}`.slice(0, 180));
+  }
+  // Tunnel connection profile: validated against the CURRENT authorized
+  // roots (after any workspace change above); an unauthorized root is
+  // refused outright, never auto-granted. Stores no secret (see
+  // tunnel-profile.ts); the key stays memory-only per explicit connect.
+  try {
+    if (result.tunnelProfile !== undefined) {
+      const effective: Access =
+        (await loadAccess(env).catch(() => null)) ??
+        ({ version: 1, unknown: "ask", workspaces: [], external_approval: true } as Access);
+      await saveTunnelProfile(p.stateDir, env, effective, result.tunnelProfile);
+    }
+  } catch (error) {
+    problems.push(`tunnel profile: ${(error as Error).message}`.slice(0, 180));
   }
   for (const d of decisions) {
     try {

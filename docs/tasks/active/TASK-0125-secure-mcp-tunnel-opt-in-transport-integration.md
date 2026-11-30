@@ -82,4 +82,6 @@ Follow-up done: the MCP stdio entry is resolved from the installed layout (`defa
 
 Dependencies: TASK-0124 (graph-fix Round-39).
 
+Round-42 profile plumbing (blocked, dependency-ready): packages/desktop/src/tunnel-profile.ts (tunnel-profile.json 0600 atomic, name/root/cwd; root must be inside current authorized roots, cwd inside profile root, else refused; no secret stored — key stays memory-only per connect, vault allowlist not widened); settings-ui.ts snapshot/apply wiring (tunnelProfile + validity, absent-field compat); 	ests/unit/desktop/tunnel-profile.test.ts 4/4 + settings-ui.test.ts 27/27 green. Open: native connect section + status (next slice), backoff semantics (unexpected-exit backoff cannot distinguish 429 — output discarded by security design; explicit product decision needed, no auto-reconnect: controller contract keeps explicit reconnect), live user-gated call (TASK-0126 A09-A11). Status stays blocked; AC-001..004 open.
+
 Round-41 park: adapter + protocol + lifecycle wiring + entry resolution + reconnect/flush hepsi commitli ve testli (yukarıda). Kalan (connect UI/backoff-live/live kabul) connect-profile UX'e bağlı — root picker TASK-0123'te. Final kabul TASK-0114'te; kriter ticklenmedi.
