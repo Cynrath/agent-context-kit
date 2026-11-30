@@ -1,4 +1,4 @@
-# Parity Matrix v1 — chatgpt-local-mcp (ref `c399fd3`) vs ACKit unified toolkit (HEAD `83ffa89`)
+# Parity Matrix v1 — chatgpt-local-mcp (ref `c399fd3`) vs ACKit unified toolkit (code tree `83ffa89..051682a` docs-only, `packages/`+`src/`+`tests/` identical)
 
 Canonical planning artifact for TASK-0124. Static reference only; old code was not executed; no secrets/state values copied.
 Old paths are repo-relative to the read-only reference checkout; new paths are repo-relative to this checkout.
@@ -62,8 +62,8 @@ Status labels: `implemented+verified` | `partial` | `missing` | `blocked` | `not
 
 ## Result distribution (v1, honest)
 
-- `implemented+verified`: W-01, W-03, W-04, R-02, R-04 (bounded; headless evidence cited, visible/platform proofs flagged where user-gated).
-- `partial`: UI-01/02/03/05/07, T-01/02/03, N-01/02/04/05, W-02/05/06/07/08/09, R-01/03/05.
+- `implemented+verified`: UI-04, W-01, W-03, W-04, R-02, R-04 (6; headless evidence cited, visible/platform proofs flagged where user-gated).
+- `partial`: UI-01/02/03/05/07, T-01/02/03, N-01/02/04/05, W-02/05/06/07/08/09, R-01/03/05 (21).
 - `missing`: N-03 (opt-in tunnel transport; TASK-0125 + ADR-0038).
 - `blocked`: N-06 (live ChatGPT connector; explicit user auth + live session required).
 - `not applicable`: UI-06 (webview widgets; native-form architecture decision), N-07 (telemetry/relay; REQ-GOV-001/002).

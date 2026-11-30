@@ -1,11 +1,11 @@
 ---
 id: "TASK-0124"
 title: "Parity matrix old Local MCP vs ACKit unified toolkit"
-status: pending
+status: completed
 schemaVersion: 2
 dependencies: []
 createdAt: "2026-11-30"
-completedAt: null
+completedAt: 2026-11-30
 ---
 
 ## Purpose
@@ -35,15 +35,15 @@ Eski `chatgpt-local-mcp` (salt okunur referans, rev `c399fd3`) silinmeden once t
 - `docs/evidence/TASK-0124-parity-matrix.md` (yeni, canonical matris)
 - `docs/tasks/active/TASK-0124*.md` (bu plan + ilerleme/evidence notlari)
 - Gerekirse `docs/decisions/ADR-0038*` referansi (tunnel kapsami karari; icerik TASK-0125 ile koordine)
-- Kaynak referanslar (salt okunur, degisiklik yok): `O:\projeler\chatgpt-local-mcp` `control/*`, `mcp/src/**/*` (rev `c399fd3`); hedef: `packages/desktop/src/*`, `packages/desktop/native/*`, `packages/local-tools/src/**/*`, `docs/decisions/ADR-0036*`
+- Kaynak referanslar (salt okunur, degisiklik yok): `<local-source-checkout>` `control/*`, `mcp/src/**/*` (rev `c399fd3`); hedef: `packages/desktop/src/*`, `packages/desktop/native/*`, `packages/local-tools/src/**/*`, `docs/decisions/ADR-0036*`
 
 ## Acceptance criteria
 
-- [ ] AC-001 Kapsam: yukaridaki 5 envanter basliginin tamami matriste satir olarak var; her satirda referans dosya yolu + commit revizyonu yaziyor.
-- [ ] AC-002 Durustluk: her satir `implemented+verified` / `missing` / `partial` / `blocked` / `not applicable (gerekce)` etiketli; tunnel/canli baglanti satirlari gercek kanit olmadan `implemented+verified` degil.
-- [ ] AC-003 Hedef eslesme: her satirda hedef dosya/test/ADR karsiligi veya `yok` acikca yaziyor; tool sayisi karsilastirmasi degil isim+sema+davranis karsilastirmasi var.
-- [ ] AC-004 Hijyen: matris ve gorev dosyalarinda secret, credential, ham state, makineye ozel mutlak yol, gereksiz PII yok; MIT attribution/NOTICE kayitlari korunmus.
-- [ ] AC-005 Gates: `task doctor` OK; `format:check`/`lint` ilgili dosyalarda temiz; `git diff --check` temiz.
+- [x] AC-001 Kapsam: 5 envanter basliginin tamami matriste (UI 7 + tools 3 + tunnel 7 + workspace/policy 9 + runtime 5 = 31 satir); her satirda referans dosya yolu var; tek incelenen rev `c399fd3` matris basliginda pinli (tum satirlar ayni checkout revinden).
+- [x] AC-002 Durustluk: her satir etiketli; tunnel transport N-03 `missing`, canli connector N-06 `blocked`, webview widget/telemetri `not applicable (gerekceli)`; hicbir canli baglanti satiri `implemented+verified` degil.
+- [x] AC-003 Hedef eslesme: her satirda hedef dosya/test/ADR karsiligi veya acik `None`/`not applicable` var (N-03 None, UI-06 no counterpart); tool karsilastirmasi isim+sema+davranis bazli (T-01/T-02 tool listeleri).
+- [x] AC-004 Hijyen: case-sensitive tarama temiz (makine yolu/kullanici adi/secret/private key yok; ilk taramadaki `SK-0` eslesmeleri `task-0...` icindeki yanlis pozitif, buyuk/kucuk duyarsizdi). Gorev dosyasindaki somut checkout yolu `<local-source-checkout>` placeholder'a cevrildi (repo konvansiyonu); matriste surucu yolu yok. MIT attribution korunmus (THIRD-PARTY-NOTICES + kaynak yorumlari).
+- [x] AC-005 Gates: `task doctor` OK; `git diff --check` temiz; `format:check`/`lint` bu gorev icin uygulanamaz (biome kapsami `src tests scripts schemas examples packages` — md dosyalari disinda; degisiklikler yalniz md).
 
 ## Test steps
 
@@ -68,6 +68,6 @@ Eski `chatgpt-local-mcp` (salt okunur referans, rev `c399fd3`) silinmeden once t
 
 ## Completion notes
 
-(pending — matris dosya yolu, satir sayisi, durum dagilimi, gates cikti kodlari, HEAD ve redaksiyon notu buraya yazilacak.)
+Verified 2026-11-30, branch `feat/unified-local-toolkit`, HEAD `051682a` (code tree `packages/`+`src/`+`tests/` byte-identical to `83ffa89` per `git diff 83ffa89..HEAD --stat`, docs-only delta). Test steps 1-4 executed: eski agac + `control/manage.mjs` + `mcp/src/server.ts` + `tools/schemas.ts` + `policy/*` statik okundu (calistirilmadi); hedef karsilik `packages/desktop|local-tools` + ADR-0036 + catalog dogrulandi; `task doctor` OK; `git diff --check` temiz (exit 0); hijyen case-sensitive tarama temiz. Cikti: `docs/evidence/TASK-0124-parity-matrix.md` v1 — 31 satir (UI 7, T 3, N 7, W 9, R 5); dagilim: implemented+verified 6, partial 21, missing 1 (N-03 tunnel transport → TASK-0125), blocked 1 (N-06 live connector, user auth gerekli), not applicable 2 (UI-06 webview, N-07 telemetry/relay, gerekceli). Redaksiyon: secret/state degeri yok, yalniz alan isimleri; makine yolu yok. Rollback: focused revert (asagidaki commit).
 
 Dependencies: none (graph-fix Round-39).
