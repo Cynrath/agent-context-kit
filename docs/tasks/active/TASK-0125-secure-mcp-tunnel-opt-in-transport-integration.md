@@ -1,7 +1,7 @@
 ---
 id: "TASK-0125"
 title: "Secure MCP Tunnel opt-in transport integration"
-status: pending
+status: active
 schemaVersion: 2
 dependencies:
   - "TASK-0124"
