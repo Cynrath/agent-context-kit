@@ -91,15 +91,25 @@ What to expect:
   `Pending approvals` open the native WinForms settings window
   (`settings-<digest>.exe`, GUI subsystem — no console window, no browser,
   no web port by design). Tabs: Settings (product/version, state, broker,
-  native helper, autostart/auto-update toggles), Permissions (editable
-  allow/ask/deny rules with exact patterns, add/delete, validated on save),
-  Pending approvals (list with safe approve-once/deny per request through
-  the same consent path as the approval popup), Audit (bounded event list).
-  Saving persists atomically through the resident and reports real errors;
-  Cancel discards. `Start`/`Stop`/`Restart` change the resident state
-  fail-closed; `Update` re-prepares local artifacts only (no network);
-  login-startup entry (opt-in `autostart on`) launches the usable tray app
-  detached (`start`), never headless and never a visible terminal.
+  native helper, language/theme selectors, autostart/auto-update toggles),
+  Permissions (editable allow/ask/deny rules with exact patterns, add/delete,
+  validated on save), Pending approvals (list with safe approve-once/deny
+  per request through the same consent path as the approval popup), Audit
+  (bounded event list). Saving persists atomically through the resident and
+  reports real errors; Cancel discards. `Start`/`Stop`/`Restart` change the
+  resident state fail-closed; `Update` re-prepares local artifacts only (no
+  network); login-startup entry (opt-in `autostart on`) launches the usable
+  tray app detached (`start`), never headless and never a visible terminal.
+- UI language defaults to the stored preference (`ui-prefs.json` in the state
+  directory: `"system"` follows the OS, otherwise a catalog code; theme
+  `System`/`Light`/`Dark` likewise). The Settings tab selectors persist
+  through the resident with validation; tray, approval dialogs and localized
+  reports follow immediately with no resident restart. The explicit
+  `ACKIT_DESKTOP_UI_LANGUAGE=tr|en|de` environment override still wins for
+  scripts/tests; unknown values are rejected and fall back to detection. The
+  theme follows the OS registry unless set to `Light`/`Dark`; the next form
+  open renders a saved theme (same words as the reference product, so no
+  new catalog keys were needed).
 - Approval requests created under the broker directory pop the native
   window when a visible session exists; headless requests fail closed
   (`deny`) and are recorded in the bounded audit (`audit` command).
@@ -108,12 +118,13 @@ What to expect:
   override (`ACKIT_DESKTOP_UI_CATALOG`) is honored with explicit UTF-8
   decoding. Do not strip the BOM or edit these files with tools that
   drop it — verify with `ValidateOnly` on PowerShell 5.1.
-- UI language is detected from the OS (Windows display language, macOS
-  locale, `$LANG`/`LC_*`) and can be overridden with
-  `ACKIT_DESKTOP_UI_LANGUAGE=tr|en|de` (`tr-TR`/`TR` form also works;
-  unknown values are rejected and fall back to detection). The override
-  applies to the tray helper, the settings form and the approval dialogs;
-  it is read once at resident startup.
+- UI language resolution order: explicit `ACKIT_DESKTOP_UI_LANGUAGE=tr|en|de`
+  override first (`tr-TR`/`TR` form also works), then the stored
+  `ui-prefs.json` preference (`"system"` follows the OS: Windows display
+  language, macOS locale, `$LANG`/`LC_*`), then OS detection. Unknown values
+  are rejected and fall back at every level. The override applies to the
+  tray helper, the settings form and the approval dialogs; stored-preference
+  saves apply immediately with no resident restart.
 
 ## Layout
 

@@ -21,9 +21,10 @@ import { loadAccess, loadCategories, loadRules, saveRules } from "@cynrath/ackit
 import { setAutostart } from "./autostart.js";
 import { readAuditFile } from "./broker.js";
 import { type DesktopPaths, status } from "./lifecycle.js";
-import { languageNames, systemUi, t } from "./locale.js";
+import { detectLocale, languageNames, refreshSystemUi, t, uiFor } from "./locale.js";
 import type { ApprovalChoice } from "./native-approval.js";
 import { isGuiExecutable, safeNativeEnv, settingsExecutable } from "./native-build.js";
+import { loadUiPrefs, normalizeUiPrefs, saveUiPrefs } from "./ui-prefs.js";
 import { autoUpdateEnabled, setAutoUpdate } from "./update-state.js";
 
 export type SettingsTab = "settings" | "permissions" | "approvals" | "audit";
@@ -41,6 +42,10 @@ export type SettingsSnapshot = {
   autostart: boolean;
   autoUpdate: boolean;
   language: string;
+  /** Stored language setting: `"system"` follows the OS, otherwise a catalog code. */
+  languageSetting: string;
+  /** Effective theme for the form (`"System"` follows the OS registry). */
+  theme: string;
   accessText: string;
   categoriesText: string;
   rules: { id: string; pattern: string; decision: string; enabled: boolean }[];
@@ -70,6 +75,9 @@ export type SettingsResult =
       autoUpdate: boolean;
       rules: unknown;
       decisions: SettingsDecision[];
+      /** Absent (older helper) means keep the current preference. */
+      language?: unknown;
+      theme?: unknown;
     }
   | { action: "cancel" };
 
@@ -102,7 +110,11 @@ export async function settingsSnapshot(
   },
 ): Promise<SettingsSnapshot> {
   const s = await status(p, env);
-  const ui = systemUi();
+  // Owned UI preferences are read directly from the state dir (never from
+  // the cached global), so the snapshot is correct in every context. The
+  // stored setting selects the language; "system" follows OS detection.
+  const stored = loadUiPrefs(p.stateDir);
+  const ui = uiFor(detectLocale(env, stored.language === "system" ? undefined : stored));
   const [rules, access, categories, pending, audit] = await Promise.all([
     loadRules(env).catch(() => []),
     loadAccess(env).catch(() => null),
@@ -127,6 +139,8 @@ export async function settingsSnapshot(
     // word lives in ui.strings["language"] ("Dil"/"Language"/"Sprache") and
     // must stay a label; using it as the value rendered "Dil" as the value.
     language: ui.language,
+    languageSetting: stored.language,
+    theme: stored.theme,
     accessText: `access: ${access === null ? "default" : "configured"}`,
     categoriesText: `categories: ${Array.isArray(categories) ? categories.length : 0} configured`,
     rules: rules.map((r) => ({
@@ -178,6 +192,31 @@ export async function applySettingsResult(
     }
   } catch (error) {
     problems.push(`auto-update: ${(error as Error).message}`.slice(0, 180));
+  }
+  // Owned language/theme preferences. Absent fields (older helper) keep the
+  // current values; unknown selections are reported and never persisted.
+  try {
+    if (result.language !== undefined || result.theme !== undefined) {
+      const candidate = {
+        language:
+          result.language === undefined ? loadUiPrefs(p.stateDir).language : result.language,
+        theme: result.theme === undefined ? loadUiPrefs(p.stateDir).theme : result.theme,
+      };
+      const valid = normalizeUiPrefs(candidate);
+      if (!valid) {
+        problems.push("preferences: unknown language or theme selection");
+      } else {
+        const current = loadUiPrefs(p.stateDir);
+        if (valid.language !== current.language || valid.theme !== current.theme) {
+          await saveUiPrefs(p.stateDir, valid);
+          // Tray, approval and localized reports follow immediately; the next
+          // form open renders the new preference with no resident restart.
+          refreshSystemUi(valid, env);
+        }
+      }
+    }
+  } catch (error) {
+    problems.push(`preferences: ${(error as Error).message}`.slice(0, 180));
   }
   const decisions = Array.isArray(result.decisions) ? result.decisions : [];
   try {
@@ -316,7 +355,12 @@ export function launchSettingsForm(options: LaunchSettingsOptions): { opened: bo
     options.spawnFn ??
     ((runExe: string, args: string[], spawnOptions) => spawn(runExe, args, spawnOptions));
   let child: ChildProcess;
-  const themeArg = options.theme === "Light" || options.theme === "Dark" ? options.theme : "System";
+  // Stored theme wins over the built-in default unless the caller passes an
+  // explicit override. The file read never throws; hand-edited garbage falls
+  // back to defaults via loadUiPrefs validation.
+  const storedTheme = loadUiPrefs(options.paths.stateDir).theme;
+  const wantTheme = options.theme ?? storedTheme;
+  const themeArg = wantTheme === "Light" || wantTheme === "Dark" ? wantTheme : "System";
   try {
     child = spawnFn(exe, ["--theme", themeArg, "--tab", options.tab], {
       env: safeNativeEnv(),

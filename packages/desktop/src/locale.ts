@@ -16,6 +16,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import type { UiPrefs } from "./ui-prefs.js";
 
 type Catalog = {
   brand: string;
@@ -41,11 +42,12 @@ export function normalizeLocale(value: unknown): string {
   return Object.hasOwn(catalog.languages, base ?? "") ? (base as string) : catalog.defaultLanguage;
 }
 
-export function detectLocale(env: NodeJS.ProcessEnv = process.env): string {
+export function detectLocale(env: NodeJS.ProcessEnv = process.env, prefs?: UiPrefs): string {
   // Explicit override wins when it names a known catalog language
   // (`ACKIT_DESKTOP_UI_LANGUAGE=tr`, also `tr-TR`/`TR` form). Unknown or empty
-  // values are rejected by falling through to system detection, and the
-  // choice is read once at startup (systemUi caches per process).
+  // values are rejected by falling through to the stored preference and then
+  // system detection, and the choice is read once at startup (systemUi caches
+  // per process; refreshSystemUi re-resolves after a preference save).
   const override = env["ACKIT_DESKTOP_UI_LANGUAGE"];
   if (typeof override === "string" && override.trim() !== "") {
     const base = override
@@ -53,6 +55,16 @@ export function detectLocale(env: NodeJS.ProcessEnv = process.env): string {
       .toLowerCase()
       .split(/[-_.@]/)[0];
     if (base !== undefined && Object.hasOwn(catalog.languages, base)) return base;
+  }
+  // Stored user choice (explicit Settings selection) beats OS detection but
+  // never the explicit environment override above. Unknown stored codes fall
+  // through fail-closed; "system" means follow the OS.
+  if (prefs && prefs.language !== "system") {
+    const code = prefs.language
+      .trim()
+      .toLowerCase()
+      .split(/[-_.@]/)[0];
+    if (code !== undefined && code !== "" && Object.hasOwn(catalog.languages, code)) return code;
   }
   if (process.platform === "win32") {
     try {
@@ -104,6 +116,19 @@ export function uiFor(locale: string = detectLocale()): {
 let current: ReturnType<typeof uiFor> | undefined;
 export function systemUi(): ReturnType<typeof uiFor> {
   current ??= uiFor();
+  return current;
+}
+
+/**
+ * Re-resolve the cached UI after a preference save (or at resident startup
+ * from the owned state dir). All tray/form/approval/report strings follow on
+ * the next use with no resident restart.
+ */
+export function refreshSystemUi(
+  prefs?: UiPrefs,
+  env: NodeJS.ProcessEnv = process.env,
+): ReturnType<typeof uiFor> {
+  current = uiFor(detectLocale(env, prefs));
   return current;
 }
 

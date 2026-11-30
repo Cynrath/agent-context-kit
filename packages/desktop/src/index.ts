@@ -84,6 +84,7 @@ export {
   localizeAction,
   localizePreview,
   normalizeLocale,
+  refreshSystemUi,
   systemUi,
   t,
   uiFor,
@@ -124,6 +125,14 @@ export {
 } from "./settings-ui.js";
 export type { TrayAction, TrayState } from "./tray.js";
 export { isTrayAction, startTray, TRAY_ACTIONS, trayCommand, trayStatus } from "./tray.js";
+export type { UiPrefs, UiTheme } from "./ui-prefs.js";
+export {
+  DEFAULT_UI_PREFS,
+  loadUiPrefs,
+  normalizeUiPrefs,
+  saveUiPrefs,
+  UI_PREFS_FILE,
+} from "./ui-prefs.js";
 export type { UpdateResultState } from "./update-state.js";
 export {
   acquireUpdateLock,

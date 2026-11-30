@@ -7,6 +7,7 @@ import {
   describeBroker,
   detectLocale,
   normalizeLocale,
+  refreshSystemUi,
   systemUi,
   t,
   uiFor,
@@ -103,5 +104,30 @@ describe("ackit desktop locale catalog (offline, provider-neutral)", () => {
     ).toContain("inactive");
     expect(brokerSkippedReason("win32", false)).toContain("headless");
     expect(brokerSkippedReason("win32", true)).toBe("");
+  });
+
+  it("prefers the stored UI language over OS detection but not over the env override", () => {
+    const baseline = detectLocale({});
+    expect(detectLocale({}, { language: "de", theme: "System" })).toBe("de");
+    expect(
+      detectLocale({ ACKIT_DESKTOP_UI_LANGUAGE: "en" }, { language: "de", theme: "System" }),
+    ).toBe("en");
+    expect(detectLocale({}, { language: "system", theme: "Dark" })).toBe(baseline);
+    // Hand-edited unknown codes fail closed to OS detection, never to a guess.
+    expect(
+      detectLocale({}, { language: "xx", theme: "System" } as {
+        language: string;
+        theme: "System";
+      }),
+    ).toBe(baseline);
+  });
+
+  it("refreshes the cached UI from stored preferences without a restart", () => {
+    try {
+      expect(refreshSystemUi({ language: "de", theme: "System" }).language).toBe("de");
+      expect(systemUi().language).toBe("de");
+    } finally {
+      refreshSystemUi(undefined);
+    }
   });
 });

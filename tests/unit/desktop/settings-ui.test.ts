@@ -1,7 +1,7 @@
 import type { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { loadRules } from "@cynrath/ackit-local-tools";
@@ -710,4 +710,95 @@ describe("ackit desktop native settings UI", () => {
       }
     },
   );
+
+  it("carries the stored language setting and theme in the snapshot", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    await mkdir(stateDir, { recursive: true });
+    await writeFile(
+      path.join(stateDir, "ui-prefs.json"),
+      JSON.stringify({ language: "de", theme: "Dark" }),
+      "utf8",
+    );
+    const snap = await settingsSnapshot(desktopPaths(stateDir), localEnv, {
+      initialTab: "settings",
+      pending: async () => [],
+    });
+    expect(snap.languageSetting).toBe("de");
+    expect(snap.language).toBe("de");
+    expect(snap.theme).toBe("Dark");
+    expect(Object.keys(snap.ui.languages)).toEqual(expect.arrayContaining(["tr", "en", "de"]));
+  });
+
+  it("defaults the language setting to system follow", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const snap = await settingsSnapshot(desktopPaths(stateDir), localEnv, {
+      initialTab: "settings",
+      pending: async () => [],
+    });
+    expect(snap.languageSetting).toBe("system");
+    expect(snap.theme).toBe("System");
+    expect(["tr", "en", "de"]).toContain(snap.language);
+  });
+
+  it("persists language and theme selections and rejects unknown values", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const { loadUiPrefs } = await import("../../../packages/desktop/src/ui-prefs.js");
+    const paths = desktopPaths(stateDir);
+    const base: Extract<SettingsResult, { action: "save" }> = {
+      action: "save",
+      autostart: await autostartStatus().catch(() => false),
+      autoUpdate: false,
+      rules: [],
+      decisions: [],
+    };
+    const okProblems = await applySettingsResult(
+      paths,
+      localEnv,
+      { ...base, language: "tr", theme: "Dark" },
+      { decide: async () => {} },
+    );
+    expect(okProblems).toEqual([]);
+    expect(loadUiPrefs(stateDir)).toEqual({ language: "tr", theme: "Dark" });
+    const badProblems = await applySettingsResult(
+      paths,
+      localEnv,
+      { ...base, language: "xx", theme: "Neon" },
+      { decide: async () => {} },
+    );
+    expect(badProblems.join("\n")).toMatch(/preferences/i);
+    expect(loadUiPrefs(stateDir)).toEqual({ language: "tr", theme: "Dark" });
+  });
+
+  it("forwards the stored theme to the GUI helper when no override is passed", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const paths = desktopPaths(stateDir);
+    await mkdir(stateDir, { recursive: true });
+    await writeFile(
+      path.join(stateDir, "ui-prefs.json"),
+      JSON.stringify({ language: "system", theme: "Dark" }),
+      "utf8",
+    );
+    const fake = new FakeChild();
+    const seenArgs: string[][] = [];
+    launchSettingsForm({
+      paths,
+      env: localEnv,
+      platform: "win32",
+      exe: "settings-test-fixture.exe",
+      isGuiExecutable: () => true,
+      tab: "settings",
+      active: { current: null },
+      pending: async () => [],
+      decide: async () => {},
+      report: () => {},
+      spawnFn: ((exe: string, args: string[]) => {
+        void exe;
+        seenArgs.push(args);
+        return fake;
+      }) as unknown as Exclude<Parameters<typeof launchSettingsForm>[0]["spawnFn"], undefined>,
+    });
+    expect(seenArgs).toEqual([["--theme", "Dark", "--tab", "settings"]]);
+    fake.finish('{"action":"cancel"}', 0);
+    await tick();
+  });
 });

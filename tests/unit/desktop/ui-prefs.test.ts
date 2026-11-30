@@ -1,0 +1,77 @@
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  DEFAULT_UI_PREFS,
+  loadUiPrefs,
+  normalizeUiPrefs,
+  saveUiPrefs,
+} from "../../../packages/desktop/src/ui-prefs.js";
+
+describe("ackit desktop owned UI preferences", () => {
+  let dir = "";
+  beforeEach(async () => {
+    dir = await mkdtemp(path.join(tmpdir(), "ackit-ui-prefs-"));
+  });
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("falls back to defaults when no preference file exists", () => {
+    expect(loadUiPrefs(dir)).toEqual(DEFAULT_UI_PREFS);
+    expect(DEFAULT_UI_PREFS).toEqual({ language: "system", theme: "System" });
+  });
+
+  it("round-trips a validated save and load", async () => {
+    await saveUiPrefs(dir, { language: "tr", theme: "Dark" });
+    expect(loadUiPrefs(dir)).toEqual({ language: "tr", theme: "Dark" });
+  });
+
+  it("normalizes region and case forms on save", async () => {
+    await saveUiPrefs(dir, { language: "TR", theme: "Light" });
+    expect(loadUiPrefs(dir)).toEqual({ language: "tr", theme: "Light" });
+  });
+
+  it("rejects unknown languages and themes without writing", async () => {
+    await expect(saveUiPrefs(dir, { language: "xx", theme: "System" })).rejects.toThrow(
+      "Invalid UI preferences",
+    );
+    await expect(saveUiPrefs(dir, { language: "tr", theme: "Neon" as never })).rejects.toThrow(
+      "Invalid UI preferences",
+    );
+    expect(loadUiPrefs(dir)).toEqual(DEFAULT_UI_PREFS);
+  });
+
+  it("treats corrupt, oversize or non-file preferences as defaults", async () => {
+    const file = path.join(dir, "ui-prefs.json");
+    await writeFile(file, "{not json", "utf8");
+    expect(loadUiPrefs(dir)).toEqual(DEFAULT_UI_PREFS);
+    await writeFile(
+      file,
+      JSON.stringify({ language: "tr", theme: "Dark" }) + "x".repeat(9000),
+      "utf8",
+    );
+    expect(loadUiPrefs(dir)).toEqual(DEFAULT_UI_PREFS);
+    await rm(file, { force: true });
+    await mkdir(file);
+    expect(loadUiPrefs(dir)).toEqual(DEFAULT_UI_PREFS);
+  });
+
+  it("validates preference shapes without touching disk", () => {
+    expect(normalizeUiPrefs({ language: "system", theme: "System" })).toEqual({
+      language: "system",
+      theme: "System",
+    });
+    expect(normalizeUiPrefs({ language: "de", theme: "Light" })).toEqual({
+      language: "de",
+      theme: "Light",
+    });
+    expect(normalizeUiPrefs({ language: "xx", theme: "System" })).toBeNull();
+    expect(normalizeUiPrefs({ language: "", theme: "System" })).toBeNull();
+    expect(normalizeUiPrefs({ language: "tr", theme: "neon" })).toBeNull();
+    expect(normalizeUiPrefs({ theme: "System" })).toBeNull();
+    expect(normalizeUiPrefs(null)).toBeNull();
+    expect(normalizeUiPrefs("tr")).toBeNull();
+  });
+});

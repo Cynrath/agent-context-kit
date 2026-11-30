@@ -20,7 +20,8 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { systemUi, t } from "./locale.js";
+import { refreshSystemUi, t } from "./locale.js";
+import { loadUiPrefs } from "./ui-prefs.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const trayDir = path.resolve(here, "..", "tray");
@@ -193,7 +194,7 @@ export async function startTray(options: {
       ),
     ),
   );
-  env["ACKIT_DESKTOP_UI_LANGUAGE"] = systemUi().language;
+  env["ACKIT_DESKTOP_UI_LANGUAGE"] = refreshSystemUi(loadUiPrefs(dir)).language;
   env["ACKIT_DESKTOP_UI_CATALOG"] = path.resolve(here, "..", "assets", "locales", "catalog.json");
   const child = spawnFn(spec.exe, spec.args, {
     env,

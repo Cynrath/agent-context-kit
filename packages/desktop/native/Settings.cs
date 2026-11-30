@@ -53,6 +53,8 @@ public sealed class SettingsSnapshot {
     public bool autostart { get; set; }
     public bool autoUpdate { get; set; }
     public string language { get; set; }
+    public string languageSetting { get; set; }
+    public string theme { get; set; }
     public string accessText { get; set; }
     public string categoriesText { get; set; }
     public List<RuleRow> rules { get; set; }
@@ -101,6 +103,8 @@ internal sealed class SettingsForm : Form {
     readonly List<DecisionRow> decisions = new List<DecisionRow>();
     CheckBox autostartBox;
     CheckBox autoUpdateBox;
+    ComboBox languageBox;
+    ComboBox themeBox;
     ListView rulesView;
     TextBox patternBox;
     ComboBox decisionBox;
@@ -212,12 +216,73 @@ internal sealed class SettingsForm : Form {
         }
     }
 
-    string LanguageDisplay() {
-        string code = snap.language ?? "";
-        string name = null;
-        if (snap.ui != null && snap.ui.languages != null) snap.ui.languages.TryGetValue(code, out name);
-        if (string.IsNullOrEmpty(name)) return code;
-        return name + " (" + code + ")";
+    // Language and theme are real selectors, not display labels. The stored
+    // values ("system" or a catalog code; "System"/"Light"/"Dark") round-trip
+    // through CollectResult and are re-validated by the Node resident.
+    void AddSelectorRow(TableLayoutPanel layout, string label, Control box, ref int row) {
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var head = new Label {
+            Text = label, AutoSize = true, Margin = new Padding(0, 8, 12, 8),
+            Font = new Font(SystemFonts.MessageBoxFont.FontFamily, 10, FontStyle.Bold),
+        };
+        layout.Controls.Add(head, 0, row);
+        layout.Controls.Add(box, 1, row);
+        row++;
+    }
+
+    ComboBox BuildLanguageBox() {
+        languageBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Top };
+        languageBox.Items.Add(T("system"));
+        var names = new List<string>();
+        if (snap.ui != null && snap.ui.languages != null) {
+            foreach (string name in snap.ui.languages.Values) {
+                if (!names.Contains(name)) names.Add(name);
+            }
+        }
+        names.Sort();
+        foreach (string name in names) languageBox.Items.Add(name);
+        string setting = snap.languageSetting ?? "system";
+        int sel = 0;
+        if (setting != "system") {
+            string want = null;
+            if (snap.ui != null && snap.ui.languages != null) snap.ui.languages.TryGetValue(setting, out want);
+            if (want == null) want = setting;
+            for (int i = 1; i < languageBox.Items.Count; i++) {
+                if (string.Equals(languageBox.Items[i] as string, want, StringComparison.Ordinal)) { sel = i; break; }
+            }
+        }
+        languageBox.SelectedIndex = sel;
+        return languageBox;
+    }
+
+    ComboBox BuildThemeBox() {
+        themeBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Top };
+        themeBox.Items.AddRange(new object[] { "System", "Light", "Dark" });
+        string want = snap.theme ?? "System";
+        int sel = 0;
+        for (int i = 0; i < themeBox.Items.Count; i++) {
+            if (string.Equals(themeBox.Items[i] as string, want, StringComparison.OrdinalIgnoreCase)) { sel = i; break; }
+        }
+        themeBox.SelectedIndex = sel;
+        return themeBox;
+    }
+
+    string SelectedLanguage() {
+        if (languageBox == null || languageBox.SelectedIndex <= 0) return "system";
+        string name = languageBox.SelectedItem as string;
+        if (snap.ui != null && snap.ui.languages != null) {
+            foreach (KeyValuePair<string, string> kv in snap.ui.languages) {
+                if (string.Equals(kv.Value, name, StringComparison.Ordinal)) return kv.Key;
+            }
+        }
+        return "system";
+    }
+
+    string SelectedTheme() {
+        if (themeBox == null) return "System";
+        string v = themeBox.SelectedItem as string;
+        if (v == "Light" || v == "Dark") return v;
+        return "System";
     }
 
     string SaveText() {
@@ -241,7 +306,8 @@ internal sealed class SettingsForm : Form {
         AddRow(layout, T("Çalışma dizini"), snap.stateDir ?? "", ref row);
         AddRow(layout, T("Yerel işlem"), BrokerText(), ref row);
         AddRow(layout, T("Yerel onay"), NativeText(), ref row);
-        AddRow(layout, T("Dil"), LanguageDisplay(), ref row);
+        AddSelectorRow(layout, T("Dil"), BuildLanguageBox(), ref row);
+        AddSelectorRow(layout, T("Tema"), BuildThemeBox(), ref row);
         page.Controls.Add(layout);
         var checks = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 64, FlowDirection = FlowDirection.TopDown };
         autostartBox = new CheckBox { Text = T("Oturum açıldığında başlat"), Checked = snap.autostart, AutoSize = true };
@@ -456,6 +522,8 @@ internal sealed class SettingsForm : Form {
             { "action", "save" },
             { "autostart", autostartBox.Checked },
             { "autoUpdate", autoUpdateBox.Checked },
+            { "language", SelectedLanguage() },
+            { "theme", SelectedTheme() },
             { "rules", rules },
             { "decisions", decisions }
         };
@@ -470,6 +538,11 @@ internal sealed class SettingsForm : Form {
         if (ClientSize.Width < 860 || ClientSize.Height < 600) return false;
         if (tabs.ItemSize.Height < 30) return false;
         if (autostartBox == null || autoUpdateBox == null) return false;
+        if (languageBox == null || themeBox == null) return false;
+        if (languageBox.Items.Count < 2 || themeBox.Items.Count != 3) return false;
+        if (languageBox.SelectedIndex < 0 || themeBox.SelectedIndex < 0) return false;
+        if (languageBox.Bounds.Width <= 0 || languageBox.Bounds.Height <= 0) return false;
+        if (themeBox.Bounds.Width <= 0 || themeBox.Bounds.Height <= 0) return false;
         if (patternBox == null || decisionBox == null || ruleEnabledBox == null) return false;
         if (addRuleBtn == null || delRuleBtn == null || editorPanel == null || infoBox == null) return false;
         if (denyBtn == null || onceBtn == null || bottomPanel == null) return false;

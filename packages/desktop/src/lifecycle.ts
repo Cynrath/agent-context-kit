@@ -34,7 +34,7 @@ import {
   touchActive,
 } from "./broker.js";
 import { startLegacyProducer } from "./legacy-producer.js";
-import { t } from "./locale.js";
+import { refreshSystemUi, t } from "./locale.js";
 import type { ApprovalChoice, ApprovalItem } from "./native-approval.js";
 import { createApprovalNotifier } from "./native-approval.js";
 import {
@@ -54,6 +54,7 @@ import {
   type TrayState,
   type TrayUiState,
 } from "./tray.js";
+import { loadUiPrefs } from "./ui-prefs.js";
 import {
   acquireUpdateLock,
   assertUpdateAllowed,
@@ -409,6 +410,9 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
   // A fresh launch starts unpaused; remove any stale paused marker.
   await unlink(p.pausedFile).catch(() => {});
   const handle = await openBroker({ dir: p.brokerDir });
+  // Owned UI preferences take effect for tray, approval and localized
+  // reports from resident startup; every later save re-resolves them.
+  refreshSystemUi(loadUiPrefs(p.stateDir), env);
   let producerRunning = true;
   // Restart is available as soon as the resident is running; the previous
   // `false`-until-first-stop value wrongly disabled the tray Restart item on
