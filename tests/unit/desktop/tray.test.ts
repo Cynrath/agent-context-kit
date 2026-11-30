@@ -1,3 +1,5 @@
+import type { ChildProcess } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -127,10 +129,182 @@ describe("ackit desktop tray host", () => {
     // The host must honor the catalog override instead of a fixed relative path only.
     expect(script).toContain("ACKIT_DESKTOP_UI_CATALOG");
     expect(script).toContain("-Encoding UTF8");
-    // Double-click must dispatch the same verified open path as the menu.
+    // Double-click must dispatch through the same emitter as menu clicks.
     expect(script).toContain("Add_DoubleClick");
-    expect(script).toContain("[Console]::WriteLine('open')");
+    expect(script).toContain("function Emit-Action");
+    expect(script).toContain("Emit-Action 'open'");
+    expect(script).toContain("Emit-Action ([string]$sender.Tag)");
   });
+
+  it("parses the exact helper handshake bytes and chunk splits", async () => {
+    const { mkdtempSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const dir = mkdtempSync((await import("node:path")).join(tmpdir(), "ackit-tray-"));
+    try {
+      const actions: string[] = [];
+      const reports: string[] = [];
+      const { stdout, child } = fakeHelper();
+      const handle = await startTray({
+        dir,
+        status: () => ({ ready: true, running: true, busy: false }),
+        action: (a) => void actions.push(a),
+        report: (m) => void reports.push(m),
+        platform: "win32",
+        startupTimeoutMs: 5000,
+        spawnFn: () => child,
+      });
+      expect(handle).not.toBeNull();
+      expect(handle?.uiState()).toBe("starting");
+      // Exact bytes captured from the real Windows PowerShell 5.1 helper.
+      stdout.emit("data", Buffer.from([0x72, 0x65, 0x61, 0x64, 0x79, 0x0d, 0x0a]));
+      expect(await handle?.whenReady).toBe("ready");
+      expect(handle?.uiState()).toBe("ready");
+      // Chunked action line split across two writes still dispatches exactly once.
+      stdout.emit("data", "op");
+      stdout.emit("data", "en\n");
+      expect(actions).toEqual(["open"]);
+      await handle?.stop();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("ignores pre-ready actions and unknown lines, surfaces tray-error", async () => {
+    const { mkdtempSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const dir = mkdtempSync((await import("node:path")).join(tmpdir(), "ackit-tray-"));
+    try {
+      const actions: string[] = [];
+      const reports: string[] = [];
+      const { stdout, child } = fakeHelper();
+      const handle = await startTray({
+        dir,
+        status: () => ({ ready: true, running: true, busy: false }),
+        action: (a) => void actions.push(a),
+        report: (m) => void reports.push(m),
+        platform: "win32",
+        startupTimeoutMs: 5000,
+        spawnFn: () => child,
+      });
+      stdout.emit("data", "open\n");
+      expect(actions).toEqual([]);
+      stdout.emit("data", "bogus-line\n");
+      expect(actions).toEqual([]);
+      stdout.emit("data", "ready\n");
+      expect(await handle?.whenReady).toBe("ready");
+      stdout.emit("data", "tray-error\n");
+      expect(actions).toEqual([]);
+      expect(reports.length).toBeGreaterThanOrEqual(2);
+      stdout.emit("data", "quit\n");
+      expect(actions).toEqual(["quit"]);
+      await handle?.stop();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("fails closed on helper exit, reporting bounded stderr", async () => {
+    const { mkdtempSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const dir = mkdtempSync((await import("node:path")).join(tmpdir(), "ackit-tray-"));
+    try {
+      const reports: string[] = [];
+      const { stderr, child } = fakeHelper();
+      const handle = await startTray({
+        dir,
+        status: () => ({ ready: true, running: true, busy: false }),
+        action: () => {},
+        report: (m) => void reports.push(m),
+        platform: "win32",
+        startupTimeoutMs: 5000,
+        spawnFn: () => child,
+      });
+      stderr.emit("data", "x".repeat(5000));
+      child.emit("exit", 1, null);
+      expect(await handle?.whenReady).toBe("failed");
+      expect(handle?.uiState()).toBe("failed");
+      expect(reports.join("\n").length).toBeLessThan(2000);
+      await handle?.stop();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("fails closed on startup timeout and kills the owned helper", async () => {
+    const { mkdtempSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const dir = mkdtempSync((await import("node:path")).join(tmpdir(), "ackit-tray-"));
+    try {
+      const { child, killed } = fakeHelper();
+      const handle = await startTray({
+        dir,
+        status: () => ({ ready: true, running: true, busy: false }),
+        action: () => {},
+        report: () => {},
+        platform: "win32",
+        startupTimeoutMs: 50,
+        spawnFn: () => child,
+      });
+      expect(await handle?.whenReady).toBe("failed");
+      expect(killed()).toBeGreaterThanOrEqual(1);
+      await handle?.stop();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it.runIf(process.platform === "win32")(
+    "dispatches every action through real PerformClick",
+    async () => {
+      const { spawnSync } = await import("node:child_process");
+      const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+      const { tmpdir } = await import("node:os");
+      const dir = mkdtempSync((await import("node:path")).join(tmpdir(), "ackit-tray-"));
+      try {
+        const state = (await import("node:path")).join(dir, "state.json");
+        writeFileSync(state, '{"ready":true,"running":true}');
+        const script = (await import("node:path")).resolve(
+          "packages/desktop/tray/tray-windows.ps1",
+        );
+        const r = spawnSync(
+          "powershell.exe",
+          [
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            script,
+            "-ParentPid",
+            String(process.pid),
+            "-StateFile",
+            state,
+            "-TestDispatch",
+          ],
+          { encoding: "utf8", timeout: 60000, windowsHide: true },
+        );
+        const lines = `${r.stdout}`.split(/\r?\n/).filter((l) => l !== "");
+        expect(r.status).toBe(0);
+        expect(lines).toEqual([
+          "open",
+          "start",
+          "stop",
+          "restart",
+          "approvals",
+          "permissions",
+          "audit",
+          "autostart",
+          "update",
+          "auto-update",
+          "quit",
+          "open",
+          "dispatched",
+        ]);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 
   it.runIf(process.platform === "win32")("validates the Windows tray menu headless", async () => {
     const { spawnSync } = await import("node:child_process");
@@ -162,4 +336,20 @@ describe("ackit desktop tray host", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  function fakeHelper() {
+    const stdout = new EventEmitter();
+    (stdout as unknown as { setEncoding: (enc: string) => void }).setEncoding = () => {};
+    const stderr = new EventEmitter();
+    (stderr as unknown as { setEncoding: (enc: string) => void }).setEncoding = () => {};
+    let killed = 0;
+    const child = new EventEmitter() as unknown as ChildProcess;
+    (child as unknown as { stdout: EventEmitter }).stdout = stdout;
+    (child as unknown as { stderr: EventEmitter }).stderr = stderr;
+    (child as unknown as { kill: () => boolean }).kill = () => {
+      killed += 1;
+      return true;
+    };
+    return { stdout, stderr, child, killed: () => killed };
+  }
 });

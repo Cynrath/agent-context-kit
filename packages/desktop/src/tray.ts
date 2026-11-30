@@ -15,7 +15,7 @@
  *   unit-testable without spawning a tray.
  */
 
-import { spawn, spawnSync } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -121,14 +121,42 @@ export function trayStatus(s: TrayState): Record<string, unknown> {
   };
 }
 
+export type TrayUiState = "starting" | "ready" | "failed" | "unavailable";
+
+export type TrayHandle = {
+  stop: () => Promise<void>;
+  /** Resolves when the helper handshake settles; never rejects. */
+  whenReady: Promise<TrayUiState>;
+  /** Current UI liveness, distinct from broker readiness. */
+  uiState: () => TrayUiState;
+};
+
+/** Test seam: override process spawn in unit tests. Defaults to child_process.spawn. */
+export type TraySpawnFn = (
+  exe: string,
+  args: string[],
+  options: { env: NodeJS.ProcessEnv; windowsHide: boolean; stdio: ["ignore", "pipe", "pipe"] },
+) => ChildProcess;
+
 export async function startTray(options: {
   dir: string;
   status: () => Promise<TrayState> | TrayState;
   action: (action: TrayAction) => Promise<void> | void;
   report?: (message: string) => void;
   platform?: string;
-}): Promise<{ stop: () => Promise<void> } | null> {
-  const { dir, status, action, report = () => {}, platform = process.platform } = options;
+  /** Bounded helper-startup wait before the UI is reported failed. Defaults to 30000. */
+  startupTimeoutMs?: number;
+  spawnFn?: TraySpawnFn;
+}): Promise<TrayHandle | null> {
+  const {
+    dir,
+    status,
+    action,
+    report = () => {},
+    platform = process.platform,
+    startupTimeoutMs = 30000,
+    spawnFn = (exe, args, spawnOptions) => spawn(exe, args, spawnOptions),
+  } = options;
   if (platform === "linux" && !process.env["DISPLAY"] && !process.env["WAYLAND_DISPLAY"])
     return null;
   if (
@@ -143,7 +171,21 @@ export async function startTray(options: {
   let closed = false;
   let updating = false;
   let buffer = "";
-  let ready = false;
+  let uiState: TrayUiState = "starting";
+  let publishFailures = 0;
+  let stderrTail = "";
+  let settle: (state: TrayUiState) => void = () => {};
+  const whenReady = new Promise<TrayUiState>((resolve) => {
+    settle = resolve;
+  });
+  const setUiState = (next: TrayUiState) => {
+    if (uiState === "starting") {
+      uiState = next;
+      settle(next);
+    } else {
+      uiState = next;
+    }
+  };
   const env: NodeJS.ProcessEnv = Object.fromEntries(
     Object.entries(process.env).filter(([k]) =>
       /^(SYSTEMROOT|WINDIR|SYSTEMDRIVE|PATH|PATHEXT|TEMP|TMP|LOCALAPPDATA|APPDATA|USERPROFILE|HOMEDRIVE|HOMEPATH|HOME|COMSPEC|PROGRAMDATA|LANG|LC_ALL|DISPLAY|WAYLAND_DISPLAY|XDG_RUNTIME_DIR|XDG_DATA_DIRS|XDG_CURRENT_DESKTOP|DBUS_SESSION_BUS_ADDRESS|XAUTHORITY|TMPDIR)$/i.test(
@@ -153,14 +195,15 @@ export async function startTray(options: {
   );
   env["ACKIT_DESKTOP_UI_LANGUAGE"] = systemUi().language;
   env["ACKIT_DESKTOP_UI_CATALOG"] = path.resolve(here, "..", "assets", "locales", "catalog.json");
-  const child = spawn(spec.exe, spec.args, {
+  const child = spawnFn(spec.exe, spec.args, {
     env,
     windowsHide: true,
-    stdio: ["ignore", "pipe", "ignore"],
+    stdio: ["ignore", "pipe", "pipe"],
   });
   const stop = async () => {
     if (closed) return;
     closed = true;
+    if (uiState === "starting") setUiState("failed");
     clearInterval(timer);
     clearTimeout(startup);
     try {
@@ -178,17 +221,20 @@ export async function startTray(options: {
     try {
       await fs.writeFile(tmp, JSON.stringify(trayStatus(await status())), { mode: 0o600 });
       if (!closed) await fs.rename(tmp, file);
+      if (publishFailures > 0) publishFailures = 0;
     } catch {
-      // Owned state publication is best-effort; the next tick retries.
+      publishFailures += 1;
+      if (publishFailures === 1) report(t("Tray state publication failing; use the CLI"));
     } finally {
       await fs.unlink(tmp).catch(() => {});
       updating = false;
     }
   };
-  child.stdout.setEncoding("utf8");
-  child.stdout.on("data", (chunk: string) => {
+  child.stdout?.setEncoding("utf8");
+  child.stdout?.on("data", (chunk: string) => {
     buffer += chunk;
     if (buffer.length > 4096) {
+      report(t("Tray output overflow; use the CLI"));
       void stop();
       return;
     }
@@ -197,33 +243,42 @@ export async function startTray(options: {
       const line = buffer.slice(0, newline).trim();
       buffer = buffer.slice(newline + 1);
       if (line === "ready") {
-        ready = true;
+        setUiState("ready");
         report(t("System tray ready"));
-      } else if (ready && isTrayAction(line) && !closed) {
+      } else if (line === "tray-error") {
+        report(t("Tray helper reported an error; use the CLI for details"));
+      } else if (uiState === "ready" && isTrayAction(line) && !closed) {
         Promise.resolve(action(line)).catch(() => report(t("Tray action failed; use the CLI")));
       }
       newline = buffer.indexOf("\n");
     }
   });
-  child.on("error", () => {
-    report(t("System tray unavailable; use the CLI"));
+  child.stderr?.setEncoding("utf8");
+  child.stderr?.on("data", (chunk: string) => {
+    stderrTail = `${stderrTail}${chunk}`.slice(-2048);
+  });
+  const finishWithError = (message: string) => {
+    if (stderrTail.trim() !== "") report(`${message}: ${stderrTail.trim().slice(0, 500)}`);
+    else report(message);
+    setUiState("failed");
     void stop();
+  };
+  child.on("error", () => {
+    finishWithError(t("System tray unavailable; use the CLI"));
   });
   child.on("exit", () => {
     if (!closed) {
-      report(t("System tray closed; use the CLI"));
-      void stop();
+      finishWithError(t("System tray closed; use the CLI"));
     }
   });
   const timer = setInterval(() => void update(), 1000);
   timer.unref();
   const startup = setTimeout(() => {
-    if (!ready) {
-      report(t("System tray startup timed out; use the CLI"));
-      void stop();
+    if (uiState === "starting") {
+      finishWithError(t("System tray startup timed out; use the CLI"));
     }
-  }, 30000);
+  }, startupTimeoutMs);
   startup.unref();
   await update();
-  return { stop };
+  return { stop, whenReady, uiState: () => uiState };
 }

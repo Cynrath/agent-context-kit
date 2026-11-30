@@ -1,4 +1,4 @@
-﻿param([Parameter(Mandatory=$true)][int]$ParentPid,[Parameter(Mandatory=$true)][string]$StateFile,[switch]$ValidateOnly)
+﻿param([Parameter(Mandatory=$true)][int]$ParentPid,[Parameter(Mandatory=$true)][string]$StateFile,[switch]$ValidateOnly,[switch]$TestDispatch)
 # ACKit Desktop system tray (Windows).
 #
 # Adapted from the reviewed `chatgpt-local-mcp` `control/tray-windows.ps1`
@@ -52,12 +52,15 @@ if(-not $high){$menu.Renderer=New-Object System.Windows.Forms.ToolStripProfessio
 $stateItem=$menu.Items.Add((T 'Bağlantı')+': '+(T 'Kapalı'))
 $stateItem.Enabled=$false
 [void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
+function Emit-Action([string]$action) {
+    [Console]::WriteLine([string]$action);[Console]::Out.Flush()
+}
 function Add-Action([string]$label,[string]$action) {
     $item=$menu.Items.Add((T $label))
     $item.Tag=$action
     $item.Padding=New-Object System.Windows.Forms.Padding(8,4,18,4)
     $item.ForeColor=$menu.ForeColor
-    $item.Add_Click({param($sender,$event) [Console]::WriteLine([string]$sender.Tag);[Console]::Out.Flush()})
+    $item.Add_Click({param($sender,$event) Emit-Action ([string]$sender.Tag)})
     return $item
 }
 $open=Add-Action 'Ayarlar' 'open'
@@ -80,10 +83,18 @@ $icon.Icon=$offIcon
 $script:lastMessage=''
 $icon.Text=$brandName
 $icon.ContextMenuStrip=$menu
-$icon.Add_DoubleClick({[Console]::WriteLine('open');[Console]::Out.Flush()})
+$icon.Add_DoubleClick({Emit-Action 'open'})
 if($ValidateOnly){
     if($menu.Items.Count -ne 15 -or $icon.ContextMenuStrip -ne $menu){exit 2}
     $icon.Dispose();$offIcon.Dispose();$onIcon.Dispose();$menu.Dispose();[Console]::WriteLine('validated');exit
+}
+if($TestDispatch){
+    if($menu.Items.Count -ne 15 -or $icon.ContextMenuStrip -ne $menu){exit 2}
+    foreach($mi in $menu.Items){
+        if($mi -is [System.Windows.Forms.ToolStripMenuItem] -and [string]$mi.Tag -ne ''){$mi.PerformClick()}
+    }
+    Emit-Action 'open'
+    $icon.Dispose();$offIcon.Dispose();$onIcon.Dispose();$menu.Dispose();[Console]::WriteLine('dispatched');exit
 }
 $context=New-Object System.Windows.Forms.ApplicationContext
 $timer=New-Object System.Windows.Forms.Timer
@@ -110,6 +121,7 @@ $timer.Add_Tick({
             $autoUpdate.Enabled=(-not $s.updateBusy)
         }
     } catch {
+        try { [Console]::WriteLine('tray-error');[Console]::Out.Flush() } catch {}
         try { if($parent.HasExited){$context.ExitThread()} } catch {$context.ExitThread()}
     }
 })
