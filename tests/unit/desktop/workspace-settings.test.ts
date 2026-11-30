@@ -249,4 +249,110 @@ describe("ackit desktop workspace and permission settings", () => {
     });
     expect(snap.defaultCwdValid).toBe(false);
   });
+
+  it("survives a resident restart: fresh paths re-read the same workspace state from disk", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const ws1 = await authorizeRoot("ws1");
+    const cwd = path.join(ws1, "proj");
+    await mkdir(cwd, { recursive: true });
+    const seed = await applySettingsResult(
+      desktopPaths(stateDir),
+      localEnv,
+      {
+        ...(await baseSave()),
+        workspaces: [ws1],
+        unknownDecision: "deny",
+        externalApproval: false,
+        categories: { read: "allow", write: "ask", network: "deny", danger: "deny", other: "ask" },
+        defaultCwd: cwd,
+        newRootsConfirmed: true,
+      },
+      { decide: async () => {} },
+    );
+    expect(seed).toEqual([]);
+    // Simulate a resident restart: a brand-new paths object over the same
+    // state dir. The snapshot re-reads every store from disk (no cache).
+    const rebooted = desktopPaths(stateDir);
+    const snap = await settingsSnapshot(rebooted, localEnv, {
+      initialTab: "permissions",
+      pending: async () => [],
+    });
+    expect(new Set(snap.workspaces)).toEqual(new Set([ws1]));
+    expect(snap.unknownDecision).toBe("deny");
+    expect(snap.externalApproval).toBe(false);
+    expect(snap.categories["network"]).toBe("deny");
+    expect(snap.defaultCwd).toBe(cwd);
+    expect(snap.defaultCwdValid).toBe(true);
+    expect(loadWorkspaceCwd(stateDir)).toBe(cwd);
+  });
+
+  it("fails closed at enforcement after a root is revoked", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const { LocalCore, loadAccess, permission, PolicyFault, resolveCwd } = await import(
+      "@cynrath/ackit-local-tools"
+    );
+    const ws1 = await authorizeRoot("ws1");
+    const seed = await applySettingsResult(
+      desktopPaths(stateDir),
+      localEnv,
+      {
+        ...(await baseSave()),
+        workspaces: [ws1],
+        unknownDecision: "deny",
+        newRootsConfirmed: true,
+      },
+      { decide: async () => {} },
+    );
+    expect(seed).toEqual([]);
+    const coreEnv = {
+      ...localEnv,
+      ACKIT_LOCAL_ROOT: ws1,
+      ACKIT_LOCAL_ENABLE_WRITE: "1",
+    } as NodeJS.ProcessEnv;
+    delete coreEnv["ACKIT_LOCAL_MANAGED"];
+    delete coreEnv["ACKIT_LOCAL_APPROVAL_DIR"];
+    const core = await LocalCore.open(coreEnv);
+    const loc = await resolveCwd(core, ws1, await loadAccess(localEnv));
+    expect(loc.external).toBe(false);
+    const revoked = await applySettingsResult(
+      desktopPaths(stateDir),
+      localEnv,
+      { ...(await baseSave()), workspaces: [] },
+      { decide: async () => {} },
+    );
+    expect(revoked).toEqual([]);
+    await expect(resolveCwd(core, ws1, await loadAccess(localEnv))).rejects.toBeInstanceOf(
+      PolicyFault,
+    );
+    expect((await permission(localEnv, ["git", "status"])).decision).toBe("deny");
+  });
+
+  it("routes panel-applied command rules to the same store managed MCP reads", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const { loadRules, permission } = await import("@cynrath/ackit-local-tools");
+    const paths = desktopPaths(stateDir);
+    const denied = await applySettingsResult(
+      paths,
+      localEnv,
+      {
+        ...(await baseSave()),
+        rules: [{ id: "a".repeat(32), pattern: "git status", decision: "deny", enabled: true }],
+      },
+      { decide: async () => {} },
+    );
+    expect(denied).toEqual([]);
+    expect(await loadRules(localEnv)).toHaveLength(1);
+    expect((await permission(localEnv, ["git", "status"])).decision).toBe("deny");
+    const allowed = await applySettingsResult(
+      paths,
+      localEnv,
+      {
+        ...(await baseSave()),
+        rules: [{ id: "a".repeat(32), pattern: "git status", decision: "allow", enabled: true }],
+      },
+      { decide: async () => {} },
+    );
+    expect(allowed).toEqual([]);
+    expect((await permission(localEnv, ["git", "status"])).decision).toBe("allow");
+  });
 });
