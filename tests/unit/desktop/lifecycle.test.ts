@@ -308,6 +308,52 @@ describe("ackit desktop lifecycle (isolated state, owned processes only)", () =>
     }
   });
 
+  it("closes the owned settings form when the resident stops", async () => {
+    const { EventEmitter } = await import("node:events");
+    const { launchSettingsForm } = await import("../../../packages/desktop/src/settings-ui.js");
+    type LaunchSettingsOptions = Parameters<typeof launchSettingsForm>[0];
+    class FakeFormChild extends EventEmitter {
+      exitCode: number | null = null;
+      signalCode: null = null;
+      stdinWritten = "";
+      killed = false;
+      stdin = {
+        end: (data: string) => {
+          this.stdinWritten = data;
+        },
+      };
+      stdout = Object.assign(new EventEmitter(), { setEncoding: () => {} });
+      kill(): boolean {
+        this.killed = true;
+        return true;
+      }
+    }
+    const fake = new FakeFormChild();
+    const ctrl = await launch({
+      stateDir,
+      noTray: true,
+      launchSettings: ((opts: LaunchSettingsOptions) =>
+        launchSettingsForm({
+          ...opts,
+          platform: "win32",
+          exe: "settings-test-fixture.exe",
+          isGuiExecutable: () => true,
+          spawnFn: (() => fake) as never,
+        })) as never,
+    });
+    try {
+      await ctrl.action("open");
+      for (let i = 0; i < 40 && fake.stdinWritten.length === 0; i++) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      expect(fake.stdinWritten.length).toBeGreaterThan(0);
+      await ctrl.stop();
+      expect(fake.killed).toBe(true);
+    } finally {
+      await ctrl.stop();
+    }
+  });
+
   it("never spawns a console PowerShell dialog from the resident", async () => {
     const src = readFileSync(path.resolve("packages/desktop/src/lifecycle.ts"), "utf8");
     expect(src).not.toContain("MessageBox");

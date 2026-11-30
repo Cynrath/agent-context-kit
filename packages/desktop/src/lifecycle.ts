@@ -45,7 +45,7 @@ import {
   settingsExecutable,
   staleNativeReason,
 } from "./native-build.js";
-import { launchSettingsForm, type SettingsTab } from "./settings-ui.js";
+import { launchSettingsForm, type SettingsActive, type SettingsTab } from "./settings-ui.js";
 import {
   startTray,
   type TrayAction,
@@ -424,6 +424,10 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
   const report = options.report ?? (() => {});
   const show = options.show ?? (await import("./native-approval.js")).showNativeApproval;
   const openSettings = options.launchSettings ?? launchSettingsForm;
+  // The single native settings form is owned by this resident: the same
+  // record is handed to every open request so stop()/quit can never orphan
+  // a live window that would otherwise keep editing against a dead broker.
+  const settingsActive: SettingsActive = { current: null };
   const tell = (text: string) => {
     trayMessage = { id: randomBytes(8).toString("hex"), text: text.slice(0, 120) };
     report(text);
@@ -617,6 +621,7 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
           openSettings({
             paths: p,
             env,
+            active: settingsActive,
             tab: settingsTab,
             pending: async () => {
               const items = await pending(handle).catch(() => []);
@@ -671,6 +676,18 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
       stopHeartbeat();
       notifier.stop();
       stopLegacy();
+      // Never orphan the owned settings window: close it before the broker
+      // goes away so Save cannot race against a dead consent path.
+      const ownedForm = settingsActive.current;
+      settingsActive.current = null;
+      delete settingsActive.tab;
+      if (ownedForm && ownedForm.exitCode === null && ownedForm.signalCode === null) {
+        try {
+          ownedForm.kill();
+        } catch {
+          // Owned form cleanup is best-effort; the close handler resets state.
+        }
+      }
       await trayHandle?.stop().catch(() => {});
       await closeBroker(handle);
       await unlink(trayUiFile(p)).catch(() => {});
