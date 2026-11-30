@@ -42,6 +42,12 @@ public sealed class PendingRow {
     public long expiresInSec { get; set; }
 }
 
+public sealed class TunnelProfileRow {
+    public string profile { get; set; }
+    public string root { get; set; }
+    public string cwd { get; set; }
+}
+
 public sealed class SettingsSnapshot {
     public string product { get; set; }
     public string productVersion { get; set; }
@@ -65,6 +71,9 @@ public sealed class SettingsSnapshot {
     public Dictionary<string, string> categories { get; set; }
     public string defaultCwd { get; set; }
     public bool defaultCwdValid { get; set; }
+    public TunnelProfileRow tunnelProfile { get; set; }
+    public bool tunnelProfileValid { get; set; }
+    public string transport { get; set; }
     public List<RuleRow> rules { get; set; }
     public List<PendingRow> approvals { get; set; }
     public List<string> audit { get; set; }
@@ -122,6 +131,17 @@ internal sealed class SettingsForm : Form {
     Label connValue;
     Label brokerValue;
     Label nativeValue;
+    GroupBox tunnelGroup;
+    TableLayoutPanel tunnelPanel;
+    Label tunnelValue;
+    Label tunnelValidityValue;
+    TextBox tunnelNameBox;
+    ComboBox tunnelRootBox;
+    ComboBox tunnelCwdBox;
+    Button tunnelRootBrowseBtn;
+    Button tunnelCwdBrowseBtn;
+    Button tunnelConnectBtn;
+    Button tunnelDisconnectBtn;
     readonly object respLock = new object();
     Dictionary<string, string> responses = new Dictionary<string, string>();
     bool readerStarted;
@@ -382,6 +402,11 @@ internal sealed class SettingsForm : Form {
         layout.Controls.Add(lifecycleMessage, 0, row);
         layout.SetColumnSpan(lifecycleMessage, 2);
         row++;
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        tunnelGroup = BuildTunnelGroup();
+        layout.Controls.Add(tunnelGroup, 0, row);
+        layout.SetColumnSpan(tunnelGroup, 2);
+        row++;
         page.Controls.Add(layout);
         var checks = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 64, FlowDirection = FlowDirection.TopDown };
         autostartBox = new CheckBox { Text = T("Oturum açıldığında başlat"), Checked = snap.autostart, AutoSize = true };
@@ -396,6 +421,172 @@ internal sealed class SettingsForm : Form {
         if (snap.ready) return T("Hazır");
         if (snap.running) return T("Başlatılıyor");
         return T("Kapalı");
+    }
+
+    string TunnelStatusText() {
+        string t = snap.transport ?? "stopped";
+        if (t == "running") return T("Bağlı");
+        if (t == "starting") return T("Bağlanıyor");
+        if (t == "failed") return T("Yerel işlem başarısız");
+        if (t == "stopped") return T("Kapalı");
+        return t;
+    }
+
+    string TunnelValidityText() {
+        if (snap.tunnelProfile == null) return T("Yok");
+        return snap.tunnelProfileValid ? T("Güncel") : T("Kontrol ediliyor");
+    }
+
+    GroupBox BuildTunnelGroup() {
+        var group = new GroupBox { Text = T("Bağlantı profili"), Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0, 0, 0, 8) };
+        tunnelPanel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
+        tunnelPanel.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        tunnelPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        int row = 0;
+        tunnelPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var statusHead = new Label {
+            Text = T("Bağlantı"), AutoSize = true, Margin = new Padding(0, 8, 12, 0),
+            Font = new Font(SystemFonts.MessageBoxFont.FontFamily, 10, FontStyle.Bold),
+        };
+        tunnelPanel.Controls.Add(statusHead, 0, row);
+        var statusRow = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2, Margin = new Padding(0, 0, 0, 0) };
+        statusRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        statusRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        tunnelValue = new Label { Text = TunnelStatusText(), AutoSize = true, Margin = new Padding(0, 8, 0, 0) };
+        statusRow.Controls.Add(tunnelValue, 0, 0);
+        tunnelValidityValue = new Label { Text = TunnelValidityText(), AutoSize = true, Margin = new Padding(12, 8, 0, 0), ForeColor = SystemColors.GrayText };
+        statusRow.Controls.Add(tunnelValidityValue, 1, 0);
+        tunnelPanel.Controls.Add(statusRow, 1, row);
+        row++;
+        tunnelPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var nameHead = new Label {
+            Text = T("Profil adı"), AutoSize = true, Margin = new Padding(0, 8, 12, 0),
+            Font = new Font(SystemFonts.MessageBoxFont.FontFamily, 10, FontStyle.Bold),
+        };
+        tunnelPanel.Controls.Add(nameHead, 0, row);
+        tunnelNameBox = new TextBox { Dock = DockStyle.Fill, MinimumSize = new Size(200, 0), Margin = new Padding(0, 4, 0, 0) };
+        tunnelNameBox.Text = (snap.tunnelProfile != null && !string.IsNullOrEmpty(snap.tunnelProfile.profile)) ? snap.tunnelProfile.profile : "local-readonly";
+        tunnelPanel.Controls.Add(tunnelNameBox, 1, row);
+        row++;
+        tunnelPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var rootHead = new Label {
+            Text = T("Yetkili proje kökü"), AutoSize = true, Margin = new Padding(0, 8, 12, 0),
+            Font = new Font(SystemFonts.MessageBoxFont.FontFamily, 10, FontStyle.Bold),
+        };
+        tunnelPanel.Controls.Add(rootHead, 0, row);
+        var rootRow = PickRow(out tunnelRootBox, out tunnelRootBrowseBtn, TunnelRootChoices(), TunnelStoredRoot());
+        tunnelRootBrowseBtn.Click += (o, e) => BrowseTunnelRoot();
+        tunnelPanel.Controls.Add(rootRow, 1, row);
+        row++;
+        tunnelPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var cwdHead = new Label {
+            Text = T("Çalışma dizini"), AutoSize = true, Margin = new Padding(0, 8, 12, 0),
+            Font = new Font(SystemFonts.MessageBoxFont.FontFamily, 10, FontStyle.Bold),
+        };
+        tunnelPanel.Controls.Add(cwdHead, 0, row);
+        var cwdRow = PickRow(out tunnelCwdBox, out tunnelCwdBrowseBtn, TunnelCwdChoices(), TunnelStoredCwd());
+        tunnelCwdBrowseBtn.Click += (o, e) => BrowseTunnelCwd();
+        tunnelPanel.Controls.Add(cwdRow, 1, row);
+        row++;
+        tunnelPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var connBtns = new FlowLayoutPanel {
+            Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            FlowDirection = FlowDirection.LeftToRight, Margin = new Padding(0, 6, 0, 0)
+        };
+        tunnelConnectBtn = new Button { Text = T("Bağlan"), Tag = "tunnel-connect", AutoSize = true, MinimumSize = new Size(88, 32) };
+        tunnelConnectBtn.Click += TunnelClicked;
+        tunnelDisconnectBtn = new Button { Text = T("Bağlantıyı kes"), Tag = "tunnel-disconnect", AutoSize = true, MinimumSize = new Size(88, 32) };
+        tunnelDisconnectBtn.Click += TunnelClicked;
+        connBtns.Controls.Add(tunnelConnectBtn);
+        connBtns.Controls.Add(tunnelDisconnectBtn);
+        tunnelPanel.Controls.Add(new Label { Text = "", AutoSize = true }, 0, row);
+        tunnelPanel.Controls.Add(connBtns, 1, row);
+        row++;
+        group.Controls.Add(tunnelPanel);
+        return group;
+    }
+
+    TableLayoutPanel PickRow(out ComboBox box, out Button browse, System.Collections.IEnumerable choices, string current) {
+        var row = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2, Margin = new Padding(0, 0, 0, 0) };
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        box = new ComboBox { Dock = DockStyle.Fill, MinimumSize = new Size(200, 0), Margin = new Padding(0, 4, 0, 0) };
+        box.Items.Add("");
+        if (choices != null) {
+            foreach (object c in choices) {
+                string s = c as string;
+                if (!string.IsNullOrEmpty(s) && !box.Items.Contains(s)) box.Items.Add(s);
+            }
+        }
+        box.Text = current ?? "";
+        tips.SetToolTip(box, T("Mutlak dizin yolu"));
+        browse = new Button { Text = "...", AutoSize = true, MinimumSize = new Size(44, 0), Margin = new Padding(4, 4, 0, 0) };
+        tips.SetToolTip(browse, T("Dizin ekle"));
+        row.Controls.Add(box, 0, 0);
+        row.Controls.Add(browse, 1, 0);
+        return row;
+    }
+
+    System.Collections.ArrayList TunnelRootChoices() {
+        var list = new System.Collections.ArrayList();
+        if (snap.workspaces != null) foreach (string w in snap.workspaces) list.Add(w);
+        return list;
+    }
+
+    string TunnelStoredRoot() {
+        return snap.tunnelProfile != null ? snap.tunnelProfile.root : null;
+    }
+
+    System.Collections.ArrayList TunnelCwdChoices() {
+        var list = new System.Collections.ArrayList();
+        if (snap.workspaces != null) foreach (string w in snap.workspaces) list.Add(w);
+        if (snap.tunnelProfile != null && !string.IsNullOrEmpty(snap.tunnelProfile.cwd)) list.Add(snap.tunnelProfile.cwd);
+        if (!string.IsNullOrEmpty(snap.defaultCwd)) list.Add(snap.defaultCwd);
+        return list;
+    }
+
+    string TunnelStoredCwd() {
+        return snap.tunnelProfile != null ? snap.tunnelProfile.cwd : null;
+    }
+
+    void BrowseTunnelRoot() {
+        string picked = PickFolder(string.IsNullOrEmpty(tunnelRootBox.Text) ? null : tunnelRootBox.Text);
+        if (string.IsNullOrEmpty(picked)) return;
+        if (!tunnelRootBox.Items.Contains(picked)) tunnelRootBox.Items.Add(picked);
+        tunnelRootBox.Text = picked;
+    }
+
+    void BrowseTunnelCwd() {
+        string picked = PickFolder(string.IsNullOrEmpty(tunnelCwdBox.Text) ? null : tunnelCwdBox.Text);
+        if (string.IsNullOrEmpty(picked)) return;
+        if (!tunnelCwdBox.Items.Contains(picked)) tunnelCwdBox.Items.Add(picked);
+        tunnelCwdBox.Text = picked;
+    }
+
+    void TunnelClicked(object sender, EventArgs e) {
+        Button b = sender as Button;
+        if (b == null) return;
+        string op = b.Tag as string;
+        if (op != "tunnel-connect" && op != "tunnel-disconnect") return;
+        BeginListen();
+        SetLifecycleBusy(true);
+        SetTunnelBusy(true);
+        SetMessage("");
+        Thread worker = new Thread(delegate() {
+            LifecycleRequest(op);
+            try {
+                if (!IsDisposed) Invoke(new Action(delegate { SetTunnelBusy(false); }));
+            } catch { try { SetTunnelBusy(false); } catch { } }
+        });
+        worker.IsBackground = true;
+        worker.Start();
+    }
+
+    void SetTunnelBusy(bool busy) {
+        try {
+            if (tunnelConnectBtn != null && !tunnelConnectBtn.IsDisposed) tunnelConnectBtn.Enabled = !busy;
+            if (tunnelDisconnectBtn != null && !tunnelDisconnectBtn.IsDisposed) tunnelDisconnectBtn.Enabled = !busy;
+        } catch { }
     }
     string BrokerText() {
         return (snap.brokerDir ?? "") + " · " + snap.pending + " " + T("Bekleyen onaylar").ToLowerInvariant();
@@ -585,8 +776,11 @@ internal sealed class SettingsForm : Form {
                 snap.running = state.ContainsKey("running") && state["running"] is bool && (bool)state["running"];
                 snap.ready = state.ContainsKey("ready") && state["ready"] is bool && (bool)state["ready"];
                 try { snap.pending = Convert.ToInt32(state.ContainsKey("pending") ? state["pending"] : snap.pending); } catch { }
+                object tv;
+                if (state.TryGetValue("transport", out tv) && tv is string) snap.transport = (string)tv;
                 if (connValue != null && !connValue.IsDisposed) connValue.Text = StatusText();
                 if (brokerValue != null && !brokerValue.IsDisposed) brokerValue.Text = BrokerText();
+                if (tunnelValue != null && !tunnelValue.IsDisposed) tunnelValue.Text = TunnelStatusText();
             }
             SetLifecycleBusy(false);
             SetMessage(string.IsNullOrEmpty(message) ? StatusText() : message);
@@ -616,6 +810,9 @@ internal sealed class SettingsForm : Form {
                 if (snapDoc.TryGetValue("externalApproval", out v) && v is bool) ApplyExternal((bool)v);
                 if (snapDoc.TryGetValue("categories", out v)) ApplyCategories(v as Dictionary<string, object>);
                 if (snapDoc.TryGetValue("defaultCwd", out v)) ApplyDefaultCwd(v as string);
+                if (snapDoc.TryGetValue("transport", out v)) ApplyTransport(v as string);
+                if (snapDoc.TryGetValue("tunnelProfile", out v)) ReplaceTunnelProfile(v as Dictionary<string, object>);
+                if (snapDoc.TryGetValue("tunnelProfileValid", out v) && v is bool) ApplyTunnelValidity((bool)v);
                 if (snapDoc.TryGetValue("audit", out v)) {
                     var lines = v as System.Collections.ArrayList;
                     if (auditBox != null && !auditBox.IsDisposed && lines != null) {
@@ -735,6 +932,53 @@ internal sealed class SettingsForm : Form {
         if (!defaultCwdBox.Items.Contains(cwd)) defaultCwdBox.Items.Add(cwd);
         defaultCwdBox.Text = cwd;
         snap.defaultCwd = cwd;
+    }
+
+    void ApplyTransport(string transport) {
+        if (transport != "stopped" && transport != "starting" && transport != "running" && transport != "failed") return;
+        snap.transport = transport;
+        if (tunnelValue != null && !tunnelValue.IsDisposed) tunnelValue.Text = TunnelStatusText();
+    }
+
+    void ReplaceTunnelProfile(Dictionary<string, object> prof) {
+        if (tunnelNameBox == null || tunnelNameBox.IsDisposed) return;
+        if (prof == null) return;
+        object v;
+        string name = prof.TryGetValue("profile", out v) ? v as string : null;
+        string root = prof.TryGetValue("root", out v) ? v as string : null;
+        string cwd = prof.TryGetValue("cwd", out v) ? v as string : null;
+        if (!string.IsNullOrEmpty(name)) {
+            tunnelNameBox.Text = name;
+            if (snap.tunnelProfile == null) snap.tunnelProfile = new TunnelProfileRow();
+            snap.tunnelProfile.profile = name;
+        }
+        if (tunnelRootBox != null && !tunnelRootBox.IsDisposed) {
+            if (!string.IsNullOrEmpty(root)) {
+                if (!tunnelRootBox.Items.Contains(root)) tunnelRootBox.Items.Add(root);
+                tunnelRootBox.Text = root;
+            } else {
+                tunnelRootBox.Text = "";
+            }
+            if (snap.tunnelProfile == null) snap.tunnelProfile = new TunnelProfileRow();
+            snap.tunnelProfile.root = root;
+        }
+        if (tunnelCwdBox != null && !tunnelCwdBox.IsDisposed) {
+            if (!string.IsNullOrEmpty(cwd)) {
+                if (!tunnelCwdBox.Items.Contains(cwd)) tunnelCwdBox.Items.Add(cwd);
+                tunnelCwdBox.Text = cwd;
+            } else {
+                tunnelCwdBox.Text = "";
+            }
+            if (snap.tunnelProfile == null) snap.tunnelProfile = new TunnelProfileRow();
+            snap.tunnelProfile.cwd = cwd;
+        }
+    }
+
+    void ApplyTunnelValidity(bool valid) {
+        snap.tunnelProfileValid = valid;
+        if (tunnelValidityValue != null && !tunnelValidityValue.IsDisposed) {
+            tunnelValidityValue.Text = TunnelValidityText();
+        }
     }
 
     TabPage BuildPermissionsTab() {
@@ -1139,12 +1383,39 @@ internal sealed class SettingsForm : Form {
         } catch { }
         bool confirmed = false;
         try { if (newRootsConfirmBox != null) confirmed = newRootsConfirmBox.Checked; } catch { }
+        object tunnelRoot = null;
+        try {
+            if (tunnelRootBox != null) {
+                string raw = (tunnelRootBox.Text ?? "").Trim();
+                if (raw.Length > 0) tunnelRoot = raw;
+            }
+        } catch { }
+        object tunnelCwd = null;
+        try {
+            if (tunnelCwdBox != null) {
+                string raw = (tunnelCwdBox.Text ?? "").Trim();
+                if (raw.Length > 0) tunnelCwd = raw;
+            }
+        } catch { }
+        string tunnelName = "local-readonly";
+        try {
+            if (tunnelNameBox != null) {
+                string raw = (tunnelNameBox.Text ?? "").Trim();
+                if (raw.Length > 0) tunnelName = raw;
+            }
+        } catch { }
+        var tunnelProf = new Dictionary<string, object> {
+            { "profile", tunnelName },
+            { "root", tunnelRoot },
+            { "cwd", tunnelCwd }
+        };
         var result = new Dictionary<string, object> {
             { "action", "save" },
             { "autostart", autostartBox.Checked },
             { "autoUpdate", autoUpdateBox.Checked },
             { "language", SelectedLanguage() },
             { "theme", SelectedTheme() },
+            { "tunnelProfile", tunnelProf },
             { "workspaces", workspaces },
             { "unknownDecision", unknown },
             { "externalApproval", external },
@@ -1210,6 +1481,11 @@ internal sealed class SettingsForm : Form {
         }
         if (string.IsNullOrEmpty(wsAddBtn.Text) || string.IsNullOrEmpty(wsEditBtn.Text) || string.IsNullOrEmpty(wsRemoveBtn.Text)) return false;
         if (string.IsNullOrEmpty(updateRuleBtn.Text)) return false;
+        if (tunnelGroup == null || tunnelPanel == null || tunnelValue == null || tunnelValidityValue == null) return false;
+        if (tunnelNameBox == null || tunnelRootBox == null || tunnelCwdBox == null) return false;
+        if (tunnelRootBrowseBtn == null || tunnelCwdBrowseBtn == null) return false;
+        if (tunnelConnectBtn == null || tunnelDisconnectBtn == null) return false;
+        if (string.IsNullOrEmpty(tunnelConnectBtn.Text) || string.IsNullOrEmpty(tunnelDisconnectBtn.Text)) return false;
         if (denyBtn == null || onceBtn == null || bottomPanel == null) return false;
         if (approvalPreview == null || auditBox == null) return false;
         // Every labeled row must carry a readable label (localization present).
@@ -1222,6 +1498,7 @@ internal sealed class SettingsForm : Form {
         bool editorsOk = false;
         bool approvalsOk = false;
         bool workspaceOk = false;
+        bool tunnelOk = false;
         bool shown = false;
         quietShown = true;
         try {
@@ -1240,6 +1517,7 @@ internal sealed class SettingsForm : Form {
             editorsOk = EditorGeometryOk();
             approvalsOk = ApprovalsGeometryOk();
             workspaceOk = WorkspaceGeometryOk();
+            tunnelOk = TunnelGeometryOk();
         } catch {
             return false;
         } finally {
@@ -1251,6 +1529,7 @@ internal sealed class SettingsForm : Form {
         if (!editorsOk) return false;
         if (!approvalsOk) return false;
         if (!workspaceOk) return false;
+        if (!tunnelOk) return false;
         return true;
     }
 
@@ -1344,6 +1623,35 @@ internal sealed class SettingsForm : Form {
         if (wpr.IntersectsWith(erow)) return false;
         if (wpr.IntersectsWith(info)) return false;
         if (PageRect(workspacesView).X < 0 || PageRect(workspacesView).Y < 0) return false;
+        return true;
+    }
+
+    bool TunnelGeometryOk() {
+        if (tunnelValue.Bounds.Width <= 0 || tunnelValue.Bounds.Height <= 0) return false;
+        if (tunnelNameBox.Bounds.Width <= 0 || tunnelNameBox.Bounds.Height <= 0) return false;
+        if (tunnelRootBox.Bounds.Width <= 0 || tunnelRootBox.Bounds.Height <= 0) return false;
+        if (tunnelCwdBox.Bounds.Width <= 0 || tunnelCwdBox.Bounds.Height <= 0) return false;
+        if (tunnelRootBrowseBtn.Bounds.Width <= 0 || tunnelRootBrowseBtn.Bounds.Height <= 0) return false;
+        if (tunnelCwdBrowseBtn.Bounds.Width <= 0 || tunnelCwdBrowseBtn.Bounds.Height <= 0) return false;
+        if (tunnelRootBox.Bounds.IntersectsWith(tunnelRootBrowseBtn.Bounds)) return false;
+        if (tunnelCwdBox.Bounds.IntersectsWith(tunnelCwdBrowseBtn.Bounds)) return false;
+        Button[] tb = new Button[] { tunnelConnectBtn, tunnelDisconnectBtn };
+        foreach (Button b in tb) {
+            if (b.Bounds.Width <= 0 || b.Bounds.Height <= 0) return false;
+            if (PageRect(b).X < 0 || PageRect(b).Y < 0) return false;
+        }
+        if (tunnelConnectBtn.Bounds.IntersectsWith(tunnelDisconnectBtn.Bounds)) return false;
+        // The tunnel group lives below the lifecycle row in the same
+        // scrollable grid: it must not cover the lifecycle buttons or the
+        // message line, and must itself be on-screen in page coordinates.
+        Rectangle tg = PageRect(tunnelPanel);
+        if (tg.Width <= 0 || tg.Height <= 0) return false;
+        if (tg.X < 0 || tg.Y < 0) return false;
+        foreach (Button b in new Button[] { startBtn, stopBtn, restartBtn, refreshBtn, quitBtn }) {
+            if (tg.IntersectsWith(PageRect(b))) return false;
+        }
+        if (tg.IntersectsWith(PageRect(lifecycleMessage))) return false;
+        if (PageRect(tunnelValue).X < 0 || PageRect(tunnelValue).Y < 0) return false;
         return true;
     }
 

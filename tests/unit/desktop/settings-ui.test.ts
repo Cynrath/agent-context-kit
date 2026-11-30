@@ -913,7 +913,7 @@ describe("ackit desktop native settings UI", () => {
 
     const unknown = mkLaunch(async () => ({
       message: "",
-      state: { running: false, ready: false, pending: 0 },
+      state: { running: false, ready: false, pending: 0, transport: "stopped" },
     }));
     for (let i = 0; i < 40 && unknown.stdinWrittenAll.length === 0; i++) await tick();
     unknown.stdout.emit("data", "shown\n");
@@ -1052,5 +1052,104 @@ describe("ackit desktop native settings UI", () => {
     fake.finish('{"action":"cancel"}', 0);
     await tick();
     expect(reports).toEqual([]);
+  });
+
+  it("dispatches tunnel-connect and tunnel-disconnect through the controller action", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const paths = desktopPaths(stateDir);
+    const acted: string[] = [];
+    const fake = new FakeChild();
+    launchSettingsForm({
+      paths,
+      env: localEnv,
+      platform: "win32",
+      exe: "settings-test-fixture.exe",
+      isGuiExecutable: () => true,
+      tab: "settings",
+      active: { current: null },
+      pending: async () => [],
+      decide: async () => {},
+      report: () => {},
+      spawnFn: (() => fake) as unknown as Exclude<
+        Parameters<typeof launchSettingsForm>[0]["spawnFn"],
+        undefined
+      >,
+      act: (async (op: string) => {
+        acted.push(op);
+        return {
+          message: "",
+          state: {
+            running: true,
+            ready: true,
+            pending: 0,
+            transport: op === "tunnel-connect" ? "running" : "stopped",
+          },
+        };
+      }) as never,
+    });
+    for (let i = 0; i < 40 && fake.stdinWrittenAll.length === 0; i++) await tick();
+    fake.stdout.emit("data", "shown\n");
+    fake.stdout.emit("data", '{"request":{"id":"t1","op":"tunnel-connect"}}\n');
+    await tick();
+    await tick();
+    fake.stdout.emit("data", '{"request":{"id":"t2","op":"tunnel-disconnect"}}\n');
+    await tick();
+    await tick();
+    expect(acted).toEqual(["tunnel-connect", "tunnel-disconnect"]);
+    const responses = fake.stdinWrittenAll.filter((l) => l.includes('"response"'));
+    expect(responses).toHaveLength(2);
+    expect(JSON.parse(responses[0] ?? "").response).toMatchObject({
+      id: "t1",
+      ok: true,
+      state: { transport: "running" },
+    });
+    expect(JSON.parse(responses[1] ?? "").response).toMatchObject({
+      id: "t2",
+      ok: true,
+      state: { transport: "stopped" },
+    });
+    fake.finish('{"action":"cancel"}', 0);
+    await tick();
+  });
+
+  it("answers a failing tunnel action without breaking the result", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const paths = desktopPaths(stateDir);
+    const fake = new FakeChild();
+    launchSettingsForm({
+      paths,
+      env: localEnv,
+      platform: "win32",
+      exe: "settings-test-fixture.exe",
+      isGuiExecutable: () => true,
+      tab: "settings",
+      active: { current: null },
+      pending: async () => [],
+      decide: async () => {},
+      report: () => {},
+      spawnFn: (() => fake) as unknown as Exclude<
+        Parameters<typeof launchSettingsForm>[0]["spawnFn"],
+        undefined
+      >,
+      act: (async () => {
+        throw new Error("no profile");
+      }) as never,
+    });
+    for (let i = 0; i < 40 && fake.stdinWrittenAll.length === 0; i++) await tick();
+    fake.stdout.emit("data", "shown\n");
+    fake.stdout.emit("data", '{"request":{"id":"t3","op":"tunnel-connect"}}\n');
+    await tick();
+    await tick();
+    const responses = fake.stdinWrittenAll.filter((l) => l.includes('"response"'));
+    expect(responses).toHaveLength(1);
+    const parsed = JSON.parse(responses[0] ?? "").response as {
+      id: string;
+      ok: boolean;
+      message: string;
+    };
+    expect(parsed).toMatchObject({ id: "t3", ok: false });
+    expect(parsed.message).toMatch(/no profile/);
+    fake.finish('{"action":"cancel"}', 0);
+    await tick();
   });
 });

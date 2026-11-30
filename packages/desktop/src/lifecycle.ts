@@ -46,7 +46,12 @@ import {
   staleNativeReason,
 } from "./native-build.js";
 import { closeResidentLog, openResidentLog } from "./resident-log.js";
-import { launchSettingsForm, type SettingsActive, type SettingsTab } from "./settings-ui.js";
+import {
+  connectStoredProfile,
+  launchSettingsForm,
+  type SettingsActive,
+  type SettingsTab,
+} from "./settings-ui.js";
 import {
   startTray,
   type TrayAction,
@@ -775,15 +780,33 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
             // the owned form down with everything else. Refresh never reaches
             // here (answered with a fresh snapshot in settings-ui).
             act: async (op) => {
-              await ctrl.action(op);
+              if (op === "tunnel-connect") {
+                await connectStoredProfile({
+                  stateDir: p.stateDir,
+                  env,
+                  connect: (opts) => ctrl.tunnelConnect(opts),
+                });
+              } else if (op === "tunnel-disconnect") {
+                await ctrl.tunnelDisconnect();
+              } else {
+                await ctrl.action(op);
+              }
               try {
                 const st = await ctrl.status();
                 return {
                   message: "",
-                  state: { running: st.running, ready: st.ready, pending: st.pending ?? 0 },
+                  state: {
+                    running: st.running,
+                    ready: st.ready,
+                    pending: st.pending ?? 0,
+                    transport: st.ui.transport,
+                  },
                 };
               } catch {
-                return { message: "", state: { running: false, ready: false, pending: 0 } };
+                return {
+                  message: "",
+                  state: { running: false, ready: false, pending: 0, transport: "stopped" },
+                };
               }
             },
           });

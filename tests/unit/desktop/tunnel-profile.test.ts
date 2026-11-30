@@ -211,4 +211,94 @@ describe("ackit desktop tunnel connection profile", () => {
       cwd: null,
     });
   });
+
+  it("connectStoredProfile refuses without a stored, valid, rooted profile", async () => {
+    const { connectStoredProfile } = await import("../../../packages/desktop/src/settings-ui.js");
+    const calls: unknown[] = [];
+    const connect = async (opts: { profile: string; cwd: string; root: string }): Promise<void> => {
+      void opts;
+      calls.push(opts);
+    };
+    // Nothing stored.
+    await expect(connectStoredProfile({ stateDir, env: localEnv, connect })).rejects.toThrow(
+      "No tunnel profile stored",
+    );
+    expect(calls).toEqual([]);
+    // Name-only profile (no authorized root).
+    const { loadAccess, saveAccess } = await import("@cynrath/ackit-local-tools");
+    const ws1 = await authorizeRoot("ws1");
+    await saveAccess(localEnv, {
+      version: 1,
+      unknown: "ask",
+      workspaces: [ws1],
+      external_approval: true,
+    });
+    await saveTunnelProfile(stateDir, localEnv, await loadAccess(localEnv), {
+      profile: "local-readonly",
+      root: null,
+      cwd: null,
+    });
+    await expect(connectStoredProfile({ stateDir, env: localEnv, connect })).rejects.toThrow(
+      "no authorized root",
+    );
+    expect(calls).toEqual([]);
+  });
+
+  it("connectStoredProfile hands explicit validated params to the connector", async () => {
+    const { connectStoredProfile } = await import("../../../packages/desktop/src/settings-ui.js");
+    const { loadAccess, saveAccess } = await import("@cynrath/ackit-local-tools");
+    const ws1 = await authorizeRoot("ws1");
+    const cwd = path.join(ws1, "proj");
+    await mkdir(cwd, { recursive: true });
+    await saveAccess(localEnv, {
+      version: 1,
+      unknown: "ask",
+      workspaces: [ws1],
+      external_approval: true,
+    });
+    const access = await loadAccess(localEnv);
+    const calls: { profile: string; cwd: string; root: string }[] = [];
+    // Full profile: cwd used verbatim.
+    await saveTunnelProfile(stateDir, localEnv, access, {
+      profile: "team-profile",
+      root: ws1,
+      cwd,
+    });
+    const ok = await connectStoredProfile({
+      stateDir,
+      env: localEnv,
+      connect: async (opts) => void calls.push(opts),
+    });
+    expect(ok).toEqual({ message: "" });
+    expect(calls).toEqual([{ profile: "team-profile", cwd, root: ws1 }]);
+    // Null cwd falls back to the root (explicit, never empty).
+    calls.length = 0;
+    await saveTunnelProfile(stateDir, localEnv, access, {
+      profile: "team-profile",
+      root: ws1,
+      cwd: null,
+    });
+    await connectStoredProfile({
+      stateDir,
+      env: localEnv,
+      connect: async (opts) => void calls.push(opts),
+    });
+    expect(calls).toEqual([{ profile: "team-profile", cwd: ws1, root: ws1 }]);
+    // Revoking the root fails the connect before any spawn.
+    calls.length = 0;
+    await saveAccess(localEnv, {
+      version: 1,
+      unknown: "ask",
+      workspaces: [],
+      external_approval: true,
+    });
+    await expect(
+      connectStoredProfile({
+        stateDir,
+        env: localEnv,
+        connect: async (opts) => void calls.push(opts),
+      }),
+    ).rejects.toThrow("no longer valid");
+    expect(calls).toEqual([]);
+  });
 });

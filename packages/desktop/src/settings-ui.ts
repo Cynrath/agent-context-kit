@@ -30,7 +30,7 @@ import {
 } from "@cynrath/ackit-local-tools";
 import { setAutostart } from "./autostart.js";
 import { readAuditFile } from "./broker.js";
-import { type DesktopPaths, status } from "./lifecycle.js";
+import { type DesktopPaths, type DesktopTransport, status } from "./lifecycle.js";
 import { detectLocale, languageNames, refreshSystemUi, t, uiFor } from "./locale.js";
 import type { ApprovalChoice } from "./native-approval.js";
 import { isGuiExecutable, safeNativeEnv, settingsExecutable } from "./native-build.js";
@@ -78,6 +78,8 @@ export type SettingsSnapshot = {
   tunnelProfile: { profile: string; root: string | null; cwd: string | null } | null;
   /** False when the stored profile no longer validates against current roots. */
   tunnelProfileValid: boolean;
+  /** Explicit opt-in transport state; never inferred from broker readiness. */
+  transport: DesktopTransport;
   accessText: string;
   categoriesText: string;
   rules: { id: string; pattern: string; decision: string; enabled: boolean }[];
@@ -130,12 +132,20 @@ export type PendingSummary = {
 };
 
 /** Lifecycle ops the open form may request; dispatched to the same controller as tray actions. */
-export type FormLifecycleOp = "start" | "stop" | "restart" | "quit" | "refresh";
+export type FormLifecycleOp =
+  | "start"
+  | "stop"
+  | "restart"
+  | "quit"
+  | "refresh"
+  | "tunnel-connect"
+  | "tunnel-disconnect";
 
 export type FormLifecycleState = {
   running: boolean;
   ready: boolean;
   pending: number;
+  transport: DesktopTransport;
 };
 
 function productVersion(): string {
@@ -202,6 +212,7 @@ export async function settingsSnapshot(
     running: s.running,
     ready: s.ready,
     pending: s.pending,
+    transport: s.ui.transport,
     autostart: s.autostart,
     autoUpdate: s.updateEnabled,
     // Locale code (tr/en/de), never the localized display word. The display
@@ -418,6 +429,45 @@ export async function applySettingsResult(
   return problems;
 }
 
+/**
+ * Connect using the stored tunnel connection profile. Reads and re-validates
+ * the profile against the CURRENT authorized roots, then hands the explicit
+ * parameters to the caller's connect (the resident controller). Throws with
+ * an actionable message when no profile is stored, it no longer validates,
+ * or it names no authorized root. Never connects without a stored profile;
+ * nothing auto-reconnects.
+ */
+export async function connectStoredProfile(options: {
+  stateDir: string;
+  env: NodeJS.ProcessEnv;
+  connect: (opts: { profile: string; cwd: string; root: string }) => Promise<void>;
+}): Promise<{ message: string }> {
+  const stored = loadTunnelProfile(options.stateDir);
+  const access =
+    (await loadAccess(options.env).catch(() => null)) ??
+    ({ version: 1, unknown: "ask", workspaces: [], external_approval: true } as Access);
+  const resolved = await resolveTunnelProfile(options.env, access, stored).catch(() => ({
+    profile: stored,
+    valid: stored === null,
+  }));
+  if (resolved.profile === null) {
+    throw new Error("No tunnel profile stored; save one in settings first");
+  }
+  if (!resolved.valid) {
+    throw new Error("Stored tunnel profile is no longer valid; review roots first");
+  }
+  const profile = resolved.profile;
+  if (profile.root === null) {
+    throw new Error("Tunnel profile has no authorized root; pick one first");
+  }
+  await options.connect({
+    profile: profile.profile,
+    cwd: profile.cwd ?? profile.root,
+    root: profile.root,
+  });
+  return { message: "" };
+}
+
 export type SettingsActive = { current: ChildProcess | null; tab?: SettingsTab };
 
 export type LaunchSettingsOptions = {
@@ -445,7 +495,7 @@ export type LaunchSettingsOptions = {
    * is answered locally with a fresh snapshot and never reaches this
    * dispatcher. When absent, requests are answered unsupported.
    */
-  act?: (op: "start" | "stop" | "restart" | "quit") => Promise<{
+  act?: (op: Exclude<FormLifecycleOp, "refresh">) => Promise<{
     message: string;
     state: FormLifecycleState;
   }>;
@@ -610,7 +660,9 @@ export function launchSettingsForm(options: LaunchSettingsOptions): { opened: bo
         op !== "stop" &&
         op !== "restart" &&
         op !== "quit" &&
-        op !== "refresh"
+        op !== "refresh" &&
+        op !== "tunnel-connect" &&
+        op !== "tunnel-disconnect"
       ) {
         bad("unknown lifecycle action", id);
         return;
