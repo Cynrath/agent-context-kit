@@ -89,6 +89,7 @@ describe("ackit desktop native settings UI", () => {
     const opened = launchSettingsForm({
       paths,
       env: localEnv,
+      platform: "win32",
       tab: "settings",
       active: { current: null },
       pending: async () => [],
@@ -177,6 +178,7 @@ describe("ackit desktop native settings UI", () => {
     launchSettingsForm({
       paths,
       env: localEnv,
+      platform: "win32",
       tab: "permissions",
       active: { current: null },
       pending: async () => [],
@@ -207,6 +209,7 @@ describe("ackit desktop native settings UI", () => {
     launchSettingsForm({
       paths,
       env: localEnv,
+      platform: "win32",
       tab: "audit",
       active: { current: null },
       pending: async () => [],
@@ -231,6 +234,7 @@ describe("ackit desktop native settings UI", () => {
     launchSettingsForm({
       paths,
       env: localEnv,
+      platform: "win32",
       tab: "settings",
       active: { current: null },
       pending: async () => [],
@@ -262,6 +266,7 @@ describe("ackit desktop native settings UI", () => {
       launchSettingsForm({
         paths,
         env: localEnv,
+        platform: "win32",
         tab: "settings",
         active,
         pending: async () => [],
@@ -275,6 +280,7 @@ describe("ackit desktop native settings UI", () => {
       launchSettingsForm({
         paths,
         env: localEnv,
+        platform: "win32",
         tab: "permissions",
         active,
         pending: async () => [],
@@ -295,6 +301,7 @@ describe("ackit desktop native settings UI", () => {
     const opened = launchSettingsForm({
       paths,
       env: localEnv,
+      platform: "win32",
       tab: "settings",
       active: { current: null },
       pending: async () => [],

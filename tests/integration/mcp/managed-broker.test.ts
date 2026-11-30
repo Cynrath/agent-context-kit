@@ -1,4 +1,5 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -8,7 +9,18 @@ import { disposeManagedProcesses } from "../../../src/mcp/managed-process.js";
 import { createAckitMcpServer } from "../../../src/mcp/server.js";
 
 function scratchRoot(): string {
-  return process.platform === "win32" ? "O:\\ackit-isolated-tmp" : "/tmp";
+  // Policy roots reject home-nested paths by design (and on Windows the
+  // AppData containment of tmpdir()), so tests use a runner-provided or
+  // machine-local base outside the user profile. Never hard-code a drive;
+  // override with ACKIT_TEST_SCRATCH on exotic hosts.
+  const override = process.env["ACKIT_TEST_SCRATCH"];
+  if (override) return override;
+  if (process.platform === "win32") {
+    const runnerTemp = process.env["RUNNER_TEMP"];
+    if (runnerTemp) return runnerTemp;
+    return path.join(path.parse(tmpdir()).root, "Users", "Public");
+  }
+  return tmpdir();
 }
 
 type TextResult = { isError?: boolean; content: Array<{ text?: string }> };

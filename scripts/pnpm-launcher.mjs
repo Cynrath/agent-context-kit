@@ -296,6 +296,9 @@ export function resolveNpmInvocation() {
       for (const candidate of [
         path.join(dir, "node_modules", "npm", "bin", "npm-cli.js"),
         path.join(dir, "..", "npm", "bin", "npm-cli.js"),
+        // Hosted-toolcache layout on Linux/macOS runners:
+        // <root>/bin/npm -> <root>/lib/node_modules/npm/bin/npm-cli.js.
+        path.join(dir, "..", "lib", "node_modules", "npm", "bin", "npm-cli.js"),
         path.join(dir, "npm-cli.js"),
       ]) {
         if (existsSync(candidate)) return { command: process.execPath, prefixArgs: [candidate] };

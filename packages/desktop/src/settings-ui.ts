@@ -188,6 +188,8 @@ export async function applySettingsResult(
 export type LaunchSettingsOptions = {
   paths: DesktopPaths;
   env?: NodeJS.ProcessEnv;
+  /** Injectable for unit tests; production defaults to the real platform. */
+  platform?: NodeJS.Platform | string;
   tab: SettingsTab;
   pending: () => Promise<PendingSummary[]>;
   decide: (id: string, choice: ApprovalChoice) => Promise<void>;
@@ -217,6 +219,7 @@ function asciiJson(value: unknown): string {
  */
 export function launchSettingsForm(options: LaunchSettingsOptions): { opened: boolean } {
   const env = options.env ?? process.env;
+  const platform = options.platform ?? process.platform;
   const active = options.active ?? sharedActive;
   if (
     active.current !== null &&
@@ -226,7 +229,7 @@ export function launchSettingsForm(options: LaunchSettingsOptions): { opened: bo
     options.report(t("Ayarlar zaten açık."));
     return { opened: false };
   }
-  if (process.platform !== "win32") {
+  if (platform !== "win32") {
     options.report(t("Yalnızca Windows."));
     return { opened: false };
   }

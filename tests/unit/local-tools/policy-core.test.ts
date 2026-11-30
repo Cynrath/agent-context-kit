@@ -49,10 +49,17 @@ describe("ackit local-tools policy core (isolated)", () => {
   let scratchBase = "";
 
   function scratchRoot(): string {
-    // Windows: tmpdir() lives under AppData\Local, which policy roots reject
-    // by design (protected segment + LOCALAPPDATA containment). Use an
-    // isolated sibling on the working drive instead; POSIX keeps tmpdir().
-    if (process.platform === "win32") return "O:\\ackit-isolated-tmp";
+    // Policy roots reject home-nested paths by design (and on Windows the
+    // AppData containment of tmpdir()), so tests use a runner-provided or
+    // machine-local base outside the user profile. Never hard-code a drive;
+    // override with ACKIT_TEST_SCRATCH on exotic hosts.
+    const override = process.env["ACKIT_TEST_SCRATCH"];
+    if (override) return override;
+    if (process.platform === "win32") {
+      const runnerTemp = process.env["RUNNER_TEMP"];
+      if (runnerTemp) return runnerTemp;
+      return path.join(path.parse(tmpdir()).root, "Users", "Public");
+    }
     return tmpdir();
   }
 
