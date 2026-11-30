@@ -266,6 +266,43 @@ describe("ackit desktop tray host", () => {
     },
   );
 
+  it("records recovery once after a transient publication failure", async () => {
+    const { mkdtempSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const dir = mkdtempSync((await import("node:path")).join(tmpdir(), "ackit-tray-"));
+    try {
+      let calls = 0;
+      const reports: string[] = [];
+      const { child } = fakeHelper();
+      const handle = await startTray({
+        dir,
+        status: () => {
+          calls += 1;
+          // First publish fails (status read blows up), the rest succeed.
+          if (calls === 1) throw new Error("transient boom");
+          return { ready: true, running: true, busy: false };
+        },
+        action: () => {},
+        report: (m) => void reports.push(m),
+        platform: "win32",
+        startupTimeoutMs: 30000,
+        spawnFn: () => child,
+      });
+      await new Promise((r) => setTimeout(r, 2500));
+      const failing = reports.filter((m) => m.includes("publication failing"));
+      const recovered = reports.filter((m) => m.includes("recovered"));
+      // Bounded on both sides: exactly one failure line, one recovery line.
+      expect(failing).toHaveLength(1);
+      expect(recovered).toHaveLength(1);
+      expect(reports.indexOf(failing[0] as string)).toBeLessThan(
+        reports.indexOf(recovered[0] as string),
+      );
+      await handle?.stop();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("reports the OS operation and code when state publication fails", async () => {
     const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
     const { tmpdir } = await import("node:os");

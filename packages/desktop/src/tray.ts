@@ -245,7 +245,12 @@ export async function startTray(options: {
           throw error;
         }
       }
-      if (publishFailures > 0) publishFailures = 0;
+      if (publishFailures > 0) {
+        // Recovery is recorded once, like the first failure: a silent reset
+        // would hide flapping between failing and healthy states.
+        publishFailures = 0;
+        report(t("Tray state publication recovered"));
+      }
     } catch (error) {
       publishFailures += 1;
       if (publishFailures === 1) {
