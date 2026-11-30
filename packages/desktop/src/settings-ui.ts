@@ -10,7 +10,7 @@
  * without partial silent application where the store allows it.
  *
  * No network, no hosted transport, no shell interpolation: exact argv,
- * `windowsHide: true`, bounded piped stdio, owned child only.
+ * `windowsHide: false`, bounded piped stdio, owned child only.
  */
 
 import { type ChildProcess, spawn } from "node:child_process";
@@ -249,7 +249,7 @@ export function launchSettingsForm(options: LaunchSettingsOptions): { opened: bo
   try {
     child = spawnFn(exe, ["--theme", "System", "--tab", options.tab], {
       env: safeNativeEnv(),
-      windowsHide: true,
+      windowsHide: false,
       stdio: ["pipe", "pipe", "pipe"],
     });
   } catch {
