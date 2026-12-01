@@ -104,3 +104,5 @@ Implementation candidate: native Shell common-item folder picker (no new package
 ### Save/authorization correction — 2026-12-01
 
 User repro: Save closes the dialog before persistence succeeds and loses the draft. Corrective slice: use existing bidirectional form IPC for acknowledged live settings saves; keep dialog open on failure and surface errors in the form; don't apply the same save again on close. Ordinary appearance preference selections should persist immediately using field-specific patches. No framework migration in this corrective slice. Verify locally and in CI; do not mark completed on static inspection.
+
+Implementation candidate: live save IPC with success/failure acknowledgement; form no longer closes before persistence. Failed drafts stay visible. Language/theme, explicit default-cwd selection and startup toggles use immediate scoped saves; remaining editors use the acknowledged Save action. Added live save failure/retry regression. No Windows/CI pass claimed.

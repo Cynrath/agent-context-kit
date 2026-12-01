@@ -227,6 +227,11 @@ internal sealed class SettingsForm : Form {
     Button tunnelDisconnectBtn;
     bool lifecycleBusy;
     bool tunnelBusy;
+    bool saveBusy;
+    bool applyingSnapshot;
+    Button saveButton;
+    Button closeButton;
+    Label saveStatus;
     readonly object respLock = new object();
     Dictionary<string, string> responses = new Dictionary<string, string>();
     bool readerStarted;
@@ -316,16 +321,24 @@ internal sealed class SettingsForm : Form {
         var buttons = new FlowLayoutPanel {
             Dock = DockStyle.Bottom, Height = 60, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(12)
         };
-        var cancel = new Button { Text = CancelText(), Width = 120, Height = 36, DialogResult = DialogResult.Cancel, Margin = new Padding(8, 8, 0, 8) };
-        var save = new Button { Text = SaveText(), Width = 120, Height = 36, DialogResult = DialogResult.OK, Margin = new Padding(8, 8, 0, 8) };
-        buttons.Controls.Add(cancel);
-        buttons.Controls.Add(save);
+        closeButton = new Button { Text = T("Kapat"), Width = 120, Height = 36, DialogResult = DialogResult.Cancel, Margin = new Padding(8, 8, 0, 8) };
+        saveButton = new Button { Text = SaveText(), Width = 120, Height = 36, Margin = new Padding(8, 8, 0, 8) };
+        saveButton.Click += (o, e) => SavePatch(new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(CollectResult()));
+        saveStatus = new Label { AutoSize = true, MaximumSize = new Size(420, 36), Margin = new Padding(8, 12, 0, 0) };
+        buttons.Controls.Add(closeButton);
+        buttons.Controls.Add(saveButton);
+        buttons.Controls.Add(saveStatus);
         Controls.Add(buttons);
-        AcceptButton = save;
-        CancelButton = cancel;
+        CancelButton = closeButton;
+        FormClosing += (o, e) => { if (saveBusy && e.CloseReason == CloseReason.UserClosing) e.Cancel = true; };
         SettingsTheme.Apply(this, useDark, useHigh);
         SyncWorkspaceChoices();
         UpdateActionButtons();
+        languageBox.SelectionChangeCommitted += (o, e) => SavePreference("language", SelectedLanguage());
+        themeBox.SelectionChangeCommitted += (o, e) => SavePreference("theme", SelectedTheme());
+        defaultCwdBox.SelectionChangeCommitted += (o, e) => SavePreference("defaultCwd", String.IsNullOrWhiteSpace(defaultCwdBox.Text) ? null : defaultCwdBox.Text);
+        autostartBox.CheckedChanged += (o, e) => SavePreference("autostart", autostartBox.Checked);
+        autoUpdateBox.CheckedChanged += (o, e) => SavePreference("autoUpdate", autoUpdateBox.Checked);
         Shown += (o, e) => {
             WasShown = true;
             Activate();
@@ -799,7 +812,9 @@ internal sealed class SettingsForm : Form {
     }
 
     void UpdateActionButtons() {
-        bool idle = !lifecycleBusy && !tunnelBusy;
+        bool idle = !lifecycleBusy && !tunnelBusy && !saveBusy;
+        if (saveButton != null) saveButton.Enabled = idle;
+        if (closeButton != null) closeButton.Enabled = !saveBusy;
         bool connecting = snap.transport == "starting";
         bool connected = snap.transport == "running";
         Color green = Color.FromArgb(16, 112, 69);
@@ -838,13 +853,129 @@ internal sealed class SettingsForm : Form {
         }
     }
 
+    // Wait for the resident to acknowledge each save; do not close the
+    // window or discard the draft merely because the request was sent.
+    void SavePreference(string key, object value) {
+        if (!WasShown || quietShown || applyingSnapshot || saveBusy) return;
+        SavePatch(new Dictionary<string, object> { { key, value } });
+    }
+
+    List<string> CurrentWorkspaces() {
+        var roots = new List<string>();
+        foreach (ListViewItem item in workspacesView.Items)
+            if (!String.IsNullOrWhiteSpace(item.Text)) roots.Add(item.Text);
+        return roots;
+    }
+
+    bool ConfirmWorkspace(string path) {
+        return MessageBox.Show(this, T("Yeni köklere açık onay veriyorum") + "\r\n\r\n" + path,
+            T("Yetkili proje kökü"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+            MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+    }
+
+    void SaveWorkspaces() {
+        SavePatch(new Dictionary<string, object> {
+            { "workspaces", CurrentWorkspaces() },
+            { "newRootsConfirmed", newRootsConfirmBox.Checked }
+        });
+    }
+
+    static string AsciiJson(object value) {
+        return Regex.Replace(new JavaScriptSerializer().Serialize(value), "[\\u007f-\\uffff]",
+            delegate(Match m) { return "\\u" + ((int)m.Value[0]).ToString("x4"); });
+    }
+
+    void SavePatch(Dictionary<string, object> patch) {
+        if (!WasShown || quietShown || applyingSnapshot || saveBusy || lifecycleBusy || tunnelBusy) return;
+        if (patch.ContainsKey("workspaces")) patch["expectedWorkspaces"] = snap.workspaces ?? new List<string>();
+        if (patch.ContainsKey("rules")) patch["expectedRules"] = snap.rules ?? new List<RuleRow>();
+        saveBusy = true;
+        tabs.Enabled = false;
+        UpdateActionButtons();
+        saveStatus.Text = T("Kontrol ediliyor");
+        SetMessage("");
+        string id = Guid.NewGuid().ToString("N");
+        var envelope = new Dictionary<string, object> {
+            { "request", new Dictionary<string, object> { { "id", id }, { "op", "save-settings" }, { "patch", patch } } }
+        };
+        string payload = AsciiJson(envelope);
+        Thread worker = new Thread(delegate() {
+            Dictionary<string, object> response = null;
+            string error = T("Yerel işlem başarısız");
+            try {
+                Console.WriteLine(payload);
+                Console.Out.Flush();
+                string raw = WaitResponse(id, 15000);
+                if (raw == null) error += ": " + T("Yerel işlem zaman aşımı");
+                else {
+                    var doc = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(raw);
+                    response = doc["response"] as Dictionary<string, object>;
+                }
+            } catch { }
+            try {
+                if (!IsDisposed) BeginInvoke(new Action(delegate { FinishSave(patch, response, error); }));
+            } catch { }
+        });
+        worker.IsBackground = true;
+        worker.Start();
+    }
+
+    void FinishSave(Dictionary<string, object> patch, Dictionary<string, object> response, string error) {
+        saveBusy = false;
+        tabs.Enabled = true;
+        UpdateActionButtons();
+        object v;
+        bool ok = response != null && response.TryGetValue("ok", out v) && v is bool && (bool)v;
+        string message = response != null && response.TryGetValue("message", out v) ? v as string : error;
+        if (!ok) {
+            saveStatus.Text = T("Yerel işlem başarısız");
+            SetMessage(message ?? error);
+            MessageBox.Show(this, message ?? error, T("Yerel işlem başarısız"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        // Update only the saved fields. Never overwrite other unsaved edits
+        // with a complete snapshot just because a single preference changed.
+        var fresh = response.TryGetValue("snapshot", out v) ? v as Dictionary<string, object> : null;
+        applyingSnapshot = true;
+        try {
+            if (fresh != null && patch.ContainsKey("workspaces") && fresh.TryGetValue("workspaces", out v)) {
+                var rows = v as System.Collections.IEnumerable;
+                if (rows != null) {
+                    var canonical = new System.Collections.ArrayList();
+                    foreach (object row in rows) if (row is string) canonical.Add(row);
+                    ReplaceWorkspaces(canonical);
+                    newRootsConfirmBox.Checked = false;
+                }
+            }
+            if (fresh != null && patch.ContainsKey("defaultCwd") && fresh.TryGetValue("defaultCwd", out v)) {
+                ApplyDefaultCwd(v as string);
+                if (fresh.TryGetValue("recentCwds", out v)) {
+                    snap.recentCwds = new List<string>();
+                    var rows = v as System.Collections.IEnumerable;
+                    if (rows != null) foreach (object row in rows) if (row is string) snap.recentCwds.Add((string)row);
+                }
+            }
+            if (fresh != null && patch.ContainsKey("rules") && fresh.TryGetValue("rules", out v)) {
+                var rows = v as System.Collections.IEnumerable;
+                if (rows != null) {
+                    var canonical = new System.Collections.ArrayList();
+                    foreach (object row in rows) canonical.Add(row);
+                    ReplaceRules(canonical);
+                }
+            }
+            if (patch.ContainsKey("decisions")) decisions.Clear();
+        } finally { applyingSnapshot = false; }
+        saveStatus.Text = T("Ayarlar kaydedildi.");
+        SetMessage(message ?? T("Ayarlar kaydedildi."));
+    }
+
     void LifecycleRequest(string op, Dictionary<string, object> profile = null) {
         string id = Guid.NewGuid().ToString("N");
         try {
             var request = new Dictionary<string, object> { { "id", id }, { "op", op } };
             if (profile != null) request["profile"] = profile;
             var envelope = new Dictionary<string, object> { { "request", request } };
-            Console.WriteLine(new JavaScriptSerializer().Serialize(envelope));
+            Console.WriteLine(AsciiJson(envelope));
             Console.Out.Flush();
         } catch {
             FinishLifecycle(T("Yerel işlem başarısız"));
@@ -920,6 +1051,7 @@ internal sealed class SettingsForm : Form {
                 Invoke(new Action(delegate { ApplySnapshot(snapDoc, message); }));
                 return;
             }
+            applyingSnapshot = true;
             if (snapDoc != null) {
                 object v;
                 if (snapDoc.TryGetValue("running", out v) && v is bool) snap.running = (bool)v;
@@ -956,12 +1088,13 @@ internal sealed class SettingsForm : Form {
             }
             SetLifecycleBusy(false);
             SetMessage(string.IsNullOrEmpty(message) ? StatusText() : message);
-        } catch { }
+        } catch { } finally { applyingSnapshot = false; }
     }
 
     void ReplaceRules(System.Collections.ArrayList rows) {
         if (rulesView == null || rulesView.IsDisposed || rows == null) return;
         rulesView.Items.Clear();
+        snap.rules = new List<RuleRow>();
         foreach (object o in rows) {
             var r = o as Dictionary<string, object>;
             if (r == null) continue;
@@ -971,6 +1104,7 @@ internal sealed class SettingsForm : Form {
             string decision = r.TryGetValue("decision", out v) ? v as string : "ask";
             bool enabled = !(r.TryGetValue("enabled", out v) && v is bool) || (bool)v;
             if (decision != "deny" && decision != "ask" && decision != "allow") decision = "ask";
+            snap.rules.Add(new RuleRow { id = pid, pattern = pattern, decision = decision, enabled = enabled });
             rulesView.Items.Add(new ListViewItem(new string[] { "", decision ?? "", pattern ?? "" }) { Checked = enabled, Tag = pid ?? "" });
         }
     }
@@ -1366,6 +1500,7 @@ internal sealed class SettingsForm : Form {
                 return;
             }
         }
+        if (!ConfirmWorkspace(picked)) return;
         var added = new ListViewItem(new string[] { picked }) { Tag = picked };
         workspacesView.Items.Add(added);
         workspacesView.SelectedItems.Clear();
@@ -1374,7 +1509,8 @@ internal sealed class SettingsForm : Form {
         added.EnsureVisible();
         workspacesView.Focus();
         SyncWorkspaceChoices(picked);
-        newRootsConfirmBox.Checked = false;
+        newRootsConfirmBox.Checked = true;
+        SaveWorkspaces();
     }
 
     void EditWorkspace() {
@@ -1386,16 +1522,19 @@ internal sealed class SettingsForm : Form {
             if (other != item && string.Equals(other.Text, picked, StringComparison.OrdinalIgnoreCase)) return;
         }
         if (string.Equals(item.Text, picked, StringComparison.OrdinalIgnoreCase)) return;
+        if (!ConfirmWorkspace(picked)) return;
         item.Text = picked;
         item.Tag = picked;
         SyncWorkspaceChoices(picked);
-        newRootsConfirmBox.Checked = false;
+        newRootsConfirmBox.Checked = true;
+        SaveWorkspaces();
     }
 
     void RemoveWorkspace() {
         if (workspacesView.SelectedItems.Count == 0) return;
         workspacesView.Items.Remove(workspacesView.SelectedItems[0]);
         SyncWorkspaceChoices();
+        SaveWorkspaces();
     }
 
     void BrowseDefaultCwd() {
@@ -1409,6 +1548,7 @@ internal sealed class SettingsForm : Form {
         }
         AddChoice(defaultCwdBox, picked);
         defaultCwdBox.Text = picked;
+        SavePreference("defaultCwd", picked);
     }
 
     void FillRuleEditor() {
@@ -1897,10 +2037,9 @@ internal static class Program {
                     return 0;
                 }
                 form.BeginListen();
-                DialogResult r = form.ShowDialog();
+                form.ShowDialog();
                 if (!form.WasShown) return 4;
-                if (r == DialogResult.OK) Console.WriteLine(form.CollectResult());
-                else Console.WriteLine("{\"action\":\"cancel\"}");
+                Console.WriteLine("{\"action\":\"cancel\"}");
                 Console.Out.Flush();
                 return 0;
             }

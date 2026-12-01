@@ -97,3 +97,5 @@ Implementation candidate: synchronize workspace-derived choices, focus added roo
 ### Save/authorization correction — 2026-12-01
 
 User repro on the latest feature branch: root selections vanish after Save; resident log records "New workspaces need explicit confirmation" and "Tunnel root is outside authorized roots". Corrective slice: explicit native path confirmation when adding/replacing a root; save roots immediately through a narrow acknowledged request, preserve unrelated settings, reject stale root lists, never convert failed policy reads into empty lists. Keep explicit authorization and backend canonical validation. Add regressions for partial patches, stale/denied root changes, and live save failure/retry. Windows and exact-head gates remain open.
+
+Implementation candidate: root add/edit uses explicit exact-path native confirmation and immediately saves the scoped workspace patch. Removed roots save immediately; stale root lists and corrupt stores fail instead of overwriting current authority. Regression added for stale/unconfirmed patches and preserving unrelated rules. Windows verification pending.

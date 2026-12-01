@@ -8,6 +8,7 @@
   },
   "strings": {
     "tr": {
+      "Kapat": "Kapat",
       "İstemci kontrol ediliyor": "İstemci kontrol ediliyor",
       "Bağlanıyor": "Bağlanıyor",
       "Başlat": "Başlat",
@@ -192,6 +193,7 @@
       "Yalnızca Windows.": "Yalnızca Windows."
     },
     "en": {
+      "Kapat": "Close",
       "İstemci kontrol ediliyor": "Checking client",
       "Bağlanıyor": "Connecting",
       "Başlat": "Start",
@@ -376,6 +378,7 @@
       "Yalnızca Windows.": "Windows only."
     },
     "de": {
+      "Kapat": "Schließen",
       "İstemci kontrol ediliyor": "Client wird geprüft",
       "Bağlanıyor": "Verbindung wird hergestellt",
       "Başlat": "Starten",
