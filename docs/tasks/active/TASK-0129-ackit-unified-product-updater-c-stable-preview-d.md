@@ -51,6 +51,7 @@ Implement Stable/Preview/Development distribution and packaging, offline import,
 - [x] Distribution: real GitHub transport (allowlisted, bounded, credential-free) + fake-transport tests; live `check` verified once manually (preview/stable NO-GO, honest)
 - [x] Manifest produce/parse, strict USTAR archive, managed slots (stage/verify/activate/rollback/prune), exact-SHA git seam, isolated frozen build, adapters
 - [x] CLI `check/apply/rollback/import` rewired to the shared controller (`--offline` for air-gap/tests; `--restart` only with no live resident)
+- [x] `ackit update install` bootstrap (allowlisted payload, exact commit, refuse-when-managed) verified live from the real checkout
 - [~] Evidence + focused commit; full-suite remainder in TASK-0131
 
 ## Acceptance criteria

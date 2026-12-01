@@ -163,6 +163,10 @@ journal, separate from the legacy local-prepare files):
   `ackit update auto on|off [--interval-hours 1|6|12|24] [--restart on|off]`,
   `ackit update import <manifest.json | .tar.gz + companion .manifest.json | bundle/>`
   (offline verified; never auto-activates).
+- `ackit update install [--from <dir>] [--commit <sha>]` — one-time
+  managed-runtime bootstrap from an explicit product tree (runtime
+  allowlist, symlink refusal, exact commit; refuses when already
+  managed; never touches the source tree).
 - Panel: Check for updates / Update and restart / Roll back plus
   channel/auto controls. Activation is quiescence-gated (pending approvals,
   active tunnel, busy update → deferred fail-closed). Restart handoff swaps
