@@ -2016,6 +2016,20 @@ internal sealed class SettingsForm : Form {
 internal static class Program {
     [STAThread] static int Main(string[] args) {
         try {
+            if (args.Length == 1 && args[0] == "--pick-folder") {
+                string line = Console.In.ReadLine();
+                if (line == null || line.Length > 32768) return 2;
+                var serializer = new JavaScriptSerializer();
+                var input = serializer.Deserialize<Dictionary<string, object>>(line);
+                object start;
+                string initial = input != null && input.TryGetValue("start", out start) ? start as string : null;
+                Application.EnableVisualStyles();
+                string selected = ExplorerFolderPicker.Pick(IntPtr.Zero, "Select folder", initial, 5);
+                Console.WriteLine(Regex.Replace(serializer.Serialize(selected), "[\\u007f-\\uffff]",
+                    delegate(Match m) { return "\\u" + ((int)m.Value[0]).ToString("x4"); }));
+                Console.Out.Flush();
+                return 0;
+            }
             string theme = "System";
             bool validate = false;
             string tab = null;
