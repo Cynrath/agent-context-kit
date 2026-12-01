@@ -31,8 +31,8 @@ edited to pass.
 | `node dist/cli/index.js skills validate` | exit 0 | 4 skills, 0 issues. |
 | `node dist/cli/index.js instructions` | exit 0 | Shadowed-fixture notices only (pre-existing). |
 | `node dist/cli/index.js scan --ci` | exit 0 | Readiness 98/100; only pre-existing HIGH (docs/rebuild duplicate). |
-| `pnpm test` (full) | exit 1 (see below) | First run finished while tailing; full failure list being recaptured to a log file. Known so far: the pre-existing `workspace-settings.test.ts` categories failure. |
-| `pnpm test` (full, captured) | _running_ | `pnpm test` re-run with file capture; failures + counts recorded on completion before any GO claim. |
+| `pnpm test` (full, captured pre-split tree) | exit 1 | 172 files: 6 failed, 166 passed. 1099 tests: 7 failed, 1087 passed, 5 skipped. Every failure root-caused below. |
+| `pnpm test` (full, final tree) | _running_ | Re-run with file capture (items 1–2 fixed after the captured run started); results recorded before any GO claim. |
 | `pnpm smoke:cli` / `smoke:package` / `smoke:action` | _pending_ | After full suite. |
 | `git diff --check` | exit 0 | Clean. |
 
@@ -55,6 +55,17 @@ edited to pass.
 - CLI/UI: JSON contract/redaction/errors/channel/panel dispatch — green; nonlocal panel rejection covered by existing web-panel tests.
 - Distribution: isolated slot smoke (temp dirs, tarball fixtures) — green; real-tarball consumer smoke pending with `pnpm smoke:package`.
 - Live: blocked on human-gated steps (see above) — NO-GO recorded, not hidden.
+
+## Full-suite failure analysis (captured run, pre-split tree)
+
+1. `cli-architecture`: `update.ts` 939 lines > 500 — **own defect, fixed**: split into `src/cli/commands/update/` modules (max 267 lines); architecture + contract tests green after the split.
+2. `offline-egress-contract.test.ts`: missing test-side exception for the ADR-0039 `sources.ts` exception — **own gap, fixed**: same narrow exception added to the test; 8/8 green.
+3. `text-hygiene`: U+0007 in TASK-0125 (untouched file) — **pre-existing**; `check-text-hygiene --repo` fails identically without this work.
+4. `tarball-smoke` (2 tests): consumer `pnpm build` fails on the **pre-existing** `ui-prefs.ts` TS2322 errors (proven identical at HEAD; `tsc` emits but the chained build stops) — **pre-existing root cause**, not updater code.
+5. `managed-broker` decline test (60s timeout): **pre-existing** — reproduced identically on pristine 87fbe58 in an isolated worktree (1 failed / 2 passed, same test).
+6. `workspace-settings` categories test: **pre-existing** — reproduced identically on pristine HEAD via `git stash -u` (Round-02).
+
+Updater modules in the same run: all green (engine 82+12, contract 8/8 incl. install, lifecycle/tray 40/40, panel-adjacent suites green).
 
 ## GO/NO-GO
 
