@@ -3,7 +3,12 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { connectTunnel, locateTunnelClient } from "../../../packages/desktop/src/tunnel.js";
+import {
+  classifyTunnelDiagnostic,
+  connectTunnel,
+  locateTunnelClient,
+  validTunnelCredential,
+} from "../../../packages/desktop/src/tunnel.js";
 
 class FakeTunnelChild extends EventEmitter {
   exitCode: number | null = null;
@@ -95,6 +100,8 @@ describe("ackit desktop secure tunnel adapter (explicit opt-in)", () => {
       profile: "local-readonly",
       mcpCommand: { node: "C:\\Node\\node.exe", entry: "C:\\app\\mcp\\stdio.js" },
       root: "C:\\work\\proj",
+      approvalDir: path.join(dir, "approval"),
+      localStateDir: path.join(dir, "policy"),
       env: { LOCAL_MCP_TUNNEL_CLIENT: exe, PATH: "C:\\Windows\\System32", SECRET_KEEP: "x" },
       spawnFn: ((runExe: string, args: string[], options: Record<string, unknown>) => {
         seen.push({ exe: runExe, args, options });
@@ -115,6 +122,12 @@ describe("ackit desktop secure tunnel adapter (explicit opt-in)", () => {
     ]);
     const childEnv = ((seen[0] as (typeof seen)[number]).options as { env: NodeJS.ProcessEnv }).env;
     expect(childEnv["LOCAL_MCP_ROOT"]).toBe("C:\\work\\proj");
+    expect(childEnv["ACKIT_ROOT"]).toBe("C:\\work\\proj");
+    expect(childEnv["ACKIT_LOCAL_ROOT"]).toBe("C:\\work\\proj");
+    expect(childEnv["ACKIT_LOCAL_APPROVAL_DIR"]).toBe(path.join(dir, "approval"));
+    expect(childEnv["ACKIT_LOCAL_STATE_DIR"]).toBe(path.join(dir, "policy"));
+    expect(childEnv["ACKIT_LOCAL_ENABLE_MANAGED"]).toBe("1");
+    expect(childEnv["ACKIT_LOCAL_MANAGED"]).toBe("1");
     expect(childEnv["SECRET_KEEP"]).toBeUndefined();
     expect(childEnv["CONTROL_PLANE_API_KEY"]).toBeUndefined();
     expect(reports).toEqual(["Tunnel started"]);
@@ -181,6 +194,15 @@ describe("ackit desktop secure tunnel adapter (explicit opt-in)", () => {
     expect(handle.state()).toBe("failed");
     expect(reports.join("\n")).not.toMatch(/SECRET-MARKER|hunter2/);
     expect(reports.join("\n")).toMatch(/Tunnel stopped \(3\)/);
+  });
+
+  it("validates credential shape and classifies only redacted diagnostics", () => {
+    expect(validTunnelCredential("")).toBe(false);
+    expect(validTunnelCredential("not a credential")).toBe(false);
+    expect(validTunnelCredential(["sk", "x".repeat(20)].join("-"))).toBe(true);
+    expect(classifyTunnelDiagnostic("HTTP 429 sensitive response")).toBe("rate-limited (429)");
+    expect(classifyTunnelDiagnostic("HTTP 401 private content")).toBe("authentication failed");
+    expect(classifyTunnelDiagnostic("arbitrary private output")).toBeNull();
   });
 
   it("rejects quoted executable paths instead of building shell text", async () => {

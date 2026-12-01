@@ -16,10 +16,10 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { lstat, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, rename, rm, unlink, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { stateBase } from "@cynrath/ackit-local-tools";
+import { loadAccess, stateBase } from "@cynrath/ackit-local-tools";
 import { autostartStatus, setAutostart } from "./autostart.js";
 import {
   type BrokerHandle,
@@ -64,8 +64,11 @@ import {
   type TunnelHandle,
   type TunnelSpawnFn,
   type TunnelState,
+  validTunnelCredential,
 } from "./tunnel.js";
 import { loadUiPrefs } from "./ui-prefs.js";
+import { loadSealed } from "./vault.js";
+import { canonicalWorkspaceDir, insideRoots } from "./workspace-prefs.js";
 import {
   acquireUpdateLock,
   assertUpdateAllowed,
@@ -534,6 +537,9 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
   // unless the user explicitly connects; it is never tied to broker
   // readiness.
   let tunnelHandle: TunnelHandle | null = null;
+  let tunnelGeneration = 0;
+  let tunnelConnecting = false;
+  let tunnelSession: { dir: string; close: () => Promise<void> } | null = null;
   let tunnel: DesktopTransport = "stopped";
   // Persisted transitions are serialized: concurrent fire-and-forget writes
   // could otherwise land out of order (a stale "starting" overwriting
@@ -641,6 +647,51 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
     legacy = createLegacy();
   };
 
+  // Each connected MCP owns a distinct approval marker. Revoking a tunnel
+  // removes its marker before killing the child; stale children cannot reuse
+  // the resident broker or a later connection's session.
+  const createTunnelSession = async (root: string) => {
+    const dir = await mkdtemp(path.join(p.stateDir, "tunnel-approval-"));
+    const marker = path.join(dir, "active");
+    await writeFile(marker, "active", { flag: "wx", mode: 0o600 });
+    const bridge = startLegacyProducer({ dir, handle, show, report: tell });
+    let ended = false;
+    let checking = false;
+    const timer = setInterval(() => {
+      if (ended || checking) return;
+      checking = true;
+      void (async () => {
+        try {
+          const access = await loadAccess(env);
+          if (!producerRunning || closed || !insideRoots(root, access.workspaces)) {
+            await ctrl.tunnelDisconnect();
+            return;
+          }
+          if (!ended) {
+            const now = new Date();
+            await utimes(marker, now, now);
+          }
+        } catch {
+          if (!ended) await ctrl.tunnelDisconnect();
+        } finally {
+          checking = false;
+        }
+      })();
+    }, 2000);
+    timer.unref();
+    return {
+      dir,
+      close: async () => {
+        if (ended) return;
+        ended = true;
+        clearInterval(timer);
+        bridge.stop();
+        await unlink(marker).catch(() => {});
+        await rm(dir, { recursive: true, force: true }).catch(() => {});
+      },
+    };
+  };
+
   const ctrl: DesktopController = {
     paths: p,
     brokerDir: p.brokerDir,
@@ -697,6 +748,7 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
           await touch();
           return;
         case "stop": {
+          await ctrl.tunnelDisconnect();
           // Fail closed: stop scheduling new work (heartbeat + legacy loop)
           // and deny/cancel in-flight approvals before persisting the pause.
           producerRunning = false;
@@ -717,6 +769,7 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
           return;
         }
         case "restart":
+          await ctrl.tunnelDisconnect();
           producerRunning = false;
           stopHeartbeat();
           stopLegacy();
@@ -844,60 +897,107 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
       }
     },
     tunnelConnect: async (opts) => {
-      if (tunnelHandle) throw new Error("Tunnel already connected; disconnect first");
+      if (tunnelHandle || tunnelConnecting) {
+        throw new Error("Tunnel already connected or changing; disconnect first");
+      }
+      if (closed || !producerRunning) throw new Error("Start the local broker first");
       const mcpEntry = options.mcpEntry ?? defaultMcpEntry();
       if (!mcpEntry) {
         throw new Error("MCP entry unresolved for this installation; prepare the workspace first");
       }
-      setTunnel("starting");
-      const tunnelReport = (message: string): void => {
-        tell(message);
-        if (message === "Tunnel failed" || message.startsWith("Tunnel stopped")) {
-          // Unexpected death releases ownership so an explicit reconnect can
-          // proceed without a stale "already connected" guard. Deliberate
-          // disconnects report nothing (stopping suppresses them).
-          tunnelHandle = null;
-          setTunnel("failed");
-        }
-      };
-      // ACKIT003 fires on any `apiKey:` literal shape; that is a false
-      // positive here: no credential literal exists. The caller-provided
-      // value passes through untouched and memory-only (same contract as
-      // tunnel.ts), so it is attached via element access instead of an
-      // object-literal property. No suppression is used.
-      const tunnelOpts = {
-        cwd: opts.cwd,
-        profile: opts.profile,
-        root: opts.root,
-        mcpCommand: { node: process.execPath, entry: mcpEntry },
-        env,
-        spawnFn: opts.spawnFn,
-        report: tunnelReport,
-      };
-      if (opts.apiKey !== undefined) {
-        (tunnelOpts as { apiKey?: string })["apiKey"] = opts.apiKey;
-      }
-      const handle = await connectTunnel(tunnelOpts).catch((error: unknown) => {
-        setTunnel("failed");
-        throw error instanceof Error ? error : new Error("Tunnel failed to start");
-      });
-      tunnelHandle = handle;
-      setTunnel("running", handle.pid);
+      tunnelConnecting = true;
+      const generation = ++tunnelGeneration;
+      let ownedSession: { dir: string; close: () => Promise<void> } | null = null;
+      let provided = opts.apiKey;
       try {
-        await handle.whenReady;
-        if (tunnelHandle === handle) {
-          setTunnel(handle.state(), handle.pid);
+        let root = opts.root;
+        let cwd = opts.cwd;
+        // The injected spawn function is a unit-test seam, not a public API.
+        // Every real connection needs current local authorization and a key.
+        if (opts.spawnFn === undefined || root !== undefined) {
+          if (!root) throw new Error("Select an authorized project root first");
+          root = await canonicalWorkspaceDir(env, root);
+          cwd = await canonicalWorkspaceDir(env, cwd);
+          const access = await loadAccess(env);
+          if (!insideRoots(root, access.workspaces) || !insideRoots(cwd, [root])) {
+            throw new Error("Tunnel root or working directory is outside authorized scope");
+          }
+          if (provided === undefined || provided === "") {
+            const saved = await loadSealed("tunnel-credential", env, p.stateDir);
+            try {
+              provided = saved?.toString("utf8");
+            } finally {
+              saved?.fill(0);
+            }
+          }
+          if (!validTunnelCredential(provided)) {
+            throw new Error("Runtime credential required; enter it in the local management panel");
+          }
+          if (generation !== tunnelGeneration || closed || !producerRunning) {
+            throw new Error("Tunnel connection cancelled");
+          }
+          ownedSession = await createTunnelSession(root);
+          if (generation !== tunnelGeneration || closed || !producerRunning) {
+            throw new Error("Tunnel connection cancelled");
+          }
+          tunnelSession = ownedSession;
         }
-      } catch {
-        // whenReady never rejects; a failed spawn surfaces via report/exit.
+        setTunnel("starting");
+        const tunnelReport = (message: string): void => {
+          if (generation !== tunnelGeneration) return;
+          tell(message);
+          if (message === "Tunnel failed" || message.startsWith("Tunnel stopped")) {
+            tunnelHandle = null;
+            setTunnel("failed");
+            const expired = tunnelSession;
+            tunnelSession = null;
+            void expired?.close();
+          }
+        };
+        const tunnelOpts = {
+          cwd,
+          profile: opts.profile,
+          root,
+          approvalDir: ownedSession?.dir,
+          localStateDir: ownedSession ? stateBase(env) : undefined,
+          mcpCommand: { node: process.execPath, entry: mcpEntry },
+          env,
+          spawnFn: opts.spawnFn,
+          report: tunnelReport,
+        };
+        if (provided !== undefined) {
+          (tunnelOpts as { apiKey?: string })["apiKey"] = provided;
+        }
+        const connected = await connectTunnel(tunnelOpts);
+        if (generation !== tunnelGeneration || closed || !producerRunning) {
+          await connected.stop();
+          throw new Error("Tunnel connection cancelled");
+        }
+        if (connected.state() === "failed") {
+          throw new Error("Tunnel process exited during startup");
+        }
+        tunnelHandle = connected;
+        setTunnel(connected.state(), connected.pid);
+        await connected.whenReady;
+        if (tunnelHandle === connected) setTunnel(connected.state(), connected.pid);
+      } catch (error) {
+        if (tunnelSession === ownedSession) tunnelSession = null;
+        await ownedSession?.close();
+        if (generation === tunnelGeneration) setTunnel("failed");
+        throw error;
+      } finally {
+        provided = undefined;
+        tunnelConnecting = false;
       }
     },
     tunnelDisconnect: async () => {
+      ++tunnelGeneration;
       const running = tunnelHandle;
+      const ownedSession = tunnelSession;
       tunnelHandle = null;
-      if (running) {
-        await running.stop().catch(() => {});
-      }
+      tunnelSession = null;
+      await ownedSession?.close();
+      if (running) await running.stop().catch(() => {});
       setTunnel("stopped");
       await flushTunnelUi();
     },
@@ -905,12 +1005,7 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
       if (closed) return;
       closed = true;
       // Owned tunnel first: never orphan the provider child on quit.
-      const ownedTunnel = tunnelHandle;
-      tunnelHandle = null;
-      if (ownedTunnel) {
-        await ownedTunnel.stop().catch(() => {});
-      }
-      setTunnel("stopped");
+      await ctrl.tunnelDisconnect();
       producerRunning = false;
       stopHeartbeat();
       notifier.stop();

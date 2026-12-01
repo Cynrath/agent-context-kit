@@ -147,6 +147,7 @@ export function startLegacyProducer(options: LegacyProducerOptions): {
       );
       const stored = await readRequest(handle, realId);
       if (!stored) throw new Error("Broker request vanished");
+      if (closed) return;
       const native = await show(
         {
           id: realId,
@@ -167,6 +168,7 @@ export function startLegacyProducer(options: LegacyProducerOptions): {
       // unvalidated `once` the native window returned.
       let authorized = false;
       try {
+        if (closed) throw new Error("Approval session closed");
         await decide(handle, realId, stored.nonce, choice);
         authorized = true;
       } catch {

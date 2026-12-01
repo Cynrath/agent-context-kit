@@ -62,6 +62,25 @@ export type TunnelSpawnFn = (
 ) => ChildProcess;
 
 const PROFILE = /^[A-Za-z0-9_.-]{1,80}$/;
+
+/** The reviewed first-party connection contract requires a runtime credential. */
+export function validTunnelCredential(value: unknown): value is string {
+  return typeof value === "string" && /^sk-[^\s]{17,8189}$/.test(value);
+}
+
+/** Classify diagnostics without retaining or returning any provider output. */
+export function classifyTunnelDiagnostic(text: string): string | null {
+  if (/\b429\b|rate.limit|too many requests/i.test(text)) return "rate-limited (429)";
+  if (/\b401\b|unauthenticated|invalid.api.key|missing.api.key|authentication failed/i.test(text)) {
+    return "authentication failed";
+  }
+  if (/\b403\b|forbidden|permission denied/i.test(text)) return "access denied";
+  if (/address already in use|EADDRINUSE/i.test(text)) return "local port already in use";
+  if (/mcp: fatal|stdio.*(?:closed|failed|exit)|WORKSPACE_REQUIRED/i.test(text)) {
+    return "MCP subprocess initialization failed";
+  }
+  return null;
+}
 const SAFE_ENV =
   /^(SYSTEMROOT|WINDIR|SYSTEMDRIVE|PATH|PATHEXT|TEMP|TMP|LOCALAPPDATA|APPDATA|USERPROFILE|HOMEDRIVE|HOMEPATH|HOME|COMSPEC|PROGRAMDATA|PROGRAMFILES(\(X86\))?|PROGRAMW6432|LANG|LC_ALL)$/i;
 
@@ -117,6 +136,9 @@ export type TunnelConnectOptions = {
   mcpCommand: { node: string; entry: string };
   /** Authorized root exposed to the tunneled server (explicit). */
   root?: string;
+  /** Private, connection-owned approval session and existing permission store. */
+  approvalDir?: string;
+  localStateDir?: string;
   /**
    * User-supplied runtime key for this connection only: memory-only, never
    * persisted or logged. Omit when the deployment needs no key.
@@ -158,7 +180,18 @@ export async function connectTunnel(options: TunnelConnectOptions): Promise<Tunn
   if (typeof providedKey === "string" && providedKey !== "") {
     childEnv["CONTROL_PLANE_API_KEY"] = providedKey;
   }
-  if (options.root !== undefined) childEnv["LOCAL_MCP_ROOT"] = options.root;
+  if (options.root !== undefined) {
+    childEnv["LOCAL_MCP_ROOT"] = options.root;
+    childEnv["ACKIT_ROOT"] = options.root;
+    childEnv["ACKIT_LOCAL_ROOT"] = options.root;
+  }
+  if (options.approvalDir !== undefined) {
+    if (!options.root || !options.localStateDir) throw new Error("Missing managed tunnel scope");
+    childEnv["ACKIT_LOCAL_ENABLE_MANAGED"] = "1";
+    childEnv["ACKIT_LOCAL_MANAGED"] = "1";
+    childEnv["ACKIT_LOCAL_APPROVAL_DIR"] = options.approvalDir;
+    childEnv["ACKIT_LOCAL_STATE_DIR"] = options.localStateDir;
+  }
   const spawnFn = options.spawnFn ?? ((exe, args, spawnOptions) => spawn(exe, args, spawnOptions));
   const report = options.report ?? (() => {});
   let state: TunnelState = "starting";
@@ -193,7 +226,12 @@ export async function connectTunnel(options: TunnelConnectOptions): Promise<Tunn
   } catch {
     // Best-effort drain; a missing stream never fails the connection.
   }
+  let diagnostic: string | null = null;
   try {
+    child.stderr?.on("data", (chunk: Buffer | string) => {
+      // Inspect a bounded chunk only; never forward raw content to a log or UI.
+      diagnostic = classifyTunnelDiagnostic(String(chunk).slice(0, 8192)) ?? diagnostic;
+    });
     child.stderr?.resume();
   } catch {
     // Best-effort drain; a missing stream never fails the connection.
@@ -209,6 +247,7 @@ export async function connectTunnel(options: TunnelConnectOptions): Promise<Tunn
   child.on("exit", (code, signal) => {
     if (!stopping && state === "running") {
       report(`Tunnel stopped (${String(code ?? signal ?? "unknown")})`);
+      if (diagnostic !== null) report(`Tunnel diagnostic: ${diagnostic}`);
     }
     setState("failed");
   });
