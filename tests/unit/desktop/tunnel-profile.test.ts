@@ -104,6 +104,42 @@ describe("ackit desktop tunnel connection profile", () => {
     expect(snap.tunnelProfileValid).toBe(true);
   });
 
+  it("persists explicit capability opt-ins and defaults old profiles to off", async () => {
+    const { loadAccess, saveAccess } = await import("@cynrath/ackit-local-tools");
+    const { connectStoredProfile } = await import("../../../packages/desktop/src/settings-ui.js");
+    const root = await authorizeRoot("fixture");
+    await saveAccess(localEnv, {
+      version: 1,
+      unknown: "ask",
+      workspaces: [root],
+      external_approval: true,
+    });
+    const access = await loadAccess(localEnv);
+    const base = { profile: "local-readonly", root, cwd: root };
+    await saveTunnelProfile(stateDir, localEnv, access, base);
+    expect(loadTunnelProfile(stateDir)).toEqual(base);
+    await expect(
+      saveTunnelProfile(stateDir, localEnv, access, { ...base, enableWrite: "true" }),
+    ).rejects.toThrow("Invalid tunnel capability");
+    expect(loadTunnelProfile(stateDir)).toEqual(base);
+    await saveTunnelProfile(stateDir, localEnv, access, {
+      ...base,
+      enableWrite: true,
+      enableSearch: true,
+    });
+    const calls: unknown[] = [];
+    await connectStoredProfile({
+      stateDir,
+      env: localEnv,
+      connect: async (opts) => {
+        calls.push(opts);
+      },
+    });
+    expect(calls).toEqual([{ ...base, enableWrite: true, enableSearch: true }]);
+    await saveTunnelProfile(stateDir, localEnv, access, base);
+    expect(loadTunnelProfile(stateDir)).toEqual(base);
+  });
+
   it("rejects invalid names, non-roots and unauthorized roots without writing", async () => {
     const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
     const { loadAccess, saveAccess } = await import("@cynrath/ackit-local-tools");

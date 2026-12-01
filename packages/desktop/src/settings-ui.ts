@@ -479,7 +479,13 @@ export async function applySettingsResult(
 export async function connectStoredProfile(options: {
   stateDir: string;
   env: NodeJS.ProcessEnv;
-  connect: (opts: { profile: string; cwd: string; root: string }) => Promise<void>;
+  connect: (opts: {
+    profile: string;
+    cwd: string;
+    root: string;
+    enableWrite?: boolean;
+    enableSearch?: boolean;
+  }) => Promise<void>;
 }): Promise<{ message: string }> {
   const stored = loadTunnelProfile(options.stateDir);
   const access =
@@ -503,6 +509,8 @@ export async function connectStoredProfile(options: {
     profile: profile.profile,
     cwd: profile.cwd ?? profile.root,
     root: profile.root,
+    ...(profile.enableWrite === true ? { enableWrite: true } : {}),
+    ...(profile.enableSearch === true ? { enableSearch: true } : {}),
   });
   return { message: "" };
 }

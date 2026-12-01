@@ -498,6 +498,8 @@ export type DesktopController = {
     cwd: string;
     root?: string;
     apiKey?: string;
+    enableWrite?: boolean;
+    enableSearch?: boolean;
     spawnFn?: TunnelSpawnFn;
   }) => Promise<void>;
   tunnelDisconnect: () => Promise<void>;
@@ -1169,6 +1171,8 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
           profile: opts.profile,
           root,
           approvalDir: ownedSession?.dir,
+          enableWrite: opts.enableWrite === true,
+          enableSearch: opts.enableSearch === true,
           localStateDir: ownedSession ? stateBase(env) : undefined,
           mcpCommand: { node: process.execPath, entry: mcpEntry },
           env,

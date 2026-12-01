@@ -11,6 +11,8 @@ const extra = {
   "Genel bakış": ["Overview", "Übersicht"],
   "Yalnızca yerel erişim": ["Local access only", "Nur lokaler Zugriff"],
   "Tünel": ["Tunnel", "Tunnel"],
+  "Dosya yazma ve düzenleme (yerel onay gerekli)": ["File writes and edits (local approval required)", "Dateiänderungen (lokale Bestätigung erforderlich)"],
+  "Dosya ve içerik araması (yerel onay gerekli)": ["File and content search (local approval required)", "Datei- und Inhaltssuche (lokale Bestätigung erforderlich)"],
   "Süreç çalışıyor": ["Process running", "Prozess läuft"],
   "Süreç durumu, canlı MCP doğrulaması değildir.": ["Process state is not live MCP verification.", "Prozessstatus ist kein Live-MCP-Nachweis."],
   "Onaylar yerel güvenlik penceresinde verilir.": ["Approve in the native security window.", "Im nativen Sicherheitsfenster genehmigen."],
@@ -130,7 +132,7 @@ function statusView(current) {
   $("restart").disabled = busy || !current.running;
   $("connect").disabled = busy || !current.ready || ["running", "starting"].includes(transport) || !$("tunnel-root").value;
   $("disconnect").disabled = busy || !["running", "starting"].includes(transport);
-  for (const id of ["profile", "tunnel-root", "tunnel-cwd", "runtime-credential", "remember", "browse-tunnel"]) {
+  for (const id of ["profile", "tunnel-root", "tunnel-cwd", "runtime-credential", "remember", "enable-write", "enable-search", "browse-tunnel"]) {
     $(id).disabled = busy || ["running", "starting"].includes(transport) || (id === "remember" && current.platform !== "win32") || (id === "browse-tunnel" && !current.folderPicker);
   }
   $("forget").disabled = busy || !current.credentialStored;
@@ -178,6 +180,8 @@ function renderProfile() {
   const roots = Array.from(new Set([...state.workspaces, ...(root ? [root] : [])]));
   choices($("tunnel-root"), [["", "—"], ...roots.map((v) => [v, v])], root);
   $("tunnel-cwd").value = profile?.cwd ?? root;
+  $("enable-write").checked = profile?.enableWrite === true;
+  $("enable-search").checked = profile?.enableSearch === true;
 }
 function profileValue() {
   const root = $("tunnel-root").value || null;
@@ -185,6 +189,8 @@ function profileValue() {
     profile: $("profile").value.trim() || "local-readonly",
     root,
     cwd: root ? $("tunnel-cwd").value.trim() || root : null,
+    enableWrite: $("enable-write").checked,
+    enableSearch: $("enable-search").checked,
   };
 }
 function renderRules() {
@@ -378,7 +384,7 @@ $("tunnel-root").addEventListener("change", () => {
   $("tunnel-cwd").value = $("tunnel-root").value;
   void patch({ tunnelProfile: profileValue() });
 });
-for (const id of ["profile", "tunnel-cwd"]) $(id).addEventListener("change", () => void patch({ tunnelProfile: profileValue() }));
+for (const id of ["profile", "tunnel-cwd", "enable-write", "enable-search"]) $(id).addEventListener("change", () => void patch({ tunnelProfile: profileValue() }));
 $("browse-tunnel").addEventListener("click", async () => {
   const selected = await browse($("tunnel-cwd").value);
   if (selected) { $("tunnel-cwd").value = selected; await patch({ tunnelProfile: profileValue() }); }

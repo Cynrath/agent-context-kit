@@ -35,6 +35,8 @@ export type TunnelProfile = {
   profile: string;
   root: string | null;
   cwd: string | null;
+  enableWrite?: boolean;
+  enableSearch?: boolean;
 };
 
 function profileFile(dir: string): string {
@@ -51,7 +53,17 @@ function isProfile(value: unknown): value is TunnelProfile {
       return false;
     }
   }
+  for (const key of ["enableWrite", "enableSearch"] as const) {
+    if (v[key] !== undefined && typeof v[key] !== "boolean") return false;
+  }
   return true;
+}
+
+function capabilities(value: Record<string, unknown>): Pick<TunnelProfile, "enableWrite" | "enableSearch"> {
+  return {
+    ...(value["enableWrite"] === true ? { enableWrite: true } : {}),
+    ...(value["enableSearch"] === true ? { enableSearch: true } : {}),
+  };
 }
 
 /** Raw stored profile (null when absent or invalid). Never throws. */
@@ -61,7 +73,9 @@ export function loadTunnelProfile(dir: string): TunnelProfile | null {
     const st = lstatSync(file);
     if (!st.isFile() || st.isSymbolicLink() || st.size > MAX_PROFILE_BYTES) return null;
     const v: unknown = JSON.parse(readFileSync(file, "utf8"));
-    return isProfile(v) ? { profile: v.profile, root: v.root, cwd: v.cwd } : null;
+    return isProfile(v)
+      ? { profile: v.profile, root: v.root, cwd: v.cwd, ...capabilities(v) }
+      : null;
   } catch {
     return null;
   }
@@ -119,7 +133,12 @@ export async function saveTunnelProfile(
     }
     cwd = canonical;
   }
-  const value: TunnelProfile = { profile: v["profile"] as string, root, cwd };
+  for (const key of ["enableWrite", "enableSearch"] as const) {
+    if (v[key] !== undefined && typeof v[key] !== "boolean") {
+      throw new Error("Invalid tunnel capability");
+    }
+  }
+  const value: TunnelProfile = { profile: v["profile"] as string, root, cwd, ...capabilities(v) };
   await writeProfile(dir, value);
   return value;
 }
@@ -146,9 +165,9 @@ export async function resolveTunnelProfile(
       if (root === null) return { profile: stored, valid: false };
       const cwd = await canonicalWorkspaceDir(env, stored.cwd);
       if (!insideRoots(cwd, [root])) return { profile: stored, valid: false };
-      return { profile: { profile: stored.profile, root, cwd }, valid: true };
+      return { profile: { ...stored, root, cwd }, valid: true };
     }
-    return { profile: { profile: stored.profile, root, cwd: null }, valid: true };
+    return { profile: { ...stored, root, cwd: null }, valid: true };
   } catch {
     return { profile: stored, valid: false };
   }

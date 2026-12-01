@@ -21,8 +21,8 @@
  * - tool authorization stays inside the ACKit managed MCP server and its
  *   policy engine; the adapter passes only the authorized root. There are no
  *   reference-style `LOCAL_MCP_ENABLE_*` feature flags because the ACKit
- *   policy store (allow/ask/deny, exact argv, scoped roots) already governs
- *   every call — a deliberate, documented difference, not a bypass.
+ *   policy store governs command decisions. File mutation and search also
+ *   require the explicit connection-profile opt-in flags below.
  * - single authoritative owner (lifecycle holds the one handle); stop is
  *   SIGTERM with a bounded SIGKILL fallback and never touches foreign pids.
  *
@@ -139,6 +139,8 @@ export type TunnelConnectOptions = {
   /** Private, connection-owned approval session and existing permission store. */
   approvalDir?: string;
   localStateDir?: string;
+  enableWrite?: boolean;
+  enableSearch?: boolean;
   /**
    * User-supplied runtime key for this connection only: memory-only, never
    * persisted or logged. Omit when the deployment needs no key.
@@ -192,6 +194,8 @@ export async function connectTunnel(options: TunnelConnectOptions): Promise<Tunn
     childEnv["ACKIT_LOCAL_TUNNEL_SESSION"] = "1";
     childEnv["ACKIT_LOCAL_APPROVAL_DIR"] = options.approvalDir;
     childEnv["ACKIT_LOCAL_STATE_DIR"] = options.localStateDir;
+    if (options.enableWrite === true) childEnv["ACKIT_LOCAL_ENABLE_WRITE"] = "1";
+    if (options.enableSearch === true) childEnv["ACKIT_LOCAL_ENABLE_SEARCH"] = "1";
   }
   const spawnFn = options.spawnFn ?? ((exe, args, spawnOptions) => spawn(exe, args, spawnOptions));
   const report = options.report ?? (() => {});

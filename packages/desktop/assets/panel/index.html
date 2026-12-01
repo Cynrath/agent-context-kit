@@ -46,6 +46,8 @@
               <label class="wide"><span data-t="Çalışma dizini">Working directory</span><span class="input-row"><input id="tunnel-cwd" list="recent-paths" autocomplete="off"><button id="browse-tunnel" class="secondary" data-t="Gözat">Browse</button></span></label>
               <label class="wide"><span data-t="Bağlantı anahtarı">Runtime credential</span><input id="runtime-credential" type="password" autocomplete="new-password" spellcheck="false" maxlength="8192"><small id="credential-state"></small></label>
             </div>
+            <label class="check"><input type="checkbox" id="enable-write"><span data-t="Dosya yazma ve düzenleme (yerel onay gerekli)">File writes and edits (local approval required)</span></label>
+            <label class="check"><input type="checkbox" id="enable-search"><span data-t="Dosya ve içerik araması (yerel onay gerekli)">File and content search (local approval required)</span></label>
             <label class="check"><input type="checkbox" id="remember"><span data-t="Anahtarı Windows güvenli kasasında sakla">Remember in the Windows encrypted vault</span></label>
             <div class="actions"><button id="connect" class="positive" data-t="Bağlan">Connect</button><button id="disconnect" class="danger" data-t="Bağlantıyı kes">Disconnect</button><button id="forget" class="secondary" data-t="Kayıtlı anahtarı sil">Forget saved credential</button></div>
             <p id="transport-message" class="muted"></p>
