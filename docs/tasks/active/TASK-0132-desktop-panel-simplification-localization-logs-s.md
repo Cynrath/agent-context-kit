@@ -116,4 +116,27 @@ Consolidate the current browser management panel (`packages/desktop/assets/panel
 - Phase-3 combined (task-6 sound + task-7 native) implemented, verified, ready to commit. Sound: shared `validateAndNormalize` (WAV structural + MP3 bundled WASM mpg123, ≤2MiB in/≤512KiB PCM/≤5s, others rejected by signature); `upload-sound` (basename+base64, explicit only) + `preview-sound` (one-shot bytes, mute→none, invalid→unavailable, no broker touch); panel file picker (`accept .wav,.mp3`, client pre-check) + URL row + single-`Audio` preview (no overlap, mute-no-fetch, explicit-click-only URL); cache `{url|fileName, wave}` backward-compatible, failed import keeps old cache+prefs; `web-panel.ts` `MAX_BODY` 64KiB→4MiB justified (base64 ≈2.8MiB over authed loopback, handlers re-validate). Native: `onHotkey(id,ready)` scoped forwarding, stale-event drop, one `show()` per broker id (distinct ids never deduped), one chime per shown window, `Ctrl+Alt+Enter` gated to visible+valid+correct; legacy bridge already awaits nonce-validated result + cancels on stop (verified read-only). Dep: `@audio/decode-mp3@1.3.1` intentional (+36 lock lines); ADR-0040 `docs/decisions/ADR-0040-desktop-sound-import.md` records MIT license ×3, ~343KiB store (WASM core ~79KiB), bundled-only dynamic import on MP3 path, egress PASS, THIRD-PARTY-NOTICES updated; no framework/CDN/runtime-download. Tests (no real internet/audio): `approval-sound 15/15 + panel-sound 8/8 + native-single-popup 8/8 + native-approval 4 (1 skip, live visible-popup passed)` → 34+1skip PASS; `typecheck`/`build` PASS, `diff --check` clean, `check-offline-egress` PASS, `task doctor` OK. Live Windows (agent-7): `prepare` exit 0, `--validate`/`--theme Dark --validate`/`--validate-shown` exit 0 (`deny` + `NATIVE_SHOWN` + `NATIVE_HOTKEY_READY`).
 - Phase-3 committed as `1e74274` (15 files, +1848/-56).
 - Phase-4 (task-8 updater/prefs closure) implemented, verified, ready to commit. `timeFormat` now server-persisted (`settings-ui` snapshot/result + `lifecycle` allowlist, mirroring `approvalSound`; panel prefers `state.timeFormat`, localStorage fallback cache, optimistic render + `patch()` toast + re-sync on reject). Index re-exports new locale helpers + `TimeFormat`. Updater verified: overview has no updater buttons; Settings single Check/Apply-restart/conditional-Rollback via shared store/controller with disabled reasons. Tests: new `locale-time 10/10` (catalog incl `Settings saved.`, check-only vs check+apply, durations no-`1h`, region/hourCycle, DST/midnight/noon tr-TR/en-US/en-GB/de-DE) + `ui-prefs 9/9` (+2 timeFormat) + `settings-ui 32/32` (+2) + `locale 9/9`; neighbors `workspace-settings 20/20`, `product-update-panel 6/6`, `scheduler 5/5`, `panel-toast 11/11`, `lifecycle 25/25`, `web-panel 1/1` green. `typecheck` PASS, `diff --check` clean, touched-file biome clean (panel.js hits pre-existing untouched lines).
-- Remaining: commit Phase-4, full `pnpm test` + smokes/egress/hygiene + docs, single live Windows/panel acceptance. GO/NO-GO: NO-GO (work in progress, live/native acceptance open).
+- Phase-4 committed as `8391351` (8 files, +349/-13).
+- Final hardening batch (this round): 4 safe lint fixes in own code
+  (`web-panel.ts` issue-URL template, `panel.js` optional-chain ×3) +
+  `biome format` on `panel.js` (both files now `biome check` clean) +
+  `packages/desktop/README.md` usage (workspaces first-root, guarded
+  forget with typed phrase, transient toasts, single-connect overview,
+  sound upload/URL + one-popup-one-chime, logs/audit + clear, time
+  format, spelled-out intervals) + evidence `docs/evidence/
+  TASK-0132-final-gates.md`. Re-covered by focused re-runs
+  (panel suites 28/28, `panel-sound`+`panel-logs` 16/16).
+- Full gates: `pnpm test` 1190 passed / 3 failed / 5 skipped (180 files;
+  all 3 map to documented pre-existing items — managed-broker decline
+  60s timeout with identical pristine signature, full-load tarball/
+  consumer slots green in isolation via `pnpm test` lifecycle,
+  pre-existing BEL in untouched TASK-0125 doc). `typecheck`/`build`
+  PASS, `diff --check` clean, egress PASS, `smoke:cli`/`smoke:package`
+  (`0.5.5` isolated consumer)/`smoke:action` PASS, `config check`/
+  `doctor`/`task doctor`/`skills validate` green, `scan --ci` 98/100
+  PASS (Security 100/100; one HIGH = pre-existing duplicate historical
+  doc). `pnpm lint` 16 errors (was 21; all remaining are pre-existing
+  untouched lines or intentional a11y `!important`; no suppressions).
+- Remaining: single live Windows/panel acceptance run (checklist in
+  evidence file). GO/NO-GO: NO-GO (live/native acceptance outstanding;
+  no retirement GO). No master/tag/release/publish/old-repo actions.

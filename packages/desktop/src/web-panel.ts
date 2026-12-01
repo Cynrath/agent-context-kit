@@ -268,7 +268,7 @@ export async function createWebPanel(options: Options): Promise<WebPanel> {
     prune(tickets);
     const ticket = random();
     tickets.set(ticket, Date.now() + 60000);
-    return origin + "/#" + ticket + ":" + tab;
+    return `${origin}/#${ticket}:${tab}`;
   };
   return {
     origin,

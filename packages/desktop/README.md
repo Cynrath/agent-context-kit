@@ -210,11 +210,20 @@ contains a short-lived single-use bootstrap ticket, not a provider credential.
 No management route is part of the tunneled MCP server. Native security prompts
 remain the only positive consent mechanism.
 
-Authorize a workspace and choose it in the tunnel profile. Enter the existing
-Secure MCP Tunnel runtime credential in the local panel (never in chat, CLI
-arguments or logs). Windows can optionally seal it with CurrentUser DPAPI;
-other platforms use a connection-only credential. Explicit Forget disconnects
-and removes the sealed copy. Existing credentials are never imported implicitly.
+Manage a single ordered workspace list; the first valid root is the start
+directory for new connections (no separate default-directory setting).
+Choose it in the tunnel profile. Enter the existing Secure MCP Tunnel runtime
+credential in the local panel (never in chat, CLI arguments or logs). Windows
+can optionally seal it with CurrentUser DPAPI; other platforms use a
+connection-only credential. Forgetting the saved credential requires
+disconnecting first, then typing the on-screen confirmation phrase exactly
+(TR `ANAHTARI SİL`, EN `DELETE KEY`, DE `SCHLÜSSEL LÖSCHEN`); the server
+re-checks a single-use challenge, so direct calls, replays and wrong-language
+phrases are rejected. Existing credentials are never imported implicitly.
+Success and info toasts are transient (warning ~5s, errors persist with a
+close option); switching tabs clears them. Overview shows one Connect /
+Disconnect action plus honest process-vs-live-connection labels; restart and
+quit live under Settings maintenance or the tray.
 The native Windows folder picker is available; on other platforms enter an
 absolute directory path. The panel uses bundled HTML/CSS/JS without new runtime
 dependencies. The old native settings form is retained as an injected test seam;
@@ -243,13 +252,31 @@ The checkout's protected-write policy permits only flat example documents;
 ### Notification sounds
 
 Settings → Notifications offers the built-in chime, soft chime, single tone,
-mute, and a custom sound URL. Import a direct public HTTPS PCM WAV link
-(maximum five seconds and 512 KiB; no redirects, query parameters or credentials).
-The resident validates and caches the sound locally. Approval prompts never
-contact the source URL. An invalid or missing custom cache falls back to the
-built-in chime. The native notifier is the only production presenter: bridge
-requests wait on its single nonce-validated decision instead of spawning a
-second window. Each approval retains its own identity and expiry.
+mute, a custom sound file upload (MP3 or WAV, picked in the panel, at most
+2 MiB compressed) and a custom sound URL (MP3 or WAV over direct public
+HTTPS, no redirects, query parameters or credentials). Both paths share one
+offline decoder: at most five seconds and 512 KiB of PCM, other formats
+rejected by signature. Preview plays the selected sound once; mute always
+mutes. The resident validates and caches the sound locally. Approval prompts
+never contact the source URL. An invalid or missing custom cache falls back
+to the built-in chime. The native notifier is the only production presenter:
+bridge requests wait on its single nonce-validated decision instead of
+spawning a second window. Each approval retains its own identity and expiry;
+one request shows one popup and plays one chime.
+
+### Logs, audit log and date/time
+
+Loglar shows level- and source-tagged local diagnostics (resident, desktop,
+updater, tunnel, native helper, MCP lifecycle); Denetim kayıtları shows
+permission and approval outcomes. Both support text/severity/source/event/
+outcome/date-range search, 100-per-page tails with follow mode and manual
+refresh, and locale-aware local-time display (UTC stored). Each page has its
+own `Kayıtları temizle` action guarded like credential deletion (single-use
+server challenge; typed confirmation for audit/all); only the selected owned
+history is deleted, everything else (vault, permissions, tasks, evidence,
+updater journal) is untouched. Settings → Appearance also offers the date/time
+format (system default, 12h, 24h) and update intervals are spelled out
+(`1 saat`, `6 saat`, …) instead of `1h`.
 
 Connected legacy document aliases use the existing gated PDF/DOCX/XLSX
 handlers for simple creation, read-back and plain-text DOCX edits. Unsupported

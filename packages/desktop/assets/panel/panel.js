@@ -112,7 +112,7 @@ const extra = {
   "Ses dosyası yükle": ["Upload sound file", "Audiodatei hochladen"],
   "Dosyayı yükle": ["Upload file", "Datei hochladen"],
   "Sesi önizle": ["Preview sound", "Ton abspielen"],
-  "Durdur": ["Stop", "Stopp"],
+  Durdur: ["Stop", "Stopp"],
   "Önizleme kullanılamıyor": ["Preview unavailable", "Vorschau nicht verfügbar"],
   "Özel ses hazır değil": ["Custom sound unavailable", "Eigener Ton nicht verfügbar"],
   "Ses kapatıldı": ["Sound is off", "Ton ist aus"],
@@ -1117,7 +1117,11 @@ async function openForgetFlow() {
       op: "forget-credential-challenge",
       language: state.language,
     });
-    if (!challenge || typeof challenge.challengeId !== "string" || typeof challenge.phrase !== "string") {
+    if (
+      !challenge ||
+      typeof challenge.challengeId !== "string" ||
+      typeof challenge.phrase !== "string"
+    ) {
       throw new Error(T("Yerel işlem başarısız"));
     }
     openForgetModal(challenge);
@@ -1142,7 +1146,7 @@ async function confirmForgetFlow() {
     render();
     // Success is verified before toasting: the follow-up state must show no
     // stored credential, otherwise the success path never runs.
-    if (next && next.credentialStored) throw new Error(T("Yerel işlem başarısız"));
+    if (next?.credentialStored) throw new Error(T("Yerel işlem başarısız"));
     closeForgetModal();
     toast(T("Ayarlar kaydedildi."), "success");
     lastPollError = "";
@@ -1255,12 +1259,7 @@ function stopSoundPreview() {
     try {
       const src = previewAudio.src;
       previewAudio.removeAttribute("src");
-      if (
-        src &&
-        src.startsWith("blob:") &&
-        typeof URL !== "undefined" &&
-        URL.revokeObjectURL
-      ) {
+      if (src?.startsWith("blob:") && typeof URL !== "undefined" && URL.revokeObjectURL) {
         URL.revokeObjectURL(src);
       }
     } catch {
@@ -1289,7 +1288,7 @@ async function playSoundPreview() {
   setBusy(true);
   try {
     const res = await action({ op: "preview-sound" });
-    if (!res || !res.wave) {
+    if (!res?.wave) {
       toast(
         T(
           res?.muted
