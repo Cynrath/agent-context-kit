@@ -1,7 +1,7 @@
 ---
 id: "TASK-0123"
 title: "Desktop workspace lifecycle scope and integration matrix"
-status: active
+status: blocked
 schemaVersion: 2
 dependencies:
   - "TASK-0122"
@@ -79,6 +79,10 @@ Resolve the workspace/authorization confusion and the original unified-toolkit v
 ## Rollback plan
 
 - Focused `git revert` newest-first of TASK-0123 commits; remove disposable state dirs; `task doctor` + `git status --short --branch` clean; TASK-0120/0122 linkage unchanged; master/source/live-install/remote refs untouched.
+
+## Blocked on
+
+User-gated visible walkthrough (real human on Windows, TR/EN/DE + dark/light): the only remaining item. Code phases (Phase 1 plumbing, Phase 2 native UI, Phase 3 regressions) are committed and tested; parity-matrix notes updated. Unblocks on human acceptance; no code action pending.
 
 ## Completion notes
 

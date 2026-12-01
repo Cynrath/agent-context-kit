@@ -1,7 +1,7 @@
 ---
 id: "TASK-0126"
 title: "Old Local MCP safe migration and retirement proof"
-status: pending
+status: active
 schemaVersion: 2
 dependencies:
   - "TASK-0124"
@@ -73,6 +73,8 @@ Kullanicinin eski local + GitHub repository'yi kendisi silebilmesi icin guvenli 
 - Focused `git revert` newest-first of TASK-0126 commits; disposable fixture dirs silinir; gercek kullanici ayarlari degismedigi icin geri alma gerekmez; TASK-0124/0125 baglantisi korunur; master/remote refs untouched.
 
 ## Completion notes
+
+Round-06 migration engine (status active): `packages/desktop/src/migrate.ts` + `ackit-desktop migrate [--from DIR] [--apply] [--include-categories] [--allow-widen] [--rollback]` — read-only old source, redacted dry-run preview, additive deny-preserving import (workspaces/rules/tightening; categories + widening gated), legacy root candidate + reported non-equivalents, backup-first apply, newest-backup rollback, idempotent re-plan. No secrets, no old-dir writes, no user-state writes in tests (disposable fixtures). Evidence: `tests/unit/desktop/migrate.test.ts` 7/7, `cli-entry` 2/2, desktop `tsc` clean, biome clean; inventory at `docs/evidence/TASK-0126-inventory.md`. Open: AC-003 isolated packed consumer proof, AC-004 live connector call (user-gated), AC-005 GO/NO-GO (currently NO-GO), AC-006 final gate.
 
 (pending — envanter yolu, migration komutu/GUI akisi, izole consumer kaniti, canli kabul kaniti, GO/NO-GO ve gerekcesi, gates, HEAD buraya yazilacak.)
 

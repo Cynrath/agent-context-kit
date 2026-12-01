@@ -17,6 +17,10 @@
  *   ackit-desktop update               re-prepare local artifacts (no network)
  *   ackit-desktop rollback             restore the previous preparation
  *   ackit-desktop auto-update [on|off] idle auto-prepare preference
+ *   ackit-desktop migrate [--from DIR] [--apply] [--include-categories]
+ *                  [--allow-widen] [--rollback]
+ *                  explicit opt-in import from standalone state (dry-run;
+ *                  read-only source, backup-first, redacted preview)
  */
 
 import { readFile } from "node:fs/promises";
@@ -63,6 +67,10 @@ function usage(out: (line: string) => void): number {
       "  update               re-prepare local artifacts (no network)",
       "  rollback             restore the previous preparation",
       "  auto-update [on|off] idle auto-prepare preference",
+      "  migrate [--from DIR] [--apply] [--include-categories]",
+      "                  [--allow-widen] [--rollback]",
+      "                       explicit opt-in import from standalone state",
+      "                       (dry-run; read-only source, redacted preview)",
       "",
       "Notes:",
       "  Native app only: tray Settings opens a WinForms window; there is",
@@ -251,6 +259,24 @@ export async function runDesktopCli(
         const prev = await rollbackLocal(paths);
         out(`Restored previous preparation ${prev.digest}.`);
         return 0;
+      }
+      case "migrate": {
+        const { runMigrate } = await import("./migrate.js");
+        const flag = (name: string): boolean => rest.includes(name);
+        const fromIndex = rest.indexOf("--from");
+        const from = fromIndex >= 0 ? rest[fromIndex + 1] : undefined;
+        if (fromIndex >= 0 && (typeof from !== "string" || from === "")) {
+          err("migrate needs a directory after --from");
+          return 2;
+        }
+        return runMigrate(env, {
+          ...(from === undefined ? {} : { from }),
+          apply: flag("--apply"),
+          rollback: flag("--rollback"),
+          includeCategories: flag("--include-categories"),
+          allowWiden: flag("--allow-widen"),
+          out,
+        });
       }
       case "auto-update": {
         const mode = rest[0];
