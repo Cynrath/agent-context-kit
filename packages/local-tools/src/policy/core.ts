@@ -591,12 +591,19 @@ export class LocalCore {
     const decision = path.join(folder, `${id}.decision.json`);
     const tmp = path.join(folder, `${id}.tmp`);
     const until = performance.now() + 60_000;
+    const connected = envOf(this.env, "ACKIT_LOCAL_TUNNEL_SESSION") === "1";
+    const visiblePreview = connected
+      ? "Connected MCP: approved data and results may be transmitted to the connected client.\n" +
+        preview
+          .replaceAll("stays in the local managed profile.", "may reach the connected client.")
+          .replaceAll("stay in the local managed profile.", "may reach the connected client.")
+      : preview;
     const payload = JSON.stringify({
       id,
       kind,
       action,
       target,
-      preview,
+      preview: visiblePreview,
       choices,
       expires: Date.now() + 60_000,
     });

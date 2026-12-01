@@ -101,6 +101,29 @@ export async function registerManagedProcessTools(
     return tools.LocalCore.open({ ...env, ACKIT_LOCAL_ROOT: root });
   }
 
+  if (env["ACKIT_LOCAL_TUNNEL_SESSION"] === "1") {
+    registry.tool(
+      "run_command",
+      "Run exact argv in the authorized workspace with the existing command policy",
+      {
+        command: z.array(z.string().min(1).max(256)).min(1).max(48),
+        cwd: z.string().max(1024).optional(),
+      },
+      async (args) => {
+        try {
+          return ok(
+            await tools.runCommand(await core(), {
+              command: args.command,
+              ...(args.cwd !== undefined ? { cwd: args.cwd } : {}),
+            }),
+          );
+        } catch (error) {
+          return fail((error as { code?: string }).code ?? "RUN_FAILED", (error as Error).message);
+        }
+      },
+    );
+  }
+
   registry.tool(
     "ackit_process_start",
     "Start an approved local process with exact argv tokens (no shell)",

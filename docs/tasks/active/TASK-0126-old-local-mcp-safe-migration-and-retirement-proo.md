@@ -79,3 +79,5 @@ Round-06 migration engine (status active): `packages/desktop/src/migrate.ts` + `
 (pending — envanter yolu, migration komutu/GUI akisi, izole consumer kaniti, canli kabul kaniti, GO/NO-GO ve gerekcesi, gates, HEAD buraya yazilacak.)
 
 Dependencies: TASK-0124
+
+2026-12-01: live user report demonstrates saved access rules, transport child exit 1 and ChatGPT probe 429. The corrective web/auth code is an implementation candidate; do not mark retirement GO until actual connector calls, native consent, packed artifact and old runtime independence pass. No old checkout or remote deletion performed.

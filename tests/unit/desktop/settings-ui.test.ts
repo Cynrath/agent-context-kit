@@ -837,7 +837,7 @@ describe("ackit desktop native settings UI", () => {
     const send = async (id: string, patch: object) => {
       fake.stdout.emit(
         "data",
-        JSON.stringify({ request: { id, op: "save-settings", patch } }) + "\n",
+        `${JSON.stringify({ request: { id, op: "save-settings", patch } })}\n`,
       );
       for (let i = 0; i < 40; i++) {
         const line = fake.stdinWrittenAll.find((entry) => entry.includes(`"id":"${id}"`));

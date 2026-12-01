@@ -192,7 +192,9 @@ describe("ackit desktop workspace and permission settings", () => {
 
   it("rejects stale and unconfirmed root patches without overwriting unrelated rules", async () => {
     const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
-    const { loadAccess, loadRules, saveAccess, saveRules } = await import("@cynrath/ackit-local-tools");
+    const { loadAccess, loadRules, saveAccess, saveRules } = await import(
+      "@cynrath/ackit-local-tools"
+    );
     const first = await authorizeRoot("first");
     const second = await authorizeRoot("second");
     const rule = { id: "a".repeat(32), pattern: "git status", decision: "deny", enabled: true };

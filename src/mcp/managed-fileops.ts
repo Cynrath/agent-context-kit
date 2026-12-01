@@ -60,6 +60,49 @@ export async function registerManagedFileTools(
   if (!tools) return { registered: [], reason: "local-tools package not installed" };
   const root = workspace.root.canonicalPath;
 
+  if (env["ACKIT_LOCAL_TUNNEL_SESSION"] === "1") {
+    registry.tool(
+      "list_directory",
+      "List visible directory entries after local authorization",
+      {
+        path: z.string().max(1024),
+        offset: z.number().int().min(0).optional(),
+        limit: z.number().int().min(1).max(5000).optional(),
+      },
+      async (args) => {
+        try {
+          return ok(
+            await tools.filePolicy(await coreFor(tools, root, env), {
+              op: "legacy",
+              name: "list_directory",
+              arguments: args,
+            }),
+          );
+        } catch (error) {
+          return fail((error as { code?: string }).code ?? "LIST_FAILED", (error as Error).message);
+        }
+      },
+    );
+    registry.tool(
+      "read_text_file",
+      "Read a bounded UTF-8 file after native approval; results may reach the connected client",
+      { path: z.string().max(1024) },
+      async (args) => {
+        try {
+          return ok(
+            await tools.filePolicy(await coreFor(tools, root, env), {
+              op: "legacy",
+              name: "read_text_file",
+              arguments: args,
+            }),
+          );
+        } catch (error) {
+          return fail((error as { code?: string }).code ?? "READ_FAILED", (error as Error).message);
+        }
+      },
+    );
+  }
+
   registry.tool(
     "ackit_fs_list",
     "List visible directory entries in the authorized workspace (paginated, approval-bound)",

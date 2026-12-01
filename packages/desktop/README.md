@@ -156,3 +156,30 @@ What to expect:
 Verification: `tests/unit/desktop/` (headless-deterministic; visible-window
 confirmation still requires an interactive session and is recorded as the
 remaining platform evidence in TASK-0116).
+
+
+## Local browser management (2026-12-01 corrective feature)
+
+After building the checkout and preparing native helpers, start the resident with
+`ackit-desktop start --panel` or open Settings from its tray icon. The resident
+serves bundled assets on an ephemeral IPv4 loopback port only. The launch URL
+contains a short-lived single-use bootstrap ticket, not a provider credential.
+No management route is part of the tunneled MCP server. Native security prompts
+remain the only positive consent mechanism.
+
+Authorize a workspace and choose it in the tunnel profile. Enter the existing
+Secure MCP Tunnel runtime credential in the local panel (never in chat, CLI
+arguments or logs). Windows can optionally seal it with CurrentUser DPAPI;
+other platforms use a connection-only credential. Explicit Forget disconnects
+and removes the sealed copy. Existing credentials are never imported implicitly.
+The native Windows folder picker is available; on other platforms enter an
+absolute directory path. The panel uses bundled HTML/CSS/JS without new runtime
+dependencies. The old native settings form is retained as an injected test seam;
+normal resident management actions open the browser. A running tunnel process
+is not evidence of a live hosted MCP connection. Test the live connector after
+explicit connect; respect rate limits and do not retry automatically.
+
+Compatibility aliases for the connected profile: `ackit_version`,
+`run_command`, `list_directory`, `read_text_file`. They reuse the version
+metadata and managed local policy; remaining legacy tools require inventory
+comparison or migration to their canonical ACKit equivalents.

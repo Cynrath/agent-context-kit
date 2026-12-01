@@ -128,6 +128,7 @@ describe("ackit desktop secure tunnel adapter (explicit opt-in)", () => {
     expect(childEnv["ACKIT_LOCAL_STATE_DIR"]).toBe(path.join(dir, "policy"));
     expect(childEnv["ACKIT_LOCAL_ENABLE_MANAGED"]).toBe("1");
     expect(childEnv["ACKIT_LOCAL_MANAGED"]).toBe("1");
+    expect(childEnv["ACKIT_LOCAL_TUNNEL_SESSION"]).toBe("1");
     expect(childEnv["SECRET_KEEP"]).toBeUndefined();
     expect(childEnv["CONTROL_PLANE_API_KEY"]).toBeUndefined();
     expect(reports).toEqual(["Tunnel started"]);
