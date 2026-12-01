@@ -47,8 +47,11 @@ paths in this evidence.
   refusal, rollback refusal).
 - scheduler: 6/6 incl. new onCandidate staging hook + error bound.
 - archive: 4/4. Resolver/verify/store suites still green (36/36).
-- CLI contract `cli-update.test.ts`: 7/7 incl. new bundle-dir import and
-  `--offline` gates (no network in tests).
+- CLI contract `cli-update.test.ts`: 8/8 incl. bundle-dir import,
+  `--offline` gates (no network in tests), and managed-install bootstrap
+  with second-install refusal.
+- Install unit tests: 4/4 (allowlist, symlink refusal, install + refuse,
+  root resolution).
 
 ## Live verification (explicit, bounded, isolated state, temp dir removed)
 
@@ -57,6 +60,10 @@ paths in this evidence.
 - `update check` (stable): real API fetch → `no-stable-artifact`,
   exit 1. Current releases ship no platform tarballs (VSIX only), so
   NO-GO is the correct answer per the release-governance rule.
+- `update install --commit <HEAD-SHA>` from the real checkout into a
+  disposable state dir: slot `0.5.5-<short-sha>-win32-x64` adopted +
+  activated, status reports `installation: managed`; checkout untouched;
+  temp state removed afterwards.
 - No credentials attached (public endpoints, static UA); no 429 hit;
   no state beyond the disposable dir was touched.
 

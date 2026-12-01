@@ -412,6 +412,72 @@ export class ProductController {
     }
   }
 
+  /**
+   * Bootstrap a managed runtime from an explicit install tree: collect the
+   * runtime allowlist, adopt it as the first immutable slot, activate it.
+   * Refuses when the state already hosts a managed runtime (no implicit
+   * migrate) and never touches the source tree. The exact commit comes
+   * from an explicit flag or a local `rev-parse` (no network).
+   */
+  async installManaged(options: {
+    fromDir?: string;
+    commit?: string;
+    git?: GitRunner;
+    entryFile?: string;
+  }): Promise<{ slotId: string; active: string }> {
+    const lock = await acquireUpdateLock(this.deps.stateDir);
+    try {
+      const kind = await detectInstallationKind({
+        stateDir: this.deps.stateDir,
+        env: this.deps.env,
+      });
+      if (kind === "managed") {
+        throw new ProductUpdateFault(
+          "install-managed",
+          "This state is already a managed runtime; nothing to do",
+        );
+      }
+      const {
+        collectInstallPayload,
+        resolveEnclosingProductRoot,
+        installAdoptBase,
+        adoptInstallPayload,
+      } = await import("./install.js");
+      const { activateSlot } = await import("./slots.js");
+      const fromDir =
+        options.fromDir ??
+        (await resolveEnclosingProductRoot(options.entryFile ?? process.argv[1] ?? ""));
+      if (!fromDir) {
+        throw new ProductUpdateFault(
+          "install-root",
+          "Cannot locate the product tree; pass --from <dir> explicitly",
+        );
+      }
+      const payload = await collectInstallPayload(fromDir);
+      let commit = options.commit ?? "";
+      if (!/^[a-f0-9]{40}$/.test(commit)) {
+        const git = options.git ?? (await import("./git.js")).runGit;
+        const result = await git({ dir: fromDir, args: ["rev-parse", "HEAD"] });
+        commit = result.code === 0 ? result.stdout.trim() : "";
+      }
+      const slotId = await adoptInstallPayload(
+        this.deps.stateDir,
+        installAdoptBase({
+          version: payload.version,
+          commit,
+          os: process.platform,
+          arch: process.arch,
+        }),
+        payload.files,
+      );
+      const activated = await activateSlot(this.deps.stateDir, slotId);
+      await this.journal("install", "activated", `slot=${slotId}`);
+      return { slotId, active: activated.active };
+    } finally {
+      await lock.release();
+    }
+  }
+
   /** Apply = re-resolve, then require an explicit staged slot (no silent switch). */
   async rollback(): Promise<{ active: string }> {
     const lock = await acquireUpdateLock(this.deps.stateDir);

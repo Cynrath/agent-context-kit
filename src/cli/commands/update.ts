@@ -80,6 +80,10 @@ interface ControllerLike {
   applyStaged(slotId: string): Promise<{ active: string; previous: string | null }>;
   rollback(): Promise<{ active: string }>;
   setPending(slotId: string | null): Promise<void>;
+  installManaged(options: { fromDir?: string; commit?: string; entryFile?: string }): Promise<{
+    slotId: string;
+    active: string;
+  }>;
 }
 
 interface ProductUpdateEngine {
@@ -657,6 +661,66 @@ async function runApply(
   }
 }
 
+/**
+ * `ackit update install` — one-time managed-runtime bootstrap from an
+ * explicit product tree (defaults to the enclosing product root of the
+ * running CLI). Refuses when the state is already managed; never touches
+ * the source tree.
+ */
+async function runInstall(
+  base: UpdateBase,
+  options: { fromDir?: string; commit?: string },
+): Promise<ExitCodeValue> {
+  const engine = await loadProductUpdate();
+  if (!engine) {
+    emitDiagnostic({ code: ENGINE_MISSING_CODE, message: ENGINE_MISSING_REASON }, base);
+    return EXIT_CODES.environment;
+  }
+  const dir = stateDirOf(engine);
+  if (!dir) {
+    emitDiagnostic(
+      { code: "environment-error", message: "Unable to resolve the owned state directory" },
+      base,
+    );
+    return EXIT_CODES.environment;
+  }
+  try {
+    const version = getPackageIdentity().version;
+    const result = await new engine.ProductController({
+      stateDir: dir,
+      version,
+      env: process.env,
+    }).installManaged({
+      ...(options.fromDir === undefined ? {} : { fromDir: options.fromDir }),
+      ...(options.commit === undefined ? {} : { commit: options.commit }),
+      entryFile: process.argv[1],
+    });
+    if (base.json)
+      emitJson({ command: "install", ok: true, slotId: result.slotId, active: result.active });
+    else {
+      emitLine(base, `Managed runtime installed: ${result.active}.`);
+      emitLine(base, "  Start (or restart) the resident to run from the managed slot.");
+    }
+    return EXIT_CODES.ok;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Install failed";
+    if (message.includes("already a managed runtime")) {
+      if (base.json)
+        emitJson({ command: "install", ok: false, code: "already-managed", reason: message });
+      else emitLine(base, `Product install: NO-GO (already-managed). ${message}`);
+      return EXIT_CODES.thresholdExceeded;
+    }
+    if (error instanceof engine.ProductUpdateFault) {
+      if (base.json)
+        emitJson({ command: "install", ok: false, code: "install-refused", reason: message });
+      else emitDiagnostic({ code: "install-refused", message }, base);
+      return EXIT_CODES.securityBoundary;
+    }
+    emitDiagnostic({ code: "install-failed", message }, base);
+    return EXIT_CODES.environment;
+  }
+}
+
 /** `ackit update rollback` — only to the owned previous-good product slot. */
 async function runRollback(base: UpdateBase): Promise<ExitCodeValue> {
   const engine = await loadProductUpdate();
@@ -918,6 +982,20 @@ export function registerUpdateCommands(program: Command, invocation: CliInvocati
         });
       },
     );
+
+  update
+    .command("install")
+    .description(
+      "one-time managed-runtime bootstrap from an explicit product tree (refuses when already managed)",
+    )
+    .option(
+      "--from <dir>",
+      "product tree to adopt (default: enclosing product root of the running CLI)",
+    )
+    .option("--commit <sha>", "exact 40-hex commit for the tree (default: local rev-parse)")
+    .action(async (opts: { from?: string; commit?: string }) => {
+      invocation.exitCode = await runInstall(baseOf(), { fromDir: opts.from, commit: opts.commit });
+    });
 
   update
     .command("rollback")

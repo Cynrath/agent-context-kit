@@ -178,6 +178,53 @@ describe("ackit update CLI contract (offline-first, stable schema)", () => {
     expect((status.payload as Record<string, unknown>)["pendingActivation"]).toBe(report["slotId"]);
   });
 
+  it("bootstraps a managed runtime from an explicit tree and refuses a second install", async () => {
+    const { mkdir, writeFile: write } = await import("node:fs/promises");
+    const tree = path.join(dir, "tree");
+    await mkdir(tree, { recursive: true });
+    for (const sub of [
+      "dist/cli",
+      "templates",
+      "schemas",
+      "packages/desktop/dist",
+      "packages/desktop/assets",
+      "packages/desktop/tray",
+    ]) {
+      await mkdir(path.join(tree, sub), { recursive: true });
+    }
+    await write(
+      path.join(tree, "package.json"),
+      JSON.stringify({ name: "@cynrath/agent-context-kit", version: "0.5.6" }),
+    );
+    for (const file of ["README.md", "CHANGELOG.md", "LICENSE"]) {
+      await write(path.join(tree, file), `${file}\n`);
+    }
+    for (const file of [
+      "packages/desktop/package.json",
+      "packages/desktop/README.md",
+      "packages/desktop/LICENSE",
+      "packages/desktop/THIRD-PARTY-NOTICES.md",
+    ]) {
+      await write(path.join(tree, file), `${file}\n`);
+    }
+    await write(path.join(tree, "dist/cli/index.js"), "cli");
+    await write(path.join(tree, "packages/desktop/dist/cli.js"), "desktop-cli");
+    const installed = await runJson([
+      "update",
+      "install",
+      "--from",
+      tree,
+      "--commit",
+      "a".repeat(40),
+    ]);
+    expect(installed.code).toBe(EXIT_CODES.ok);
+    expect(typeof (installed.payload as Record<string, unknown>)["active"]).toBe("string");
+    const status = await runJson(["update", "status"]);
+    expect((status.payload as Record<string, unknown>)["installationKind"]).toBe("managed");
+    const again = await runJson(["update", "install", "--from", tree, "--commit", "a".repeat(40)]);
+    expect(again.code).toBe(EXIT_CODES.thresholdExceeded);
+  });
+
   it("keeps the legacy local-prepare flag separate from product consent", async () => {
     const { setAutoUpdate } = await import("../../packages/desktop/src/update-state.js");
     await setAutoUpdate(dir, true);

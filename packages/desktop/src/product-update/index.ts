@@ -21,6 +21,14 @@ export {
   runGit,
   stageExactSha,
 } from "./git.js";
+export {
+  adoptInstallPayload,
+  collectInstallPayload,
+  installAdoptBase,
+  MAX_INSTALL_BYTES,
+  MAX_INSTALL_FILES,
+  resolveEnclosingProductRoot,
+} from "./install.js";
 export type { ManifestInputs } from "./manifest.js";
 export { parseManifestBytes, produceManifest } from "./manifest.js";
 export type { ProductPanelContext, ProductPanelOp, ProductPanelSnapshot } from "./product-panel.js";
