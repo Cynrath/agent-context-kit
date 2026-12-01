@@ -116,3 +116,7 @@ Implementation candidate: bundled responsive browser panel, local auth ticket/ho
 ### Live approval and document correction — 2026-12-01
 
 User reports identical simultaneous approval windows, double chime and competing Ctrl+Alt+Enter registration. Source confirms both legacy bridge and resident notifier present the same broker request. Correction: resident notifier is the sole production presenter; bridges await nonce-validated broker result and cancel their outstanding requests on stop. Preserve explicit deny and expiry. Add sound preference (off/default/soft/single) persisted via local panel, honor current theme and sound at next native prompt, validate older preference documents, no external audio files. Test single presentation, cancel/revoke, preference persistence and native shortcut/sound on Windows. CI currently fails lint; inspect and correct relevant issues, no claim of test pass until executed.
+
+### URL notification sound — explicit follow-up
+
+User requests a custom sound URL in addition to presets/mute. Add URL import via an authenticated local panel action, strict public HTTPS/PCM WAV validation, bounded download, atomically cached local sound; only explicit import causes a request. No startup/prompt egress. Keep the former sound on a failed import; persist successful source and custom selection. Test URL/address rejection, WAV validation, cache and preference compatibility; verify on Windows after build. No actual URL supplied by user yet.
