@@ -1,0 +1,108 @@
+---
+id: "TASK-0132"
+title: "Desktop panel simplification localization logs stabilization"
+status: pending
+schemaVersion: 2
+dependencies:
+  - "TASK-0122"
+  - "TASK-0123"
+  - "TASK-0125"
+  - "TASK-0130"
+createdAt: "2026-12-01"
+completedAt: null
+---
+
+## Purpose
+
+Consolidate the current browser management panel (`packages/desktop/assets/panel/*` + `web-panel.ts`/`settings-ui.ts`/`locale.ts`/`ui-prefs.ts`/`workspace-prefs.ts`/`tunnel-profile.ts`/`approval-sound.ts`/`native-approval.ts`/`lifecycle.ts`/`broker.ts`/`resident-log.ts` + shared updater store) into the simple, safe, fully localized user experience requested 2026-12-01: transient toast, single connect flow with honest process-vs-live distinction, guarded credential delete, single workspace list with first-root default, real log/audit view/clear, local MP3/WAV upload + URL + preview with single-popup/single-chime guarantee, correct TR/EN/DE strings + localized durations + 12/24h preference, and panel updater integration on the shared store. No new design system, framework, second app, CDN, or runtime FFmpeg. Existing security boundaries (loopback auth, vault, permission engine, updater quiescence) preserved. Prior live MCP evidence stays historical; child-PID-running is never reported as live-connected.
+
+## Scope
+
+- Panel IA: Overview, Workspaces, Permissions, Pending approvals, Audit log, Logs, Settings (Appearance+language, Notification sound, Updates, Startup/maintenance). Remove duplicate Start/Connect buttons, card-in-card, technical profile strings from first view; advanced detail behind explicit disclosure. Settings keeps Startup/Updates; dangerous maintenance (restart/quit) secondary.
+- Toast: transient bottom-right, success/info ~3s, warning ~5s, error persistent + close + Logs link; `role=status`/`aria-live`, keyboard dismiss, `prefers-reduced-motion`; cleared on tab switch; no re-show on poll/render; autosave coalesced; failure never shows success; dirty/loading/disabled + retry.
+- Overview single action: Connect/Disconnect only; resident readiness ensured safely inside flow, never double-started; broker-stop vs tunnel-disconnect semantics preserved; restart/quit moved to Settings maintenance or tray, never primary. Shows connection state, pending count, short version from shared updater store (SemVer+SHA distinct in development). Update check/apply/rollback only in Settings. Honest `process running + connection unverified` when no supported roundtrip signal; no new hosted probe.
+- Credential delete: secondary dangerous action only when stored; accessible modal (scope, reconnect need, remote-not-revoked, workspace/permission files untouched); requires disconnected state; second factor is typed locale phrase from same catalog (TR `ANAHTARI SİL`, EN `DELETE KEY`, DE `SCHLÜSSEL LÖSCHEN`, other locales real translations, Unicode-normalized exact match, button disabled until match, Enter/backdrop/Esc cancel); server-side single-use short-lived challenge bound to session/process + exact phrase + action + vault identity; rejects replay/expired/wrong-lang/wrong-action/stale-vault/active-tunnel/invalid-origin; deletes only owned vault file via vault API; success verified before toast; no secret in logs/DOM. Disposable-vault tests only; live UI only modal open/close/disabled.
+- Workspaces single list: ordered authorized roots, add (native picker), remove, up/down reorder, first valid root = start directory (`Başlangıç dizini` badge, no second default setting). Remove separate default-CWD form/selector; read-compatible migration of old `defaultCwd`/`recentCwds` (obsolete, never auto-add subdir as new root, order preserved, case/junction canonicalization, no sort/dedupe reordering, idempotent, stale-patch safe); empty list blocks connect with visible error (no home/system fallback); invalid first root shown, never silently widened; reorder never moves live session root; active-root removal follows revocation/fail-closed + explicit warning/disconnect. Shared resolver single default; CLI `--cwd` contracts intact.
+- Logs vs Audit: `Logs` = resident/desktop/updater/tunnel/native/MCP lifecycle + errors (level+source tagged); `Audit` = permission/approval outcomes + scope changes; pending approvals stay separate. UTC ISO stored, locale-timezone displayed; severity/source/event/outcome/date-range search + filters + pagination (100/page, bounded tail, incremental, follow toggle, manual refresh); visible-tab-only polling with cleanup; no full-file per poll; no DOM blowup; redacted details, textContent only, corrupt-line safe; retention/rotation bounded, same lock as clear; fail-closed on I/O errors.
+- Clear: per-source `Kayıtları temizle` (dangerous secondary), modal with scope + irreversibility + audit-evidence warning; typed confirmation for audit/all (`KAYITLARI TEMİZLE`/`CLEAR RECORDS`/`PROTOKOLLE LÖSCHEN` + others from catalog); backend challenge+scope like credential delete; enum-only owned sources, server-resolved paths, symlink/junction/hardlink/root-escape + file-identity checks; atomic truncate/rotation coordinated with writers; no archive-hidden-copy; never deletes pending decisions/vault/permissions/tasks/evidence/backups/updater journal; no `git clean`/`rm -rf`; minimal `last-cleared time/scope/result` metadata only; cursor reset + disk/restart re-verify; only selected source (all-sources needs extra confirm). Disposable-state tests only.
+- Sound: presets (default/soft/single/off) + `Özel ses dosyası`; file picker upload (MP3+WAV mandatory, M4A/AAC/OGG/FLAC only if safe local decode proven, else explicit reject, no extension spoofing), URL import keeps existing HTTPS guards; decode via existing native helper or verified Windows codec offline (no FFmpeg download, no third-party binary, no shell, no cloud); new dep needs license/size/packaging/offline/security note in ADR; fail-closed. Upload: authed loopback, explicit action, ≤2 MiB compressed in, PCM ≤512 KiB, ≤5 s, signature+decoder+CPU/time/memory bounds, basename-only display, no server-side path open, no playlist/video/remote-ref/malformed/oversize/polyglot; atomic normalized WAV cache, failed import keeps old sound/prefs. URL: same decoder path, only on explicit Import click (never on popup/startup/poll), keep exact adapter egress exception. Preview: single play on click, no overlap, no approval side-effects; native: one popup + one chime per broker request, `Ctrl+Alt+Enter` only for visible valid request, no double-present (legacy bridge awaits resident result), hotkey-failure state + retry; tray/popup follow panel theme/lang/sound.
+- i18n/datetime: remove `Otomatik ürün kontrolü`; use `Otomatik güncelleme kontrolü` (check-only) vs `Otomatik güncelleme` (check+apply) per real updater contract; never merge check/apply/restart into one misleading toggle. Single semantic-key source from existing catalog; consolidate `data-t`/JS-dict/native duplicates minimally; full TR/EN/DE (+ catalog others) coverage incl. toasts/dialogs/modals/aria/placeholders/severities/updater/log-sound-confirmation/tray/popup/help; no untranslated `Ayarlar kaydedildi` in EN; locale switch applies to open forms + next native windows without losing prefs; `System` fallback controlled. Durations localized (`1 saat`/`1 hour`/`1 Stunde` etc., no `1h` in UI; stored numeric hours unchanged; `Intl.NumberFormat`/`PluralRules`). Date/time pref: System/language-default + 12h + 24h (localized labels; TR/DE default 24h, EN follows real locale e.g. en-US 12h/en-GB 24h, no collapsing `en` losing region); `Intl.DateTimeFormat` + locale + local tz + hourCycle; UTC stored, no hardcoded tz, no locale-string parsing for math; DST/midnight/noon fixtures.
+- Updater integration: reuse TASK-0127..0131 engine/store/controller; Stable/Preview/Development + branch SHA, check/apply/rollback, opt-in, interval, auto-restart, status/error/version preserved; single Check, conditional Update+restart, conditional Rollback with disabled reasons; no duplicate overview button; source-checkout never self-overwrites (owned clone/staging or honest unsupported); no stable-asset fabrication; restart reopens panel session only with prior consent + valid credential/scope; no secrets in URLs/logs; native prepare stays maintenance-only.
+- Docs/evidence/tasks: update TASK-0132 notes + related TASK-0122/0123/0125/0126/0130/0131 links, ADR addendum if new sound/log/clear contract decisions, README/usage/localization docs, redacted evidence; no machine paths/usernames/secrets/private state in tracked files.
+
+## Out of scope
+
+- No new design system/framework/second management app; no framework rewrite; no external font/CDN/asset.
+- No master merge/push, tag/release/publish, workflow dispatch, deploy, force-push, rebase, history rewrite, old-repo deletion (NO-GO without separate explicit authorization).
+- No silent permission widening; no auto-approve; no auto credential persist; no live-user-state mutation in tests (disposable fixtures only); no real credential delete / real log wipe / real root grant revoke / real release apply in verification.
+- No new PPTX engine (unsupported stays explicit); no MCP-exposed updater; no broad offline-egress allowlist; no third-party transcoder binary.
+- No global/legacy .NET ackit for validation; repo-built CLI only.
+
+## Dependencies
+
+- "TASK-0122" (native panel readability baseline; browser slice preserves tray/form/approval coherence)
+- "TASK-0123" (workspace authorization semantics; first-root model builds on it)
+- "TASK-0125" (tunnel lifecycle/credential/profile; single-connect + guarded delete build on it)
+- "TASK-0130" (updater CLI/panel/scheduler wiring; Settings Updates reuses it)
+
+## Affected files / expected areas
+
+- `packages/desktop/assets/panel/{index.html,panel.css,panel.js}` (IA, toast, single-connect, workspace list, logs/audit views, sound upload/preview, duration/datetime rendering, update cards)
+- `packages/desktop/src/{web-panel.ts,settings-ui.ts,locale.ts,ui-prefs.ts,workspace-prefs.ts,tunnel-profile.ts,approval-sound.ts,native-approval.ts,lifecycle.ts,broker.ts,resident-log.ts,vault.ts,update-state.ts,product-update/*}` (typed actions, challenges, resolvers, stores, scheduler handoff)
+- `packages/desktop/assets/locales/catalog.json` (semantic keys, confirmation phrases, durations, sound/updater/log strings TR/EN/DE + others)
+- `packages/desktop/native/Approval.cs`, `packages/desktop/src/autostart.ts` (theme/lang/sound/hotkey follow, single popup)
+- `tests/unit/desktop/*`, `tests/integration/**/*panel*|*workspace*|*sound*|*locale*|*log*|*update*` (focused + regression)
+- `docs/decisions/ADR-0039*` addendum (only if sound/log/clear/updater-UX decisions need recording)
+- `packages/desktop/README.md`, `docs/reference/update-channels.md`, localization/usage docs
+- `docs/evidence/TASK-0132*` (redacted runtime/browser evidence, counts, HEAD)
+
+## Implementation checklist
+
+- [~] Phase 0 — baseline + plan commit: HEAD/diff/tasks/ADR/gates measured, TASK-0132 fully planned, `task doctor` clean, plan committed before implementation; ui-prefs Pick<> local fix preserved (not re-applied blindly); untracked `examples/mcp-live-created.txt` untouched
+- [ ] Phase 1 — panel simplification + toast + i18n/datetime + first-root model; focused tests
+- [ ] Phase 2 — credential guarded delete + log/audit view/clear backend + UI; focused security/contract/browser tests
+- [ ] Phase 3 — sound upload/URL/preview + native single-popup/hotkey; focused platform/security/fixture tests
+- [ ] Phase 4 — updater panel integration + prior failure root-causes (TS2322 + 5 FAIL + smoke blocks); affected full suite + final gates; single live Windows/panel acceptance bundle
+
+## Acceptance criteria
+
+- [ ] AC-01 Toast transient, tab-cleared, no poll repeats, no false success; keyboard + reduced-motion + responsive verified
+- [ ] AC-02 Single connect flow; no duplicate lifecycle buttons; process-vs-live distinction honest; pending/updater guards kept
+- [ ] AC-03 Guarded credential delete (typed locale phrase + server challenge); wrong/expired/replay/direct/active-tunnel rejected; disposable-vault true delete; real credential intact
+- [ ] AC-04 Single root list, first-root default, persistence/reorder/migration/revocation/empty-list/cross-root tests green; no widening
+- [ ] AC-05 Logs + Audit live with search/filter/detail/pagination/rotation/redaction green; errors/warnings/approvals sourced
+- [ ] AC-06 Clear truly deletes owned history (confirm + path/link/concurrency + restart + new-write tests green); audit metadata only; other state intact
+- [ ] AC-07 Local MP3/WAV upload + HTTPS URL + preset + mute + persistence + offline playback; corrupt/oversize/timeout/failed-replace tests; one request = one popup + one chime; no non-URL egress
+- [ ] AC-08 Full locale coverage + localized durations + locale date/time + 12/24 pref; dark/light/DPI/responsive + a11y browser checks
+- [ ] AC-09 Updater channels/opt-in/idle/check/apply/rollback/restart contract intact via shared store; CLI/Desktop/MCP version coherence + fixture/packaged smoke green; no real publish
+- [ ] AC-10 Prior build/CI/test debts root-caused or declared external; docs/evidence/ADR/README/usage current; exact-head verifications honest; no retirement GO without native/connector acceptance
+
+## Test steps
+
+1. Baseline: `git status --short --branch`, `git diff`, `git diff --cached`, `git log -8 --oneline`, remote redacted, `package.json` version, `node dist/cli/index.js --version/doctor/task doctor`, `examples/mcp-live-created.txt` untracked check; `pnpm typecheck` + focused desktop suites to recapture TS2322 + 5 FAIL on current HEAD.
+2. Phase 1: panel DOM/browser tests (toast timing/clear/coalesce/keyboard; single-connect buttons; first-root reorder/migration/empty/revoke/stale-patch); locale catalog tests (no missing keys, durations, 12/24, DST/midnight/noon, tr-TR/en-US/en-GB/de-DE).
+3. Phase 2: challenge tests (wrong/expired/replay/wrong-lang/wrong-action/stale-vault/active-tunnel/invalid-origin; token never logged); vault delete (disposable true delete, other DPAPI entries intact); logs tests (seeded search/filter/pagination, 10k bounded read, corrupt line, path/link attacks, clear+restart+new-write, other-source intact).
+4. Phase 3: sound fixtures (real tiny synthetic MP3/WAV decode + header/readback + playback path on Windows; bad/oversize/fake/no-decoder/timeout/invalid-URL/failed-replace/mute/custom/persist/restart/panel-closed; one-request-one-popup-one-chime, no approval side-effects).
+5. Phase 4: updater contract (channels/opt-in/idle/check/apply/rollback/restart, shared store, CLI JSON/redaction/exit codes, panel durable-state/concurrency, scheduler persist/defer/off/backoff/cancel/consent, quiescence/handoff); full affected suite + `lint/format/typecheck/build/test/smoke:cli/smoke:action/smoke:package/egress/hygiene/config-check/doctor/task-doctor/skills/instructions/scan --ci/diff-check/status`; single consolidated live Windows/panel run (version+SHA, git status/read, one native ask/deny, sound/hotkey, theme/lang follow).
+
+## Security considerations
+
+- Loopback-only authed panel (exact Host/Origin, capability session, CSP, typed allowlist); no MCP updater/sound/log tools; no arbitrary paths/commands.
+- Typed-phrase + single-use challenge for credential delete and audit/all clear; tokens never logged; owned-files-only deletes; symlink/junction/hardlink/root-escape + file-identity enforced; writers vs clear coordinated; fail-closed on I/O.
+- Secrets (keys, tokens, env, auth headers, clipboard, file contents, full argv/diff, URL creds/query) never in logs/snapshots/DOM/evidence/exports; redacted IDs/relative paths only.
+- Permission engine unchanged (no auto-allow, no widening); tunnel restore needs explicit reconnect consent; approvals never reused across restart; no ambient egress except explicit updater-check/sound-import adapters.
+
+## Risks
+
+- Scope breadth tempts parallel `[~]` items or uncommitted plan → enforce single `[~]`, plan-commit-first, focused slices.
+- Live-gated steps (native popup, real tunnel, connector) blocked without user session → record as `[!]`/NO-GO, never mock-PASS; batch live actions into one acceptance run.
+- Sound decode platform gaps → fail-closed explicit error, no format lie; ADR documents any new dep.
+- Full-suite flakiness masking regressions → one consolidated final run + affected-only reruns, durations recorded.
+
+## Rollback plan
+
+- Focused `git revert` newest-first of TASK-0132 commits only; related TASK-0122/0123/0125/0130/0131 untouched; disposable fixture/state dirs removed; `task doctor` + `git status --short --branch` clean; master/remote/tag/release refs untouched; no user-state restore needed (tests never mutate real state).
+
+## Completion notes
+
+- (pending — baseline, evidence paths, pass/fail counts, HEAD, blockers, GO/NO-GO here)
