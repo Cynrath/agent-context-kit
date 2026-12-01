@@ -48,6 +48,12 @@ Expose the shared engine through the root CLI (`ackit update ...`), the resident
 - `tests/unit/desktop/product-update-cli.test.ts`, `tests/unit/desktop/product-update-panel.test.ts`, scheduler tests
 - `docs/reference/update-channels.md`, `packages/desktop/README.md` (usage docs)
 
+## Implementation checklist
+
+- [x] product-panel dispatch + snapshot (6 unit tests); lifecycle wiring (scheduler ownership, quiescence, `restartIntoSlot` + `--takeover` handoff); tray update/auto-update mapped to product
+- [x] Panel assets (Updates card: check/apply-restart/rollback, channel/branch/interval/autorestart) + `extra` locale keys; desktop CLI compat text; `ackit-desktop update` stays local-prepare
+- [~] Evidence + focused commit; live restart/scheduler acceptance in TASK-0131
+
 ## Acceptance criteria
 
 - [ ] AC-001 CLI contract: `check/apply/status/rollback/channel/auto/import` behave per section 4; `status/help/version` make no egress; JSON schema stable + redacted; exit codes consistent; ambiguous install kind fails safely.
@@ -80,4 +86,10 @@ Focused `git revert` of TASK-0130 commits (newest-first); engine remains; panel/
 
 ## Completion notes
 
-(pending — CLI/panel/scheduler test counts, manual walkthrough notes, HEAD recorded here on completion.)
+Round-02 panel slice (status: pending — live restart/scheduler acceptance
+in TASK-0131): panel dispatch 6/6 green; lifecycle + tray suites 40/40
+green (no regressions); web-panel/settings-ui/update-state/cli-entry
+green (only the known pre-existing workspace-settings failure remains).
+Live resident restart and multi-hour scheduler behavior not yet observed;
+handoff is failure-atomic by test (pointer rolls back, old process kept).
+Evidence: `docs/evidence/TASK-0130-panel.md`.

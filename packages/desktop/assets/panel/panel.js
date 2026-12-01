@@ -45,6 +45,21 @@ const extra = {
   "Açık": ["Light", "Hell"],
   "Koyu": ["Dark", "Dunkel"],
   "Başlangıç ve güncellemeler": ["Startup and updates", "Start und Updates"],
+  "Otomatik ürün kontrolü": ["Automatic product checks", "Automatische Produktprüfungen"],
+  "Güncellemeleri kontrol et": ["Check for updates", "Nach Updates suchen"],
+  "Güncelle ve yeniden başlat": ["Update and restart", "Aktualisieren und neu starten"],
+  "Önceki sürüme dön": ["Roll back", "Zurücksetzen"],
+  "Kanal": ["Channel", "Kanal"],
+  "Geliştirme dalı": ["Development branch", "Entwicklungs-Branch"],
+  "Kontrol aralığı": ["Check interval", "Prüfintervall"],
+  "Otomatik yeniden başlat": ["Restart automatically", "Automatisch neu starten"],
+  "Yerel hazırlık: ackit-desktop prepare": ["Local preparation: ackit-desktop prepare", "Lokale Vorbereitung: ackit-desktop prepare"],
+  "Aday": ["Candidate", "Kandidat"],
+  "Son kontrol": ["Last check", "Letzte Prüfung"],
+  "Etkin": ["Active", "Aktiv"],
+  "Önceki": ["Previous", "Vorherig"],
+  "Yerel hazırlık otomatik: açık (yalnızca yerel)": ["Local auto-prepare: on (local only)", "Lokale Auto-Vorbereitung: an (nur lokal)"],
+  "Sürüm düşürme onayı gerekli, yine de devam edilsin mi?": ["Downgrade consent required, continue anyway?", "Downgrade-Bestätigung erforderlich, trotzdem fortfahren?"],
   "Sistem bilgileri": ["System information", "Systeminformationen"],
   "Anahtar kayıtlı": ["Credential stored", "Schlüssel gespeichert"],
   "Anahtar kayıtlı değil": ["No stored credential", "Kein gespeicherter Schlüssel"],
@@ -244,6 +259,32 @@ function renderRules() {
   choices($("new-decision"), ["ask", "deny", "allow"].map((v) => [v, T(v)]), "ask");
   $("external").checked = state.externalApproval;
 }
+function renderProduct(pu) {
+  if (!pu) {
+    $("pu-status").textContent = "—";
+    return;
+  }
+  $("auto-update").checked = pu.autoUpdate === true;
+  $("pu-channel").value = pu.channel;
+  $("pu-branch").value = pu.developmentBranch ?? "";
+  $("pu-branch-row").hidden = pu.channel !== "development";
+  $("pu-interval").value = String(pu.autoIntervalHours ?? 24);
+  $("pu-autorestart").checked = pu.autoRestart === true;
+  const parts = [`${pu.version} · ${pu.channel} · ${pu.installationKind}`];
+  if (pu.candidate) {
+    parts.push(`${T("Aday")}: ${pu.candidate.tag}${pu.candidate.downgrade ? " (downgrade)" : ""}`);
+  } else if (pu.checkFailed) {
+    parts.push(`${T("Son kontrol")}: ${pu.checkFailed}`);
+  }
+  if (pu.lastCheck) parts.push(`${T("Son kontrol")}: ${pu.lastCheck.at} (${pu.lastCheck.result})`);
+  if (pu.pendingActivation) parts.push(`${T("Hazır")}: ${pu.pendingActivation}`);
+  else if (pu.activeSlot) parts.push(`${T("Etkin")}: ${pu.activeSlot}`);
+  if (pu.previousSlot) parts.push(`${T("Önceki")}: ${pu.previousSlot}`);
+  if (pu.legacyLocalPrepareAuto) parts.push(T("Yerel hazırlık otomatik: açık (yalnızca yerel)"));
+  $("pu-status").textContent = parts.join(" · ");
+  $("pu-apply").disabled = busy;
+  $("pu-rollback").disabled = busy || !pu.previousSlot;
+}
 function renderApprovals(current) {
   const list = $("approval-list");
   list.replaceChildren();
@@ -263,7 +304,6 @@ function renderPreferences() {
   $("approvalSound").value = state.approvalSound ?? "chime";
   $("sound-url").value = state.customSoundUrl ?? "";
   $("autostart").checked = state.autostart;
-  $("auto-update").checked = state.autoUpdate;
   const info = $("system-info");
   info.replaceChildren();
   for (const [name, value] of [["Uygulama", state.productVersion], ["Durum dizini", state.stateDir], ["Yerel işlem", state.brokerDir], ["Yerel onay", state.nativeDigest ?? "—"]]) {
@@ -279,6 +319,7 @@ function render() {
   renderProfile();
   renderRules();
   renderPreferences();
+  renderProduct(state.productUpdate);
   renderApprovals(state);
   statusView(state);
   $("loading").hidden = true;
@@ -373,8 +414,9 @@ async function init() {
       if (busy) return;
       statusView(current);
       renderApprovals(current);
+      renderProduct(current.productUpdate);
       // Keep permission/editor baselines until an explicit refresh or save.
-      state = { ...state, running: current.running, ready: current.ready, transport: current.transport, pending: current.pending, statusMessage: current.statusMessage, credentialStored: current.credentialStored };
+      state = { ...state, running: current.running, ready: current.ready, transport: current.transport, pending: current.pending, statusMessage: current.statusMessage, credentialStored: current.credentialStored, productUpdate: current.productUpdate };
     } catch {
       notice("Local connection unavailable. Reopen from the ACKit tray.", "error");
     }
@@ -430,5 +472,31 @@ $("import-sound").addEventListener("click", () => {
 });
 for (const id of ["language", "theme", "approvalSound"]) $(id).addEventListener("change", () => void patch({ [id]: $(id).value }));
 $("autostart").addEventListener("change", () => void patch({ autostart: $("autostart").checked }));
-$("auto-update").addEventListener("change", () => void patch({ autoUpdate: $("auto-update").checked }));
+$("auto-update").addEventListener("change", () => void run({ op: "product-auto", autoUpdate: $("auto-update").checked }));
+$("pu-channel").addEventListener("change", () => {
+  if ($("pu-channel").value === "development" && !$("pu-branch").value.trim()) return;
+  void run({ op: "product-channel", channel: $("pu-channel").value, branch: $("pu-branch").value.trim() || undefined });
+});
+$("pu-branch").addEventListener("change", () => {
+  if ($("pu-channel").value !== "development") return;
+  if (!$("pu-branch").value.trim()) return;
+  void run({ op: "product-channel", channel: "development", branch: $("pu-branch").value.trim() });
+});
+$("pu-interval").addEventListener("change", () => void run({ op: "product-auto", autoUpdate: $("auto-update").checked, autoIntervalHours: Number($("pu-interval").value) }));
+$("pu-autorestart").addEventListener("change", () => void run({ op: "product-auto", autoUpdate: $("auto-update").checked, autoRestart: $("pu-autorestart").checked }));
+$("pu-apply").addEventListener("click", () => {
+  const candidate = state.productUpdate?.candidate;
+  const detail = candidate ? `\n\n${candidate.tag} (${candidate.channel})` : "";
+  if (!window.confirm(T("Güncelle ve yeniden başlat") + detail)) return;
+  const input = { op: "product-apply-restart" };
+  if (candidate?.downgrade) {
+    if (!window.confirm(T("Sürüm düşürme onayı gerekli, yine de devam edilsin mi?"))) return;
+    input.allowDowngrade = true;
+  }
+  void run(input);
+});
+$("pu-rollback").addEventListener("click", () => {
+  if (!state.productUpdate?.previousSlot) return;
+  if (window.confirm(`${T("Önceki sürüme dön")}\n\n${state.productUpdate.previousSlot}`)) void run({ op: "product-rollback" });
+});
 void init().catch((error) => { $("loading").hidden = true; notice(error.message, "error"); });

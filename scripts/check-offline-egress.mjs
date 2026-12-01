@@ -249,9 +249,26 @@ async function main() {
       for (const rule of FORBIDDEN) {
         // ADR-0036: explicit public HTTPS sound import only, no general client.
         if (
-          ["packages/desktop/src/approval-sound.ts", "packages/desktop/dist/approval-sound.js"].includes(rel) &&
+          [
+            "packages/desktop/src/approval-sound.ts",
+            "packages/desktop/dist/approval-sound.js",
+          ].includes(rel) &&
           ["node-https-import", "dns-resolve"].includes(rule.id)
-        ) continue;
+        )
+          continue;
+        // ADR-0039: the shared product updater's single narrow network
+        // exception — explicit user-initiated update checks/downloads only
+        // (canonical GitHub API/release hosts + trusted npm registry,
+        // redirect/host allowlist, no credentials). Source and compiled
+        // counterparts are allowlisted separately by exact path.
+        if (
+          [
+            "packages/desktop/src/product-update/sources.ts",
+            "packages/desktop/dist/product-update/sources.js",
+          ].includes(rel) &&
+          ["node-https-import"].includes(rule.id)
+        )
+          continue;
         const re = new RegExp(rule.pattern.source, rule.pattern.flags);
         for (const m of content.matchAll(re)) {
           const pos = m.index ?? 0;

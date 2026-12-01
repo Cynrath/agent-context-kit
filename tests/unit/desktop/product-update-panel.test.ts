@@ -1,0 +1,224 @@
+import { describe, expect, it, vi } from "vitest";
+import type { ProductPanelContext } from "../../../packages/desktop/src/product-update/index.js";
+import {
+  buildProductSnapshot,
+  dispatchProductAction,
+} from "../../../packages/desktop/src/product-update/index.js";
+
+function state(over: Record<string, unknown> = {}) {
+  return {
+    channel: "stable",
+    developmentBranch: "",
+    autoUpdate: false,
+    autoIntervalHours: 24,
+    autoRestart: false,
+    lastCheck: null,
+    lastResult: null,
+    activeSlot: "0.5.5-abc-win32-x64",
+    previousSlot: null,
+    ...over,
+  };
+}
+
+function context(
+  over: Partial<ProductPanelContext> = {},
+): ProductPanelContext & { calls: string[] } {
+  const calls: string[] = [];
+  const ctx = {
+    calls,
+    controller: {
+      status: async () => ({
+        version: "0.5.5",
+        state: state(),
+        installationKind: "managed",
+        activeSlot: "0.5.5-abc-win32-x64",
+        pendingActivation: null,
+        legacyLocalPrepareAuto: false,
+      }),
+      check: async () => ({
+        candidate: null,
+        release: null,
+        downgrade: false,
+        noGo: "distribution-pending",
+      }),
+      stageRelease: async () => {
+        calls.push("stageRelease");
+        return "slot-1";
+      },
+      stageDevelopment: async () => "slot-dev",
+      setPending: async () => {
+        calls.push("setPending");
+      },
+      rollback: async () => ({ active: "slot-0" }),
+      setChannel: async () => {},
+      setAuto: async () => {},
+      ...over.controller,
+    },
+    quiescence: async () => ({ idle: true, reason: "idle" }),
+    restartHandoff: async () => {
+      calls.push("restartHandoff");
+      return { active: "slot-1" };
+    },
+    isBusy: () => false,
+    markBusy: () => {},
+    lastCandidate: null,
+    ...over,
+  } as unknown as ProductPanelContext & { calls: string[] };
+  return ctx;
+}
+
+describe("product-update panel dispatch (typed ops, same controller)", () => {
+  it("builds a redacted snapshot without network", async () => {
+    const ctx = context();
+    const snapshot = await buildProductSnapshot(ctx.controller, ctx.lastCandidate, false);
+    expect(snapshot.version).toBe("0.5.5");
+    expect(snapshot.channel).toBe("stable");
+    expect(snapshot.candidate).toBeNull();
+    expect(snapshot.actionInFlight).toBe(false);
+  });
+
+  it("checks and remembers the candidate", async () => {
+    const candidate = {
+      version: "0.5.6",
+      tag: "v0.5.6",
+      commit: "a".repeat(40),
+      channel: "stable",
+      downgrade: false,
+    };
+    const ctx = context({
+      controller: {
+        status: async () => ({
+          version: "0.5.5",
+          state: state(),
+          installationKind: "managed",
+          activeSlot: null,
+          pendingActivation: null,
+          legacyLocalPrepareAuto: false,
+        }),
+        check: async () => ({
+          candidate,
+          release: { tag: "v0.5.6" },
+          downgrade: false,
+          noGo: null,
+        }),
+        stageRelease: async () => "slot-1",
+        stageDevelopment: async () => "slot-dev",
+        setPending: async () => {},
+        rollback: async () => ({ active: "x" }),
+        setChannel: async () => {},
+        setAuto: async () => {},
+      },
+    });
+    const result = (await dispatchProductAction("product-check", {}, ctx)) as {
+      ok: boolean;
+      candidate: unknown;
+    };
+    expect(result.ok).toBe(true);
+    expect(ctx.lastCandidate?.result.candidate).toEqual(candidate);
+  });
+
+  it("applies a pending slot and restarts in the background", async () => {
+    const pending = context({
+      controller: {
+        status: async () => ({
+          version: "0.5.5",
+          state: state(),
+          installationKind: "managed",
+          activeSlot: "slot-0",
+          pendingActivation: "slot-1",
+          legacyLocalPrepareAuto: false,
+        }),
+        check: async () => ({ candidate: null, release: null, downgrade: false, noGo: "x" }),
+        stageRelease: async () => {
+          throw new Error("must not stage when pending exists");
+        },
+        stageDevelopment: async () => "slot-dev",
+        setPending: async () => {},
+        rollback: async () => ({ active: "slot-0" }),
+        setChannel: async () => {},
+        setAuto: async () => {},
+      },
+    });
+    const applied = (await dispatchProductAction("product-apply", {}, pending)) as {
+      ok: boolean;
+      slotId: string;
+    };
+    expect(applied).toEqual({ ok: true, slotId: "slot-1", pending: true });
+    const restarted = (await dispatchProductAction("product-apply-restart", {}, pending)) as {
+      ok: boolean;
+      restarting: boolean;
+    };
+    expect(restarted.ok).toBe(true);
+    expect(restarted.restarting).toBe(true);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(pending.calls).toContain("restartHandoff");
+  });
+
+  it("defers activation when not quiescent and rolls back owned slots", async () => {
+    const ctx = context({
+      quiescence: async () => ({ idle: false, reason: "2 pending approval(s)" }),
+    });
+    await expect(dispatchProductAction("product-apply", {}, ctx)).rejects.toThrow(
+      /pending approval/,
+    );
+    const rolled = (await dispatchProductAction("product-rollback", {}, ctx)) as {
+      ok: boolean;
+      active: string;
+    };
+    expect(rolled).toEqual({ ok: true, active: "slot-0" });
+  });
+
+  it("validates channel and auto preferences", async () => {
+    const ctx = context();
+    await expect(
+      dispatchProductAction("product-channel", { channel: "bogus" }, ctx),
+    ).rejects.toThrow(/stable/);
+    await expect(
+      dispatchProductAction("product-channel", { channel: "development" }, ctx),
+    ).rejects.toThrow(/branch/);
+    await expect(dispatchProductAction("product-auto", { autoUpdate: "yes" }, ctx)).rejects.toThrow(
+      /Invalid auto/,
+    );
+    await expect(
+      dispatchProductAction("product-auto", { autoUpdate: true, autoIntervalHours: 5 }, ctx),
+    ).rejects.toThrow(/Interval/);
+    expect(await dispatchProductAction("product-channel", { channel: "preview" }, ctx)).toEqual({
+      ok: true,
+    });
+  });
+
+  it("marks busy around operations", async () => {
+    let busy = false;
+    const seen: boolean[] = [];
+    const ctx = context({
+      isBusy: () => busy,
+      markBusy: (value: boolean) => {
+        busy = value;
+      },
+      controller: {
+        status: async () => ({
+          version: "0.5.5",
+          state: state(),
+          installationKind: "managed",
+          activeSlot: null,
+          pendingActivation: null,
+          legacyLocalPrepareAuto: false,
+        }),
+        check: async () => {
+          seen.push(busy);
+          return { candidate: null, release: null, downgrade: false, noGo: "distribution-pending" };
+        },
+        stageRelease: async () => "slot-1",
+        stageDevelopment: async () => "slot-dev",
+        setPending: async () => {},
+        rollback: async () => ({ active: "x" }),
+        setChannel: async () => {},
+        setAuto: async () => {},
+      },
+    });
+    await dispatchProductAction("product-check", {}, ctx);
+    expect(seen).toEqual([true]);
+    expect(busy).toBe(false);
+    expect(vi.isMockFunction(ctx.controller.check)).toBe(false);
+  });
+});

@@ -143,6 +143,45 @@ What to expect:
   tray helper, the settings form and the approval dialogs; stored-preference
   saves apply immediately with no resident restart.
 
+## Product updates (shared engine, user-controlled)
+
+`ackit update ...` (root CLI) and the local panel (Settings → Startup and
+updates) drive the same engine and durable store (`product-update.json` +
+journal, separate from the legacy local-prepare files):
+
+- `ackit update status` — local report, never a network request.
+- `ackit update check [--allow-downgrade] [--offline]` — the explicit remote
+  step: GitHub Releases plus exact tag→SHA resolution, npm/commit identity
+  alignment, and a matching platform artifact. Absence is an explanatory
+  NO-GO, never a silent fallback or channel switch.
+- `ackit update apply [--restart] [--allow-downgrade] [--branch/--sha]` —
+  re-resolves the exact candidate, stages a verified immutable slot, and
+  records pending activation. `--restart` activates only when no live
+  resident owns the state, then relaunches from the new slot entry.
+- `ackit update rollback` — owned previous-good slot only.
+- `ackit update channel stable|preview|development`,
+  `ackit update auto on|off [--interval-hours 1|6|12|24] [--restart on|off]`,
+  `ackit update import <manifest.json | .tar.gz + companion .manifest.json | bundle/>`
+  (offline verified; never auto-activates).
+- Panel: Check for updates / Update and restart / Roll back plus
+  channel/auto controls. Activation is quiescence-gated (pending approvals,
+  active tunnel, busy update → deferred fail-closed). Restart handoff swaps
+  the active pointer, proves the new resident healthy, then stops the old
+  one; on failure the pointer rolls back and the old resident keeps running.
+- Channels: stable (default, full `vX.Y.Z` release + platform artifact),
+  preview (explicit SemVer pre-release), development (explicit branch +
+  exact SHA, isolated frozen build, CI-gated staging).
+- Compatibility: `ackit-desktop update/rollback/auto-update` and the native
+  settings form keep their legacy local-prepare meaning (no network, ever).
+  The panel checkbox/buttons and the tray update items are product updates.
+  The offline-egress gate carries one narrow ADR-0039 exception for the
+  updater's GitHub/registry transport module only.
+- v1 artifact layout: `ackit-<version>-<os>-<arch>.tar.gz` (strict USTAR;
+  the payload must contain `packages/desktop/dist/cli.js`). Current
+  published releases ship no platform tarballs, so `check` honestly reports
+  `no-stable-artifact` until release automation produces them. No tag,
+  release, or publish is created by updater work.
+
 ## Layout
 
 - `native/` — digest-pinned C# approval + settings sources + manifests (Windows only).

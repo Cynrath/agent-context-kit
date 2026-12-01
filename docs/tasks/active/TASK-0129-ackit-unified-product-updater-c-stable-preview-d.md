@@ -46,6 +46,13 @@ Implement Stable/Preview/Development distribution and packaging, offline import,
 - `tests/unit/desktop/product-update-distribution-*.test.ts`, `tests/integration/*` (fake-transport isolated tests)
 - `docs/evidence/TASK-0129-*.md`
 
+## Implementation checklist
+
+- [x] Distribution: real GitHub transport (allowlisted, bounded, credential-free) + fake-transport tests; live `check` verified once manually (preview/stable NO-GO, honest)
+- [x] Manifest produce/parse, strict USTAR archive, managed slots (stage/verify/activate/rollback/prune), exact-SHA git seam, isolated frozen build, adapters
+- [x] CLI `check/apply/rollback/import` rewired to the shared controller (`--offline` for air-gap/tests; `--restart` only with no live resident)
+- [~] Evidence + focused commit; full-suite remainder in TASK-0131
+
 ## Acceptance criteria
 
 - [ ] AC-001 Stable NO-GO paths tested: missing release, draft/prerelease mistaken for stable, missing platform artifact, npm/commit mismatch — each yields explanatory NO-GO, never fallback build.
@@ -79,4 +86,11 @@ Focused `git revert` of TASK-0129 commits (newest-first); remove owned staging/s
 
 ## Completion notes
 
-(pending — matrix results, smoke outputs, HEAD recorded here on completion.)
+Round-02 distribution slice (status: pending — final full-suite evidence in
+TASK-0131): `sources/manifest/archive/slots/git/build/adapters` +
+controller `check/stageRelease/stageDevelopment/applyStaged/rollback`;
+12 distribution + 8 slots + 6 controller tests green; CLI contract 7/7;
+live `check` (stable + preview, isolated state, one bounded call each):
+`no-stable-artifact` / `no-preview-artifact` — current releases ship no
+platform tarballs, so NO-GO is the correct answer. No tag/release/publish.
+Evidence: `docs/evidence/TASK-0129-distribution.md`.

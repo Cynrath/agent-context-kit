@@ -14,45 +14,124 @@ import type { CliInvocation, GlobalOptions } from "../context.js";
  * and web panel consume the same engine directly. Field-for-field
  * compatibility with the engine is covered by the CLI contract tests.
  */
-interface ProductUpdateStateLike {
-  channel: "stable" | "preview" | "development";
-  developmentBranch: string;
-  autoUpdate: boolean;
-  autoIntervalHours: 1 | 6 | 12 | 24;
-  autoRestart: boolean;
-  lastCheck: { at: string; result: string } | null;
-  lastResult: { state: string; at: string; version: string | null } | null;
-  activeSlot: string | null;
-  previousSlot: string | null;
+
+interface ProductCandidateLike {
+  channel: string;
+  version: string;
+  tag: string;
+  commit: string;
+  draft: boolean;
+  prerelease: boolean;
+  os: string;
+  arch: string;
+}
+
+interface ObservedReleaseLike {
+  tag: string;
+  draft: boolean;
+  prerelease: boolean;
+  commit: string;
+  assets: { name: string; os: string; arch: string; size: number; url: string }[];
+  notes: string;
+  publishedAt: string;
+}
+
+interface CheckResultLike {
+  candidate: ProductCandidateLike | null;
+  release: ObservedReleaseLike | null;
+  downgrade: boolean;
+  noGo: string | null;
+}
+
+interface ControllerLike {
+  status(): Promise<{
+    version: string;
+    state: {
+      channel: string;
+      developmentBranch: string;
+      autoUpdate: boolean;
+      autoIntervalHours: 1 | 6 | 12 | 24;
+      autoRestart: boolean;
+      lastCheck: { at: string; result: string } | null;
+      lastResult: { state: string; at: string; version: string | null } | null;
+      activeSlot: string | null;
+      previousSlot: string | null;
+    };
+    installationKind: string;
+    activeSlot: string | null;
+    pendingActivation: string | null;
+    legacyLocalPrepareAuto: boolean;
+  }>;
+  setChannel(channel: "stable" | "preview" | "development", branch?: string): Promise<unknown>;
+  setAuto(patch: {
+    autoUpdate: boolean;
+    autoIntervalHours?: 1 | 6 | 12 | 24;
+    autoRestart?: boolean;
+  }): Promise<{
+    autoUpdate: boolean;
+    autoIntervalHours: 1 | 6 | 12 | 24;
+    autoRestart: boolean;
+    channel: string;
+    developmentBranch: string;
+  }>;
+  check(options?: { allowDowngrade?: boolean }): Promise<CheckResultLike>;
+  stageRelease(release: ObservedReleaseLike, candidate: ProductCandidateLike): Promise<string>;
+  stageDevelopment(options: { branch: string; sha?: string }): Promise<string>;
+  applyStaged(slotId: string): Promise<{ active: string; previous: string | null }>;
+  rollback(): Promise<{ active: string }>;
+  setPending(slotId: string | null): Promise<void>;
 }
 
 interface ProductUpdateEngine {
   desktopStateDir(env: NodeJS.ProcessEnv): string;
-  migrateProductUpdate(dir: string): Promise<unknown>;
-  loadProductUpdate(dir: string): Promise<ProductUpdateStateLike | null>;
-  defaultProductUpdateState(): ProductUpdateStateLike;
-  detectInstallationKind(options: { stateDir: string; env?: NodeJS.ProcessEnv }): Promise<string>;
-  autoUpdateEnabled(dir: string): Promise<boolean>;
-  updateProductPrefs(
-    dir: string,
-    patch: {
-      channel?: "stable" | "preview" | "development";
-      developmentBranch?: string;
-      autoUpdate?: boolean;
-      autoIntervalHours?: 1 | 6 | 12 | 24;
-      autoRestart?: boolean;
+  isResidentLive(stateDir: string): Promise<boolean>;
+  launchDetached(options: {
+    stateDir: string;
+    env?: NodeJS.ProcessEnv;
+    cliEntry?: string;
+  }): Promise<{
+    pid: number;
+  }>;
+  slotsDir(stateDir: string): string;
+  SLOT_ENTRY_REL: string;
+  activateSlot(
+    stateDir: string,
+    slotId: string,
+  ): Promise<{ active: string; previous: string | null }>;
+  adoptSlotDir(
+    stateDir: string,
+    base: {
+      version: string;
+      commit: string;
+      tag: string;
+      channel: "stable" | "preview" | "development";
+      os: string;
+      arch: string;
+      minimumRuntime: string;
+      components: { cli: string; desktop: string; mcp: string; helper: string };
+      stateSchema: { min: number; max: number };
     },
-  ): Promise<ProductUpdateStateLike>;
-  appendProductJournal(
-    dir: string,
-    event: { op: string; result: string; detail: string },
-  ): Promise<void>;
-  validateManifest(input: unknown): {
+    payloadDir: string,
+    slotId?: string,
+  ): Promise<string>;
+  stageArtifactSlot(stateDir: string, artifact: Uint8Array, manifest: unknown): Promise<string>;
+  parseManifestBytes(bytes: Uint8Array): {
     version: string;
     commit: string;
     tag: string;
     channel: string;
+    os: string;
+    arch: string;
+    artifact: { filename: string; size: number; digest: string };
+    components: Record<string, string>;
   };
+  ProductController: new (deps: {
+    stateDir: string;
+    version: string;
+    env?: NodeJS.ProcessEnv;
+    transport?: unknown;
+  }) => ControllerLike;
+  createGitHubTransport(options?: { timeoutMs?: number }): unknown;
   isProductChannel(value: unknown): value is "stable" | "preview" | "development";
   MAX_MANIFEST_BYTES: number;
   ProductUpdateFault: new (code: string, message: string) => Error;
@@ -65,10 +144,10 @@ async function loadProductUpdate(): Promise<ProductUpdateEngine | null> {
     )) as unknown as Partial<ProductUpdateEngine>;
     if (
       typeof module.desktopStateDir !== "function" ||
-      typeof module.loadProductUpdate !== "function" ||
-      typeof module.defaultProductUpdateState !== "function" ||
-      typeof module.updateProductPrefs !== "function" ||
-      typeof module.validateManifest !== "function"
+      typeof module.isResidentLive !== "function" ||
+      typeof module.ProductController !== "function" ||
+      typeof module.createGitHubTransport !== "function" ||
+      typeof module.parseManifestBytes !== "function"
     ) {
       return null;
     }
@@ -102,13 +181,23 @@ const ENGINE_MISSING_REASON =
   "The managed product-update engine is not installed in this checkout. " +
   "Status shown is local-only; install the optional ACKit Desktop package to manage product updates.";
 
-async function stateDirOf(engine: ProductUpdateEngine | null): Promise<string | null> {
+function controllerOf(engine: ProductUpdateEngine, dir: string, offline: boolean): ControllerLike {
+  const version = getPackageIdentity().version;
+  const transport = offline ? null : (engine.createGitHubTransport() as unknown);
+  return new engine.ProductController({ stateDir: dir, version, env: process.env, transport });
+}
+
+function stateDirOf(engine: ProductUpdateEngine | null): string | null {
   if (!engine) return null;
   try {
     return engine.desktopStateDir(process.env);
   } catch {
     return null;
   }
+}
+
+function noGo(reason: string): { code: string; reason: string } {
+  return { code: "distribution-pending", reason };
 }
 
 /**
@@ -138,7 +227,7 @@ async function runStatus(base: UpdateBase): Promise<ExitCodeValue> {
     }
     return EXIT_CODES.ok;
   }
-  const dir = await stateDirOf(engine);
+  const dir = stateDirOf(engine);
   if (!dir) {
     emitDiagnostic(
       { code: "environment-error", message: "Unable to resolve the owned state directory" },
@@ -146,54 +235,65 @@ async function runStatus(base: UpdateBase): Promise<ExitCodeValue> {
     );
     return EXIT_CODES.environment;
   }
-  await engine.migrateProductUpdate(dir).catch(() => null);
-  const stored = (await engine.loadProductUpdate(dir)) ?? engine.defaultProductUpdateState();
-  const kind = await engine
-    .detectInstallationKind({ stateDir: dir, env: process.env })
-    .catch(() => "unknown" as const);
-  const legacyAuto = await engine.autoUpdateEnabled(dir).catch(() => false);
+  const report = await new engine.ProductController({
+    stateDir: dir,
+    version,
+    env: process.env,
+  }).status();
   const payload = {
     command: "status",
     ok: true,
     engine: "ready",
-    version,
-    channel: stored.channel,
-    developmentBranch: stored.channel === "development" ? stored.developmentBranch : "",
-    autoUpdate: stored.autoUpdate,
-    autoIntervalHours: stored.autoIntervalHours,
-    autoRestart: stored.autoRestart,
-    installationKind: kind,
-    legacyLocalPrepareAuto: legacyAuto,
-    lastCheck: stored.lastCheck,
-    lastResult: stored.lastResult,
-    activeSlot: stored.activeSlot,
-    previousSlot: stored.previousSlot,
+    version: report.version,
+    channel: report.state.channel,
+    developmentBranch: report.state.channel === "development" ? report.state.developmentBranch : "",
+    autoUpdate: report.state.autoUpdate,
+    autoIntervalHours: report.state.autoIntervalHours,
+    autoRestart: report.state.autoRestart,
+    installationKind: report.installationKind,
+    legacyLocalPrepareAuto: report.legacyLocalPrepareAuto,
+    lastCheck: report.state.lastCheck,
+    lastResult: report.state.lastResult,
+    activeSlot: report.activeSlot,
+    previousSlot: report.state.previousSlot,
+    pendingActivation: report.pendingActivation,
   };
   if (base.json) {
     emitJson(payload);
   } else {
     emitLine(base, "ACKit product update status (no network request made)");
-    emitLine(base, `  version: ${version}`);
+    emitLine(base, `  version: ${report.version}`);
     emitLine(
       base,
-      `  channel: ${stored.channel}${stored.channel === "development" ? ` (branch ${stored.developmentBranch})` : ""}`,
+      `  channel: ${report.state.channel}${report.state.channel === "development" ? ` (branch ${report.state.developmentBranch})` : ""}`,
     );
-    emitLine(base, `  installation: ${kind}`);
+    emitLine(base, `  installation: ${report.installationKind}`);
     emitLine(
       base,
-      `  automatic checks: ${stored.autoUpdate ? `on (every ${stored.autoIntervalHours}h)` : "off (manual)"}`,
+      `  automatic checks: ${report.state.autoUpdate ? `on (every ${String(report.state.autoIntervalHours)}h)` : "off (manual)"}`,
     );
-    emitLine(base, `  automatic restart: ${stored.autoRestart ? "on" : "off"}`);
+    emitLine(base, `  automatic restart: ${report.state.autoRestart ? "on" : "off"}`);
     emitLine(
       base,
-      `  legacy local-prepare auto: ${legacyAuto ? "on (local only, not a product update)" : "off"}`,
+      `  legacy local-prepare auto: ${report.legacyLocalPrepareAuto ? "on (local only, not a product update)" : "off"}`,
     );
-    if (stored.lastCheck)
-      emitLine(base, `  last check: ${stored.lastCheck.at} (${stored.lastCheck.result})`);
-    if (stored.lastResult) {
-      emitLine(base, `  last result: ${stored.lastResult.state} ${stored.lastResult.at}`);
+    if (report.state.lastCheck) {
+      emitLine(
+        base,
+        `  last check: ${report.state.lastCheck.at} (${report.state.lastCheck.result})`,
+      );
     }
-    if (stored.previousSlot) emitLine(base, `  previous-good slot: available (owned only)`);
+    if (report.state.lastResult) {
+      emitLine(
+        base,
+        `  last result: ${report.state.lastResult.state} ${report.state.lastResult.at}`,
+      );
+    }
+    if (report.activeSlot) emitLine(base, `  active slot: ${report.activeSlot}`);
+    if (report.pendingActivation)
+      emitLine(base, `  staged slot: ${report.pendingActivation} (restart to activate)`);
+    else if (report.state.previousSlot)
+      emitLine(base, `  previous-good slot: available (owned only)`);
   }
   return EXIT_CODES.ok;
 }
@@ -225,7 +325,7 @@ async function runChannel(
         {
           code: "usage-error",
           message:
-            "Development channel needs --branch <name> (explicit opt-in, exact SHA resolved at check time)",
+            "Development channel needs --branch <name> (explicit opt-in, exact SHA pinned at check time)",
         },
         base,
       );
@@ -239,7 +339,7 @@ async function runChannel(
       return EXIT_CODES.usage;
     }
   }
-  const dir = await stateDirOf(engine);
+  const dir = stateDirOf(engine);
   if (!dir) {
     emitDiagnostic(
       { code: "environment-error", message: "Unable to resolve the owned state directory" },
@@ -248,26 +348,29 @@ async function runChannel(
     return EXIT_CODES.environment;
   }
   try {
-    const saved = await engine.updateProductPrefs(dir, {
-      channel,
-      ...(channel === "development" ? { developmentBranch: branch as string } : {}),
-    });
-    await engine.appendProductJournal(dir, {
-      op: "channel",
-      result: channel,
-      detail: `channel=${channel}`,
-    });
+    const version = getPackageIdentity().version;
+    const saved = await new engine.ProductController({
+      stateDir: dir,
+      version,
+      env: process.env,
+    }).setChannel(channel, channel === "development" ? (branch as string) : undefined);
+    void saved;
+    const report = await new engine.ProductController({
+      stateDir: dir,
+      version,
+      env: process.env,
+    }).status();
     if (base.json) {
       emitJson({
         command: "channel",
         ok: true,
-        channel: saved.channel,
-        developmentBranch: saved.developmentBranch,
+        channel: report.state.channel,
+        developmentBranch: report.state.developmentBranch,
       });
     } else {
       emitLine(
         base,
-        `Product update channel: ${saved.channel}${saved.channel === "development" ? ` (branch ${saved.developmentBranch}; exact SHA pinned at check)` : ""}.`,
+        `Product update channel: ${report.state.channel}${report.state.channel === "development" ? ` (branch ${report.state.developmentBranch}; exact SHA pinned at check)` : ""}.`,
       );
     }
     return EXIT_CODES.ok;
@@ -314,7 +417,7 @@ async function runAuto(
     }
     autoRestart = restart === "on";
   }
-  const dir = await stateDirOf(engine);
+  const dir = stateDirOf(engine);
   if (!dir) {
     emitDiagnostic(
       { code: "environment-error", message: "Unable to resolve the owned state directory" },
@@ -323,15 +426,15 @@ async function runAuto(
     return EXIT_CODES.environment;
   }
   try {
-    const saved = await engine.updateProductPrefs(dir, {
+    const version = getPackageIdentity().version;
+    const saved = await new engine.ProductController({
+      stateDir: dir,
+      version,
+      env: process.env,
+    }).setAuto({
       autoUpdate: mode === "on",
       ...(interval === undefined ? {} : { autoIntervalHours: interval }),
       ...(autoRestart === undefined ? {} : { autoRestart }),
-    });
-    await engine.appendProductJournal(dir, {
-      op: "auto",
-      result: mode,
-      detail: `auto=${mode} interval=${String(saved.autoIntervalHours)}`,
     });
     if (base.json) {
       emitJson({
@@ -344,7 +447,7 @@ async function runAuto(
     } else {
       emitLine(
         base,
-        `Automatic product checks: ${saved.autoUpdate ? `on (every ${saved.autoIntervalHours}h)` : "off (manual)"}. Automatic restart: ${saved.autoRestart ? "on" : "off"}.`,
+        `Automatic product checks: ${saved.autoUpdate ? `on (every ${String(saved.autoIntervalHours)}h)` : "off (manual)"}. Automatic restart: ${saved.autoRestart ? "on" : "off"}.`,
       );
     }
     return EXIT_CODES.ok;
@@ -361,119 +464,344 @@ async function runAuto(
 }
 
 /**
- * `ackit update check` — the explicit remote step. In this build the
- * distribution fetchers land in TASK-0129, so the honest result is an
- * explanatory NO-GO: current identity is reported, no network is
- * attempted, and nothing is staged.
+ * `ackit update check` — the explicit remote step. Resolves the exact
+ * candidate for the stored channel (tag→SHA verified, platform matched,
+ * npm/commit identity aligned) without downloading anything.
  */
-async function runCheck(base: UpdateBase): Promise<ExitCodeValue> {
-  const version = getPackageIdentity().version;
-  const engine = await loadProductUpdate();
-  const dir = engine ? await stateDirOf(engine) : null;
-  let channel: string = "stable";
-  if (engine && dir) {
-    await engine.migrateProductUpdate(dir).catch(() => null);
-    const stored = (await engine.loadProductUpdate(dir)) ?? engine.defaultProductUpdateState();
-    channel = stored.channel;
-    await engine
-      .appendProductJournal(dir, {
-        op: "check",
-        result: "deferred",
-        detail: "distribution-pending",
-      })
-      .catch(() => {});
-  }
-  const code = "distribution-pending";
-  const reason =
-    `Remote check is not wired in this build (TASK-0129 pending): current version ${version}, channel ${channel}. ` +
-    "No network request was made and nothing was staged. Stable releases require a published non-draft vX.Y.Z " +
-    "release with a matching platform artifact; until the distribution surface exists this command reports NO-GO.";
-  if (base.json) {
-    emitJson({ command: "check", ok: false, code, reason, version, channel });
-  } else {
-    emitLine(base, `Product update check: NO-GO (${code}).`);
-    emitLine(base, `  ${reason}`);
-  }
-  return EXIT_CODES.thresholdExceeded;
-}
-
-/** `ackit update apply` — refuses without a verified staged candidate. */
-async function runApply(base: UpdateBase): Promise<ExitCodeValue> {
-  const code = "nothing-staged";
-  const reason =
-    "Nothing to apply: no verified staged candidate exists in this build (staging lands with TASK-0129/0130). " +
-    "The running installation is left untouched.";
-  if (base.json) emitJson({ command: "apply", ok: false, code, reason });
-  else {
-    emitLine(base, `Product update apply: NO-GO (${code}).`);
-    emitLine(base, `  ${reason}`);
-  }
-  return EXIT_CODES.thresholdExceeded;
-}
-
-/**
- * `ackit update rollback` — only to the owned previous-good product slot.
- * The legacy local-prepare snapshot (`native.prev.json`) is never a
- * product rollback target.
- */
-async function runRollback(base: UpdateBase): Promise<ExitCodeValue> {
-  const engine = await loadProductUpdate();
-  const dir = engine ? await stateDirOf(engine) : null;
-  if (engine && dir) {
-    const stored = (await engine.loadProductUpdate(dir)) ?? engine.defaultProductUpdateState();
-    if (stored.previousSlot) {
-      const code = "rollback-unavailable";
-      const reason =
-        "A previous-good slot is recorded, but slot activation lands with TASK-0129/0130; refusing to guess. The running installation is left untouched.";
-      if (base.json) emitJson({ command: "rollback", ok: false, code, reason });
-      else emitLine(base, `Product rollback: NO-GO (${code}). ${reason}`);
-      return EXIT_CODES.thresholdExceeded;
-    }
-  }
-  const code = "no-previous-product";
-  const reason =
-    "No previous product version to restore (owned slots only; local-prepare snapshots do not count).";
-  if (base.json) emitJson({ command: "rollback", ok: false, code, reason });
-  else emitLine(base, `Product rollback: NO-GO (${code}). ${reason}`);
-  return EXIT_CODES.thresholdExceeded;
-}
-
-/**
- * `ackit update import <file>` — offline verified manifest import. The
- * manifest is validated with the same gates as remote candidates; a valid
- * manifest is recorded in the journal but never auto-activated (activation
- * lands with TASK-0129/0130).
- */
-async function runImport(base: UpdateBase, file: string): Promise<ExitCodeValue> {
+async function runCheck(
+  base: UpdateBase,
+  options: { allowDowngrade: boolean; offline: boolean },
+): Promise<ExitCodeValue> {
   const engine = await loadProductUpdate();
   if (!engine) {
     emitDiagnostic({ code: ENGINE_MISSING_CODE, message: ENGINE_MISSING_REASON }, base);
     return EXIT_CODES.environment;
   }
-  if (!file.endsWith(".json")) {
-    const reason =
-      `Only manifest JSON imports are supported in this build (${safeName(file)} refused); ` +
-      "artifact bundles activate with the managed installer (TASK-0129 pending).";
-    if (base.json) emitJson({ command: "import", ok: false, code: "import-kind-pending", reason });
-    else emitLine(base, `Product import: NO-GO (import-kind-pending). ${reason}`);
+  const dir = stateDirOf(engine);
+  if (!dir) {
+    emitDiagnostic(
+      { code: "environment-error", message: "Unable to resolve the owned state directory" },
+      base,
+    );
+    return EXIT_CODES.environment;
+  }
+  try {
+    const result = await controllerOf(engine, dir, options.offline).check({
+      allowDowngrade: options.allowDowngrade,
+    });
+    if (result.noGo || !result.candidate) {
+      const code = result.noGo ?? noGo("check failed").code;
+      const reason =
+        result.noGo === "downgrade-needs-consent"
+          ? `Candidate ${result.candidate?.tag ?? ""} is a downgrade: re-run with --allow-downgrade for explicit consent.`
+          : result.noGo === "distribution-pending"
+            ? "Remote check is unavailable: distribution transport missing."
+            : result.noGo === "no-stable-artifact"
+              ? "No suitable stable artifact: need a published non-draft vX.Y.Z release with a matching platform artifact and aligned package/commit identity."
+              : result.noGo === "no-preview-artifact"
+                ? "No suitable preview artifact on this channel; the channel is not switched silently."
+                : result.noGo === "development-needs-sha"
+                  ? "Development resolves from an explicit branch + exact SHA at stage time, not from release metadata."
+                  : `Check resolved NO-GO (${code}).`;
+      if (base.json) emitJson({ command: "check", ok: false, code, reason });
+      else {
+        emitLine(base, `Product update check: NO-GO (${code}).`);
+        emitLine(base, `  ${reason}`);
+      }
+      return EXIT_CODES.thresholdExceeded;
+    }
+    const candidate = result.candidate;
+    if (base.json) {
+      emitJson({
+        command: "check",
+        ok: true,
+        version: candidate.version,
+        tag: candidate.tag,
+        commit: candidate.commit,
+        channel: candidate.channel,
+        downgrade: result.downgrade,
+      });
+    } else {
+      emitLine(base, `Update available: ${candidate.tag} (${candidate.channel})`);
+      emitLine(base, `  commit: ${candidate.commit}`);
+      if (result.downgrade) emitLine(base, "  explicit downgrade consented (--allow-downgrade).");
+      if (result.release?.notes) {
+        emitLine(base, "  release notes (plain text):");
+        for (const line of result.release.notes.slice(0, 2000).split("\n").slice(0, 12)) {
+          emitLine(base, `  | ${line.slice(0, 200)}`);
+        }
+      }
+    }
+    return EXIT_CODES.ok;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Check failed";
+    emitDiagnostic({ code: "check-failed", message }, base);
+    return EXIT_CODES.environment;
+  }
+}
+
+/**
+ * `ackit update apply` — re-resolves the exact candidate, stages the
+ * verified slot, and records it as pending activation. `--restart` also
+ * activates, but only when no live resident owns the state (otherwise the
+ * resident performs the handoff via the panel/restart path).
+ */
+async function runApply(
+  base: UpdateBase,
+  options: {
+    allowDowngrade: boolean;
+    restart: boolean;
+    branch?: string;
+    sha?: string;
+    offline: boolean;
+  },
+): Promise<ExitCodeValue> {
+  const engine = await loadProductUpdate();
+  if (!engine) {
+    emitDiagnostic({ code: ENGINE_MISSING_CODE, message: ENGINE_MISSING_REASON }, base);
+    return EXIT_CODES.environment;
+  }
+  const dir = stateDirOf(engine);
+  if (!dir) {
+    emitDiagnostic(
+      { code: "environment-error", message: "Unable to resolve the owned state directory" },
+      base,
+    );
+    return EXIT_CODES.environment;
+  }
+  try {
+    const controller = controllerOf(engine, dir, options.offline);
+    const status = await controller.status();
+    let slotId: string;
+    if (status.state.channel === "development") {
+      const branch = options.branch ?? status.state.developmentBranch;
+      if (!branch) {
+        emitDiagnostic(
+          { code: "usage-error", message: "Development apply needs --branch <name>." },
+          base,
+        );
+        return EXIT_CODES.usage;
+      }
+      slotId = await controller.stageDevelopment({ branch, sha: options.sha });
+    } else {
+      const checked = await controller.check({ allowDowngrade: options.allowDowngrade });
+      if (checked.noGo || !checked.candidate || !checked.release) {
+        const code = checked.noGo ?? "nothing-staged";
+        const reason =
+          checked.noGo === "downgrade-needs-consent"
+            ? "Candidate is a downgrade: re-run with --allow-downgrade for explicit consent."
+            : checked.noGo === "development-needs-sha"
+              ? "Development channel stages from an explicit branch + exact SHA."
+              : `Apply resolved NO-GO (${code}); nothing was staged.`;
+        if (base.json) emitJson({ command: "apply", ok: false, code, reason });
+        else emitLine(base, `Product update apply: NO-GO (${code}). ${reason}`);
+        return EXIT_CODES.thresholdExceeded;
+      }
+      slotId = await controller.stageRelease(checked.release, checked.candidate);
+    }
+    await controller.setPending(slotId);
+    if (options.restart) {
+      const live = await engine.isResidentLive(dir).catch(() => true);
+      if (live) {
+        const reason =
+          "A live resident owns this state: staged only; restart from the local panel or stop the resident first (the updater never kills a foreign-owned process).";
+        if (base.json)
+          emitJson({ command: "apply", ok: false, code: "resident-live", reason, slotId });
+        else {
+          emitLine(base, `Staged ${slotId}; NOT restarted (resident is live).`);
+          emitLine(base, `  ${reason}`);
+        }
+        return EXIT_CODES.thresholdExceeded;
+      }
+      const activated = await controller.applyStaged(slotId);
+      const entry = path.join(engine.slotsDir(dir), activated.active, engine.SLOT_ENTRY_REL);
+      const resident = await engine.launchDetached({
+        stateDir: dir,
+        env: process.env,
+        cliEntry: entry,
+      });
+      if (base.json)
+        emitJson({
+          command: "apply",
+          ok: true,
+          slotId,
+          active: activated.active,
+          pid: resident.pid,
+        });
+      else
+        emitLine(
+          base,
+          `Updated to ${activated.active} and restarted (pid ${String(resident.pid)}).`,
+        );
+      return EXIT_CODES.ok;
+    }
+    if (base.json) emitJson({ command: "apply", ok: true, slotId, pending: true });
+    else {
+      emitLine(base, `Staged ${slotId}; pending activation.`);
+      emitLine(
+        base,
+        "  Restart the resident (panel “Güncelle ve yeniden başlat” or ackit-desktop restart) to activate.",
+      );
+    }
+    return EXIT_CODES.ok;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Apply failed";
+    if (error instanceof engine.ProductUpdateFault) {
+      if (base.json)
+        emitJson({ command: "apply", ok: false, code: "apply-refused", reason: message });
+      else emitDiagnostic({ code: "apply-refused", message }, base);
+      return EXIT_CODES.securityBoundary;
+    }
+    emitDiagnostic({ code: "apply-failed", message }, base);
+    return EXIT_CODES.environment;
+  }
+}
+
+/** `ackit update rollback` — only to the owned previous-good product slot. */
+async function runRollback(base: UpdateBase): Promise<ExitCodeValue> {
+  const engine = await loadProductUpdate();
+  if (!engine) {
+    emitDiagnostic({ code: ENGINE_MISSING_CODE, message: ENGINE_MISSING_REASON }, base);
+    return EXIT_CODES.environment;
+  }
+  const dir = stateDirOf(engine);
+  if (!dir) {
+    emitDiagnostic(
+      { code: "environment-error", message: "Unable to resolve the owned state directory" },
+      base,
+    );
+    return EXIT_CODES.environment;
+  }
+  try {
+    const version = getPackageIdentity().version;
+    const result = await new engine.ProductController({
+      stateDir: dir,
+      version,
+      env: process.env,
+    }).rollback();
+    if (base.json) emitJson({ command: "rollback", ok: true, active: result.active });
+    else emitLine(base, `Rolled back to owned previous-good slot ${result.active}.`);
+    return EXIT_CODES.ok;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Rollback failed";
+    if (base.json)
+      emitJson({ command: "rollback", ok: false, code: "no-previous-product", reason: message });
+    else emitLine(base, `Product rollback: NO-GO (no-previous-product). ${message}`);
     return EXIT_CODES.thresholdExceeded;
   }
-  const { readFile, lstat } = await import("node:fs/promises");
+}
+
+/**
+ * `ackit update import <path>` — offline verified import. A manifest JSON
+ * file validates without activating; a `.tar.gz` with a companion
+ * `.manifest.json` sidecar stages a slot; a directory with `manifest.json`
+ * + `payload/` stages a slot. Nothing auto-activates.
+ */
+async function runImport(base: UpdateBase, input: string): Promise<ExitCodeValue> {
+  const engine = await loadProductUpdate();
+  if (!engine) {
+    emitDiagnostic({ code: ENGINE_MISSING_CODE, message: ENGINE_MISSING_REASON }, base);
+    return EXIT_CODES.environment;
+  }
+  const { readFile, lstat, readdir } = await import("node:fs/promises");
   try {
-    const st = await lstat(file);
-    if (!st.isFile() || st.isSymbolicLink() || st.size > engine.MAX_MANIFEST_BYTES) {
-      throw new Error("Manifest file is missing, unsafe, or oversized");
+    const st = await lstat(input);
+    if (st.isSymbolicLink())
+      throw new engine.ProductUpdateFault("import-link", "Refusing a symlinked import path");
+    const dir = stateDirOf(engine);
+    if (!dir) {
+      emitDiagnostic(
+        { code: "environment-error", message: "Unable to resolve the owned state directory" },
+        base,
+      );
+      return EXIT_CODES.environment;
     }
-    const parsed: unknown = JSON.parse(await readFile(file, "utf8"));
-    const manifest = engine.validateManifest(parsed);
-    const dir = await stateDirOf(engine);
-    if (dir) {
-      await engine.appendProductJournal(dir, {
-        op: "import",
-        result: "manifest-validated",
-        detail: `version=${manifest.version} channel=${manifest.channel}`,
-      });
+    const version = getPackageIdentity().version;
+    const controller = new engine.ProductController({ stateDir: dir, version, env: process.env });
+    if (st.isDirectory()) {
+      const manifestPath = path.join(input, "manifest.json");
+      const payloadDir = path.join(input, "payload");
+      for (const p of [manifestPath, payloadDir]) {
+        const pst = await lstat(p).catch(() => null);
+        if (!pst || pst.isSymbolicLink()) {
+          throw new engine.ProductUpdateFault(
+            "import-layout",
+            `Directory import needs manifest.json + payload/ (got ${safeName(input)}).`,
+          );
+        }
+      }
+      const manifest = engine.parseManifestBytes(new Uint8Array(await readFile(manifestPath)));
+      const names = (await readdir(payloadDir)).sort();
+      if (names.length === 0)
+        throw new engine.ProductUpdateFault("import-empty", "Import payload is empty");
+      const slotId = await engine.adoptSlotDir(
+        dir,
+        {
+          version: manifest.version,
+          commit: manifest.commit,
+          tag: manifest.tag,
+          channel: manifest.channel as "stable" | "preview" | "development",
+          os: manifest.os,
+          arch: manifest.arch,
+          minimumRuntime: "node>=22",
+          components: {
+            cli: manifest.version,
+            desktop: manifest.version,
+            mcp: manifest.version,
+            helper: manifest.version,
+          },
+          stateSchema: { min: 1, max: 1 },
+        },
+        payloadDir,
+      );
+      await controller.setPending(slotId);
+      if (base.json) emitJson({ command: "import", ok: true, slotId, pending: true });
+      else
+        emitLine(
+          base,
+          `Imported ${safeName(input)} as staged slot ${slotId}; restart to activate.`,
+        );
+      return EXIT_CODES.ok;
     }
+    if (!st.isFile() || st.size > 512 * 1024 * 1024) {
+      throw new engine.ProductUpdateFault(
+        "import-file",
+        "Manifest file is missing, unsafe, or oversized",
+      );
+    }
+    if (input.endsWith(".tar.gz")) {
+      const sidecar = input.replace(/\.tar\.gz$/, ".manifest.json");
+      const sst = await lstat(sidecar).catch(() => null);
+      const sidecarUsable = sst?.isFile() === true && !sst.isSymbolicLink();
+      if (!sidecarUsable) {
+        throw new engine.ProductUpdateFault(
+          "import-manifest",
+          `Tarball import needs a companion manifest (${safeName(sidecar)}).`,
+        );
+      }
+      const manifest = engine.parseManifestBytes(new Uint8Array(await readFile(sidecar)));
+      const artifact = new Uint8Array(await readFile(input));
+      const slotId = await engine.stageArtifactSlot(dir, artifact, manifest);
+      await controller.setPending(slotId);
+      if (base.json) emitJson({ command: "import", ok: true, slotId, pending: true });
+      else
+        emitLine(
+          base,
+          `Imported ${safeName(input)} as staged slot ${slotId}; restart to activate.`,
+        );
+      return EXIT_CODES.ok;
+    }
+    if (!input.endsWith(".json")) {
+      const reason = `Only manifest JSON, artifact tarballs with a companion manifest, or bundle directories import offline (${safeName(input)} refused).`;
+      if (base.json)
+        emitJson({ command: "import", ok: false, code: "import-kind-pending", reason });
+      else emitLine(base, `Product import: NO-GO (import-kind-pending). ${reason}`);
+      return EXIT_CODES.thresholdExceeded;
+    }
+    const manifest = engine.parseManifestBytes(
+      new Uint8Array(await readFile(input).catch(() => Buffer.alloc(0))),
+    );
+    void manifest;
     if (base.json) {
       emitJson({
         command: "import",
@@ -487,7 +815,7 @@ async function runImport(base: UpdateBase, file: string): Promise<ExitCodeValue>
     } else {
       emitLine(
         base,
-        `Imported manifest ${safeName(file)}: version ${manifest.version}, channel ${manifest.channel} — validated, not activated.`,
+        `Imported manifest ${safeName(input)}: version ${manifest.version}, channel ${manifest.channel} — validated, not activated.`,
       );
     }
     return EXIT_CODES.ok;
@@ -498,14 +826,14 @@ async function runImport(base: UpdateBase, file: string): Promise<ExitCodeValue>
         emitJson({ command: "import", ok: false, code: "manifest-rejected", reason: message });
       else
         emitDiagnostic(
-          { code: "manifest-rejected", message: `${safeName(file)}: ${message}` },
+          { code: "manifest-rejected", message: `${safeName(input)}: ${message}` },
           base,
         );
       return EXIT_CODES.securityBoundary;
     }
     if (base.json)
       emitJson({ command: "import", ok: false, code: "import-failed", reason: message });
-    else emitDiagnostic({ code: "import-failed", message: `${safeName(file)}: ${message}` }, base);
+    else emitDiagnostic({ code: "import-failed", message: `${safeName(input)}: ${message}` }, base);
     return EXIT_CODES.usage;
   }
 }
@@ -554,16 +882,42 @@ export function registerUpdateCommands(program: Command, invocation: CliInvocati
   update
     .command("check")
     .description("explicit network update check (the only update command that may use the network)")
-    .action(async () => {
-      invocation.exitCode = await runCheck(baseOf());
+    .option("--allow-downgrade", "consent to a downgrade explicitly", false)
+    .option("--offline", "never use the network; report cached/NO-GO state only", false)
+    .action(async (opts: { allowDowngrade?: boolean; offline?: boolean }) => {
+      invocation.exitCode = await runCheck(baseOf(), {
+        allowDowngrade: opts.allowDowngrade === true,
+        offline: opts.offline === true,
+      });
     });
 
   update
     .command("apply")
-    .description("apply the exact verified staged candidate (re-confirms when it changed)")
-    .action(async () => {
-      invocation.exitCode = await runApply(baseOf());
-    });
+    .description(
+      "stage the exact verified candidate (re-resolves; restart only with --restart and no live resident)",
+    )
+    .option("--allow-downgrade", "consent to a downgrade explicitly", false)
+    .option("--restart", "activate and restart when no live resident owns the state", false)
+    .option("--branch <name>", "development branch (development channel)")
+    .option("--sha <sha>", "exact development commit SHA (development channel)")
+    .option("--offline", "never use the network", false)
+    .action(
+      async (opts: {
+        allowDowngrade?: boolean;
+        restart?: boolean;
+        branch?: string;
+        sha?: string;
+        offline?: boolean;
+      }) => {
+        invocation.exitCode = await runApply(baseOf(), {
+          allowDowngrade: opts.allowDowngrade === true,
+          restart: opts.restart === true,
+          branch: opts.branch,
+          sha: opts.sha,
+          offline: opts.offline === true,
+        });
+      },
+    );
 
   update
     .command("rollback")
@@ -574,9 +928,11 @@ export function registerUpdateCommands(program: Command, invocation: CliInvocati
 
   update
     .command("import")
-    .description("offline verified import of a local update manifest (never auto-activates)")
-    .argument("<file>", "local manifest JSON path")
-    .action(async (file: string) => {
-      invocation.exitCode = await runImport(baseOf(), file);
+    .description(
+      "offline verified import of a local update manifest, tarball, or bundle (never auto-activates)",
+    )
+    .argument("<path>", "local manifest JSON, .tar.gz with companion manifest, or bundle directory")
+    .action(async (input: string) => {
+      invocation.exitCode = await runImport(baseOf(), input);
     });
 }

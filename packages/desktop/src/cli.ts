@@ -66,7 +66,7 @@ function usage(out: (line: string) => void): number {
       "  autostart [on|off]   login startup (opt-in, owned entries only)",
       "  update               re-prepare local artifacts (no network)",
       "  rollback             restore the previous preparation",
-      "  auto-update [on|off] idle auto-prepare preference",
+      "  auto-update [on|off] (legacy) idle local-prepare preference; product auto-checks: `ackit update auto` / local panel",
       "  migrate [--from DIR] [--apply] [--include-categories]",
       "                  [--allow-widen] [--rollback]",
       "                       explicit opt-in import from standalone state",
@@ -120,9 +120,22 @@ export async function runDesktopCli(
             `  native helper: ${s.native.exe ?? "(none, this platform)"} valid=${s.native.valid}`,
           );
           out(
-            `  autostart: ${s.autostart ? "on" : "off"}  auto-update: ${s.updateEnabled ? "on" : "off"}`,
+            `  autostart: ${s.autostart ? "on" : "off"}  product auto-checks: ${s.updateEnabled ? "on" : "off"}`,
           );
-          if (s.update) out(`  last update: ${s.update.state} ${s.update.at}`);
+          if (s.update) out(`  last local prepare: ${s.update.state} ${s.update.at}`);
+          if (s.productUpdate) {
+            out(
+              `  product: ${s.productUpdate.version} ${s.productUpdate.channel} (${s.productUpdate.installationKind})`,
+            );
+            if (s.productUpdate.pendingActivation) {
+              out(`  staged slot: ${s.productUpdate.pendingActivation} (restart to activate)`);
+            }
+            if (s.productUpdate.lastCheck) {
+              out(
+                `  last check: ${s.productUpdate.lastCheck.at} (${s.productUpdate.lastCheck.result})`,
+              );
+            }
+          }
           if (s.session) out(`  session pid: ${s.session.pid} live=${s.session.live}`);
         }
         return 0;
@@ -138,7 +151,14 @@ export async function runDesktopCli(
       }
       case "start": {
         const noTray = rest.includes("--no-tray");
-        const resident = await launchDetached({ stateDir: paths.stateDir, env, noTray, openPanel: rest.includes("--panel") });
+        const takeoverPid = parseTakeoverPid(rest);
+        const resident = await launchDetached({
+          stateDir: paths.stateDir,
+          env,
+          noTray,
+          openPanel: rest.includes("--panel"),
+          ...(takeoverPid === undefined ? {} : { takeoverPid }),
+        });
         const tray = await status(paths, env)
           .then((s) => s.ui.tray)
           .catch(() => "unavailable" as const);
@@ -150,8 +170,15 @@ export async function runDesktopCli(
       case "launch": {
         const noTray = rest.includes("--no-tray");
         const detach = rest.includes("--detach");
+        const takeoverPid = parseTakeoverPid(rest);
+        if (takeoverPid !== undefined) await waitForPidExit(takeoverPid);
         if (detach) {
-          const resident = await launchDetached({ stateDir: paths.stateDir, env, noTray, openPanel: rest.includes("--panel") });
+          const resident = await launchDetached({
+            stateDir: paths.stateDir,
+            env,
+            noTray,
+            openPanel: rest.includes("--panel"),
+          });
           const tray = await status(paths, env)
             .then((s) => s.ui.tray)
             .catch(() => "unavailable" as const);
@@ -187,7 +214,12 @@ export async function runDesktopCli(
       case "restart": {
         const noTray = rest.includes("--no-tray");
         if (!(await stopResident(paths, out, err))) return 1;
-        const resident = await launchDetached({ stateDir: paths.stateDir, env, noTray, openPanel: rest.includes("--panel") });
+        const resident = await launchDetached({
+          stateDir: paths.stateDir,
+          env,
+          noTray,
+          openPanel: rest.includes("--panel"),
+        });
         const tray = await status(paths, env)
           .then((s) => s.ui.tray)
           .catch(() => "unavailable" as const);
@@ -289,10 +321,14 @@ export async function runDesktopCli(
         if (mode === "on" || mode === "off") {
           const { setAutoUpdate } = await import("./update-state.js");
           await setAutoUpdate(paths.stateDir, mode === "on");
-          out(`Idle auto-prepare: ${mode}.`);
+          out(
+            `Idle local auto-prepare: ${mode}. (Product auto-checks: \`ackit update auto\` / local panel.)`,
+          );
           return 0;
         }
-        out(`Idle auto-prepare: ${(await autoUpdateEnabled(paths.stateDir)) ? "on" : "off"}.`);
+        out(
+          `Idle local auto-prepare: ${(await autoUpdateEnabled(paths.stateDir)) ? "on" : "off"}. (Product auto-checks: \`ackit update auto\` / local panel.)`,
+        );
         return 0;
       }
       default:
@@ -302,6 +338,43 @@ export async function runDesktopCli(
   } catch (error) {
     err(error instanceof Error ? error.message : "Desktop command failed");
     return 1;
+  }
+}
+
+/**
+ * Parse `--takeover <pid>` for handoff launches. Returns undefined when
+ * absent; throws on malformed input (never guesses a pid).
+ */
+function parseTakeoverPid(rest: string[]): number | undefined {
+  const index = rest.indexOf("--takeover");
+  if (index === -1) return undefined;
+  const raw = rest[index + 1];
+  if (typeof raw !== "string" || !/^[1-9][0-9]{0,9}$/.test(raw)) {
+    throw new Error("Takeover needs a valid predecessor pid after --takeover");
+  }
+  return Number(raw);
+}
+
+/**
+ * Bounded wait for a predecessor resident to exit during handoff (30s).
+ * Returns immediately when the pid is already dead or unknowable; never
+ * signals foreign processes.
+ */
+async function waitForPidExit(pid: number): Promise<void> {
+  const deadline = Date.now() + 30000;
+  for (;;) {
+    let alive = false;
+    try {
+      process.kill(pid, 0);
+      alive = true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ESRCH") alive = true;
+    }
+    if (!alive) return;
+    if (Date.now() >= deadline) {
+      throw new Error("Predecessor resident did not exit in time; aborting takeover");
+    }
+    await new Promise((r) => setTimeout(r, 250));
   }
 }
 

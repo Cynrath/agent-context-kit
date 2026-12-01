@@ -6,6 +6,25 @@
  * side effects on import.
  */
 
+export type { InstallPlan } from "./adapters.js";
+export { npmUpdateGuidance, planManagedBootstrap } from "./adapters.js";
+export { extractTarGzip, MAX_ARCHIVE_ENTRIES, parseTar, validateTarEntries } from "./archive.js";
+export type { BuildRunner, BuildStep } from "./build.js";
+export { BUILD_TIMEOUT_MS, frozenBuildSteps, runBuildSteps } from "./build.js";
+export type { CheckResult, ControllerDeps, ProductStatus, Quiescence } from "./controller.js";
+export { ProductController } from "./controller.js";
+export type { GitRunner, GitRunOptions } from "./git.js";
+export {
+  CANONICAL_ORIGIN,
+  GIT_TIMEOUT_MS,
+  resolveBranchSha,
+  runGit,
+  stageExactSha,
+} from "./git.js";
+export type { ManifestInputs } from "./manifest.js";
+export { parseManifestBytes, produceManifest } from "./manifest.js";
+export type { ProductPanelContext, ProductPanelOp, ProductPanelSnapshot } from "./product-panel.js";
+export { buildProductSnapshot, dispatchProductAction } from "./product-panel.js";
 export type { CurrentIdentity } from "./resolver.js";
 export {
   excludedLegacyTag,
@@ -13,7 +32,43 @@ export {
   resolveChannelCandidate,
   resolveDevelopmentCandidate,
 } from "./resolver.js";
+export type { SchedulerDeps, SchedulerTick } from "./scheduler.js";
+export {
+  lastCheckTimeMs,
+  ProductScheduler,
+  SCHEDULER_MAX_CONSECUTIVE_FAILURES,
+} from "./scheduler.js";
 export { compareSemver, isPreviewTag, isStableTag, parseSemver } from "./semver.js";
+export type { AdoptBase } from "./slots.js";
+export {
+  activateSlot,
+  activeSlotId,
+  adoptCurrentSlot,
+  adoptSlotDir,
+  listSlots,
+  payloadDigestOf,
+  pendingActivationId,
+  pruneSlots,
+  requireSlotEntry,
+  restartIntoSlot,
+  rollbackSlot,
+  SLOT_ENTRY_REL,
+  SLOTS_ROOT,
+  setPendingActivation,
+  slotIdFor,
+  slotsDir,
+  stageArtifactSlot,
+  verifySlot,
+} from "./slots.js";
+export type { CiStatus, ObservedAsset, ObservedRelease, ReleaseTransport } from "./sources.js";
+export {
+  createGitHubTransport,
+  parseArtifactName,
+  RELEASE_LIST_LIMIT,
+  RELEASE_TIMEOUT_MS,
+  redactUrl,
+  UPDATER_HOST_ALLOWLIST,
+} from "./sources.js";
 export type { ProductJournalEvent } from "./store.js";
 export {
   appendProductJournal,
@@ -51,3 +106,4 @@ export {
   sha256Hex,
   validateManifest,
 } from "./verify.js";
+export { installedProductVersion } from "./version.js";

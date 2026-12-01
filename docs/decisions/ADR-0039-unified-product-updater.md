@@ -88,6 +88,46 @@ an authorized task.
 | Network | Ambient egress or credential forwarding | Explicit-operation allowlist only; no ambient credentials; bounded size/timeout; signed-URL tokens never logged |
 | Supply chain | Unverifiable candidate activated | SHA-256 integrity separated from authenticity; provenance/signature, trusted origin, HTTPS, exact release/commit checks; unverifiable candidates never auto-activate |
 
+## Addendum 2026-12-01 (TASK-0129/0130 implementation)
+
+- v1 artifact layout: `ackit-<version>-<os>-<arch>.tar.gz`, strict USTAR
+  (regular files + dirs only; symlinks, hardlinks, pax/gnu extensions,
+  devices, setuid refused; traversal/absolute/duplicate/oversize gated;
+  filename convention parsed, not trusted). The payload must contain the
+  built Desktop CLI at `packages/desktop/dist/cli.js` (same install tree
+  for checkout builds and release tarballs); staging enforces this so
+  restart handoff never launches a missing entry. Manifest sidecar
+  `ackit-manifest.json` (v1 schema) is identity-checked against the
+  resolved tag/version/commit before the payload digest is verified.
+- Slot model: `product-slots/slots/<id>/` with `manifest.json`,
+  `payload/`, and a recorded payload digest; `active` pointer swapped
+  atomically; previous-good retained; cleanup explicit and retention-scoped
+  (active/previous/pending never pruned). Activation re-verifies; restart
+  handoff (`--takeover` launch) proves the new resident healthy before the
+  old one stops, rolling the pointer back on failure.
+- Network exception (offline-egress gate): exactly
+  `packages/desktop/src/product-update/sources.ts` (+ compiled
+  counterpart) may import `node:https` — canonical GitHub API/release
+  hosts + trusted npm registry, redirect/host allowlist, TLS validation,
+  bounded timeout/size, no credentials forwarded, signed-URL query
+  strings redacted from errors. No other module gains network use; the
+  egress tests cover all other paths, and updater tests use fake
+  transports (no network in tests).
+- UX contract: root `ackit update` and the panel/tray share one
+  controller and lock; `ackit-desktop update/rollback/auto-update` and the
+  native form keep local-prepare semantics (documented, never silently
+  converted). Panel auto-checkbox/interval/restart map to product prefs;
+  the old local flag stays separate and can never enable remote checks.
+  Scheduler: resident-owned, interval-persisted, quiescence-gated,
+  bounded consecutive failures then manual required, no automatic 429
+  retry. Development staging uses exact-SHA `git` in an owned staging
+  clone (init/remote/fetch/checkout/log/ls-remote only, canonical origin,
+  exact argv, minimal env, bounded time) plus frozen isolated builds.
+- Current releases ship no platform tarballs, so live `check` honestly
+  reports `no-stable-artifact` / `no-preview-artifact` until release
+  automation produces v1 artifacts. No tag, release, publish, or
+  Marketplace action is authorized by this work.
+
 ## References
 
 - TASK-0127 (baseline/contract), TASK-0128 (engine), TASK-0129 (distribution),

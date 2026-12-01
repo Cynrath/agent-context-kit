@@ -16,10 +16,21 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { lstat, mkdir, mkdtemp, readFile, rename, rm, unlink, utimes, writeFile } from "node:fs/promises";
+import {
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  rm,
+  unlink,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadAccess, stateBase } from "@cynrath/ackit-local-tools";
+import { importCustomSound, loadCustomSound } from "./approval-sound.js";
 import { autostartStatus, setAutostart } from "./autostart.js";
 import {
   type BrokerHandle,
@@ -33,7 +44,6 @@ import {
   sweepExpired,
   touchActive,
 } from "./broker.js";
-import { importCustomSound, loadCustomSound } from "./approval-sound.js";
 import { pickWorkspaceFolder } from "./folder-picker.js";
 import { startLegacyProducer } from "./legacy-producer.js";
 import { refreshSystemUi, t } from "./locale.js";
@@ -47,6 +57,18 @@ import {
   settingsExecutable,
   staleNativeReason,
 } from "./native-build.js";
+import type { ObservedRelease, ProductCandidate, Quiescence } from "./product-update/index.js";
+import {
+  buildProductSnapshot,
+  createGitHubTransport,
+  dispatchProductAction,
+  installedProductVersion,
+  loadProductUpdate,
+  ProductController,
+  type ProductPanelContext,
+  ProductScheduler,
+  restartIntoSlot,
+} from "./product-update/index.js";
 import { closeResidentLog, openResidentLog } from "./resident-log.js";
 import {
   applySettingsResult,
@@ -73,9 +95,6 @@ import {
 } from "./tunnel.js";
 import { saveTunnelProfile } from "./tunnel-profile.js";
 import { loadUiPrefs, saveUiPrefs } from "./ui-prefs.js";
-import { deleteSealed, hasSealed, loadSealed, saveSealed } from "./vault.js";
-import { createWebPanel, PanelFault, type WebPanel } from "./web-panel.js";
-import { canonicalWorkspaceDir, insideRoots } from "./workspace-prefs.js";
 import {
   acquireUpdateLock,
   assertUpdateAllowed,
@@ -83,8 +102,10 @@ import {
   readUpdateResult,
   recordUpdate,
   recoverUpdateLock,
-  setAutoUpdate,
 } from "./update-state.js";
+import { deleteSealed, hasSealed, loadSealed, saveSealed } from "./vault.js";
+import { createWebPanel, PanelFault, type WebPanel } from "./web-panel.js";
+import { canonicalWorkspaceDir, insideRoots } from "./workspace-prefs.js";
 
 export type DesktopPaths = {
   stateDir: string;
@@ -411,8 +432,18 @@ export type DesktopStatus = {
   pending: number;
   native: { digest: string | null; exe: string | null; valid: boolean };
   autostart: boolean;
+  /** Product auto-check preference (the tray checkmark); legacy local-prepare stays separate. */
   updateEnabled: boolean;
   update: Awaited<ReturnType<typeof readUpdateResult>>;
+  /** Shared product-update state; read-only here, never a network call. */
+  productUpdate: {
+    version: string;
+    channel: string;
+    installationKind: string;
+    activeSlot: string | null;
+    pendingActivation: string | null;
+    lastCheck: { at: string; result: string } | null;
+  } | null;
   session: { pid: number; startedAt: string; live: boolean } | null;
   /** Explicit tray UI state; never inferred from broker `ready`. */
   ui: DesktopUiState;
@@ -454,10 +485,28 @@ export async function status(
       valid: stamp?.exe == null ? stamp !== null : isGuiExecutable(stamp.exe),
     },
     autostart: await autostartStatus().catch(() => false),
-    updateEnabled: await autoUpdateEnabled(p.stateDir).catch(() => false),
+    updateEnabled: await readProductAuto(p.stateDir).catch(() => false),
     update: await readUpdateResult(p.stateDir).catch(() => null),
+    productUpdate: await readProductSummary(p.stateDir).catch(() => null),
     session: session ? { pid: session.pid, startedAt: session.startedAt, live } : null,
     ui: { tray, transport },
+  };
+}
+
+async function readProductAuto(stateDir: string): Promise<boolean> {
+  return (await loadProductUpdate(stateDir))?.autoUpdate === true;
+}
+
+async function readProductSummary(stateDir: string): Promise<DesktopStatus["productUpdate"]> {
+  const controller = new ProductController({ stateDir, version: installedProductVersion() });
+  const report = await controller.status();
+  return {
+    version: report.version,
+    channel: report.state.channel,
+    installationKind: report.installationKind,
+    activeSlot: report.activeSlot,
+    pendingActivation: report.pendingActivation,
+    lastCheck: report.state.lastCheck,
   };
 }
 
@@ -567,6 +616,64 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
     await persistTail.catch(() => {});
   };
   const report = options.report ?? (() => {});
+  // Shared product-update engine: the same store and typed controller the
+  // root CLI (`ackit update`) uses. Local native preparation
+  // (`updateLocal`/`rollbackLocal`) stays a separate maintenance flow.
+  const productController = new ProductController({
+    stateDir: p.stateDir,
+    version: installedProductVersion(),
+    env,
+    transport: createGitHubTransport(),
+    legacyAuto: () => autoUpdateEnabled(p.stateDir),
+  });
+  const productQuiescence = async (): Promise<Quiescence> => {
+    if (busy || updateBusy) {
+      return { idle: false, reason: "a local update operation is already running" };
+    }
+    if (!producerRunning || closed) {
+      return { idle: false, reason: "the local broker is not running" };
+    }
+    const pendingCount = await countPending(p.brokerDir).catch(() => 0);
+    if (pendingCount > 0) {
+      return { idle: false, reason: `${String(pendingCount)} pending approval(s)` };
+    }
+    if (tunnelHandle || tunnelConnecting) {
+      return { idle: false, reason: "the secure tunnel is active" };
+    }
+    return { idle: true, reason: "idle" };
+  };
+  // Idle scheduler: owned by this resident, ticks while it runs. Automatic
+  // checks stage verified candidates; activation/restart additionally needs
+  // the auto-restart consent plus quiescence, otherwise the slot stays
+  // staged for an explicit user action.
+  const scheduler = new ProductScheduler({
+    stateDir: p.stateDir,
+    controller: { check: (opts) => productController.check(opts) },
+    onCandidate: async ({ candidate, release }) => {
+      const prefs = await productController.status();
+      if (prefs.pendingActivation) return;
+      if (prefs.state.channel === "development") return;
+      const slotId = await productController.stageRelease(
+        release as ObservedRelease,
+        candidate as ProductCandidate,
+      );
+      await productController.setPending(slotId);
+      tell(`Product update staged: ${slotId}`);
+      const fresh = await productController.status();
+      if (!fresh.state.autoRestart) return;
+      const q = await productQuiescence();
+      if (!q.idle) {
+        tell(`Automatic restart deferred: ${q.reason}`);
+        return;
+      }
+      setTimeout(() => {
+        void restartHandoff(slotId).catch((error: unknown) =>
+          tell(error instanceof Error ? error.message : "Automatic restart failed"),
+        );
+      }, 100).unref?.();
+    },
+  });
+  scheduler.start();
   const nativeShow = options.show ?? (await import("./native-approval.js")).showNativeApproval;
   const show: typeof nativeShow = (item, opts) => {
     const prefs = loadUiPrefs(p.stateDir);
@@ -574,7 +681,8 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
     return nativeShow(item, {
       ...opts,
       theme: prefs.theme,
-      sound: prefs.approvalSound === "custom" && !custom ? "chime" : prefs.approvalSound ?? "chime",
+      sound:
+        prefs.approvalSound === "custom" && !custom ? "chime" : (prefs.approvalSound ?? "chime"),
       ...(custom ? { soundData: custom.wave.toString("base64") } : {}),
     });
   };
@@ -742,6 +850,11 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
       credentialStored: await hasSealed("tunnel-credential", env, p.stateDir).catch(() => false),
       statusMessage: trayMessage?.text ?? "",
       customSoundUrl: loadCustomSound(p.stateDir)?.url ?? "",
+      productUpdate: await buildProductSnapshot(
+        productController,
+        productCtx.lastCandidate,
+        updateBusy,
+      ).catch(() => null),
     };
   };
   const panelAction = async (input: Record<string, unknown>): Promise<unknown> => {
@@ -752,7 +865,9 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
           await importCustomSound(p.stateDir, input["url"]);
           await saveUiPrefs(p.stateDir, { ...loadUiPrefs(p.stateDir), approvalSound: "custom" });
         } catch {
-          throw new PanelFault("Sound import failed: use a direct public HTTPS PCM WAV URL (maximum 5 seconds / 512 KiB)");
+          throw new PanelFault(
+            "Sound import failed: use a direct public HTTPS PCM WAV URL (maximum 5 seconds / 512 KiB)",
+          );
         }
         return { ok: true };
       }
@@ -804,7 +919,10 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
         if (
           raw !== null &&
           raw !== undefined &&
-          (typeof raw !== "string" || raw.length > 8192 || !path.isAbsolute(raw) || /^[\\/]{2}/.test(raw))
+          (typeof raw !== "string" ||
+            raw.length > 8192 ||
+            !path.isAbsolute(raw) ||
+            /^[\\/]{2}/.test(raw))
         ) {
           throw new PanelFault("Enter a complete local folder path");
         }
@@ -827,7 +945,9 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
         try {
           await saveTunnelProfile(p.stateDir, env, await loadAccess(env), input["profile"]);
         } catch {
-          throw new PanelFault("Select an authorized project root and a working directory inside it");
+          throw new PanelFault(
+            "Select an authorized project root and a working directory inside it",
+          );
         }
         if (input["remember"] && typeof supplied === "string" && supplied !== "") {
           if (process.platform !== "win32") {
@@ -891,6 +1011,19 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
       case "update":
         await ctrl.action(input["op"]);
         return { ok: true };
+      case "product-check":
+      case "product-apply":
+      case "product-apply-restart":
+      case "product-rollback":
+      case "product-channel":
+      case "product-auto":
+        try {
+          return await dispatchProductAction(input["op"], input, productCtx);
+        } catch (error) {
+          throw new PanelFault(
+            error instanceof Error ? error.message.slice(0, 300) : "Product update failed",
+          );
+        }
       case "quit":
         // Respond before closing the HTTP listener and its owned connections.
         setTimeout(() => void ctrl.stop().catch(() => {}), 100).unref();
@@ -929,7 +1062,7 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
       return producerRunning;
     },
     status: async (): Promise<ControllerStatus> => {
-      const updateEnabled = await autoUpdateEnabled(p.stateDir).catch(() => false);
+      const updateEnabled = (await loadProductUpdate(p.stateDir).catch(() => null))?.autoUpdate ?? false;
       // Consume the tray helper's own readiness query; never parse helper
       // text or infer UI state from broker state.
       let tray: DesktopTrayUi = trayUi;
@@ -1109,10 +1242,21 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
           return;
         }
         case "update": {
+          // Tray/CLI product check: explicit check through the shared
+          // controller. Local native preparation stays available as
+          // `ackit-desktop prepare` (maintenance, never a product update).
           busy = true;
           updateBusy = true;
           try {
-            await updateLocal(p);
+            const result = await productController.check();
+            if (result.noGo || !result.candidate) {
+              tell(`Product update check: ${result.noGo ?? "no candidate"}`);
+            } else {
+              productCtx.lastCandidate = { result };
+              tell(`Product update available: ${result.candidate.tag}`);
+            }
+          } catch (error) {
+            tell(error instanceof Error ? error.message : "Product update check failed");
           } finally {
             updateBusy = false;
             busy = false;
@@ -1120,8 +1264,10 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
           return;
         }
         case "auto-update": {
-          const current = await autoUpdateEnabled(p.stateDir).catch(() => false);
-          await setAutoUpdate(p.stateDir, !current);
+          const prefs = await productController.status().catch(() => null);
+          const current = prefs?.state.autoUpdate ?? false;
+          await productController.setAuto({ autoUpdate: !current });
+          tell(`Automatic product checks ${!current ? "enabled" : "disabled"}.`);
           return;
         }
         case "quit":
@@ -1239,6 +1385,7 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
     stop: async () => {
       if (closed) return;
       closed = true;
+      scheduler.stop();
       // Owned tunnel first: never orphan the provider child on quit.
       await ctrl.tunnelDisconnect();
       const opening = panelOpening;
@@ -1272,6 +1419,66 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
         await unlink(p.pausedFile).catch(() => {});
       }
     },
+  };
+
+  /**
+   * Restart into a staged product slot: verify, swap the active pointer,
+   * spawn the new slot entry as a detached takeover resident, prove its
+   * health, then stop this process. On handoff failure the pointer rolls
+   * back and this resident keeps running. Called from the panel, the tray
+   * restart path, and the auto-restart scheduler hook — always through the
+   * shared controller and the update lock, like the CLI manual apply.
+   */
+  async function restartHandoff(slotId: string): Promise<{ active: string }> {
+    const oldPid = process.pid;
+    const noTray = trayUi === "disabled";
+    const result = await restartIntoSlot(p.stateDir, slotId, {
+      spawnDetached: async (entry) => {
+        const child = spawn(
+          process.execPath,
+          [entry, "launch", "--takeover", String(oldPid), ...(noTray ? ["--no-tray"] : [])],
+          {
+            detached: true,
+            windowsHide: true,
+            stdio: "ignore",
+            env: { ...env, ACKIT_DESKTOP_STATE_DIR: p.stateDir },
+          },
+        );
+        child.unref();
+        await new Promise((r) => setTimeout(r, 500));
+      },
+      awaitReady: async () => {
+        const deadline = Date.now() + 60000;
+        for (;;) {
+          const st = await status(p, env).catch(() => null);
+          if (
+            st?.session?.live === true &&
+            st.session.pid !== oldPid &&
+            st.running === true &&
+            st.ready === true
+          ) {
+            return;
+          }
+          if (Date.now() >= deadline)
+            throw new Error("Restarted resident did not become ready in time");
+          await new Promise((r) => setTimeout(r, 1000));
+        }
+      },
+    });
+    tell(`Product update activated: ${result.active}; restarting resident.`);
+    await ctrl.stop();
+    return { active: result.active };
+  }
+
+  const productCtx: ProductPanelContext = {
+    controller: productController,
+    quiescence: productQuiescence,
+    restartHandoff,
+    isBusy: () => updateBusy,
+    markBusy: (value: boolean) => {
+      updateBusy = value;
+    },
+    lastCandidate: null,
   };
 
   // Tray readiness is awaited and recorded via the helper's own
@@ -1356,6 +1563,12 @@ export type LaunchDetachedOptions = {
   timeoutMs?: number;
   pollMs?: number;
   cliEntry?: string;
+  /**
+   * Takeover handoff: the new resident waits (bounded) for this predecessor
+   * pid to exit before claiming the session. Used by product-update restart
+   * so the old resident can spawn its replacement before stopping itself.
+   */
+  takeoverPid?: number;
   spawnFn?: (
     exe: string,
     args: string[],
@@ -1410,6 +1623,7 @@ export async function launchDetached(
     "launch",
     ...(options.noTray ? ["--no-tray"] : []),
     ...(options.openPanel ? ["--panel"] : []),
+    ...(options.takeoverPid !== undefined ? ["--takeover", String(options.takeoverPid)] : []),
   ];
   // The detached child has no terminal: its console output (tray readiness
   // and failures, action errors) is appended to a bounded owner-only log
@@ -1508,6 +1722,13 @@ export async function rollbackLocal(paths?: DesktopPaths): Promise<NativeStamp> 
   } finally {
     await lock.release();
   }
+}
+
+/** True when an owned resident session is recorded and its pid is live. */
+export async function isResidentLive(paths?: DesktopPaths): Promise<boolean> {
+  const p = paths ?? desktopPaths();
+  const session = await readSession(p);
+  return session ? sessionLive(session) : false;
 }
 
 export { recoverUpdateLock };

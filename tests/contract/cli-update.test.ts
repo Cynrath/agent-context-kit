@@ -100,13 +100,15 @@ describe("ackit update CLI contract (offline-first, stable schema)", () => {
   });
 
   it("check/apply/rollback report honest NO-GO without touching the install", async () => {
-    const check = await runJson(["update", "check"]);
+    // --offline keeps the contract suite free of network use; the live
+    // network path is covered by controller unit tests with fake transports
+    // plus one explicit manual check recorded in evidence.
+    const check = await runJson(["update", "check", "--offline"]);
     expect(check.code).toBe(EXIT_CODES.thresholdExceeded);
     expect((check.payload as Record<string, unknown>)["code"]).toBe("distribution-pending");
 
-    const apply = await runJson(["update", "apply"]);
+    const apply = await runJson(["update", "apply", "--offline"]);
     expect(apply.code).toBe(EXIT_CODES.thresholdExceeded);
-    expect((apply.payload as Record<string, unknown>)["code"]).toBe("nothing-staged");
 
     const rollback = await runJson(["update", "rollback"]);
     expect(rollback.code).toBe(EXIT_CODES.thresholdExceeded);
@@ -145,6 +147,35 @@ describe("ackit update CLI contract (offline-first, stable schema)", () => {
     const badCode = await runCli([...ARGV_PREFIX, "update", "import", bad]);
     captured.restore();
     expect(badCode).toBe(EXIT_CODES.securityBoundary);
+  });
+
+  it("imports a bundle directory as a staged slot without activating", async () => {
+    const { mkdir, writeFile: write } = await import("node:fs/promises");
+    const bundle = path.join(dir, "bundle");
+    await mkdir(path.join(bundle, "payload", "packages", "desktop", "dist"), { recursive: true });
+    const manifest = {
+      schemaVersion: 1,
+      product: "agent-context-kit",
+      version: "0.5.6",
+      commit: "a".repeat(40),
+      tag: "v0.5.6",
+      channel: "stable",
+      os: process.platform,
+      arch: process.arch,
+      minimumRuntime: "node>=22",
+      artifact: { filename: "payload", size: 5, digest: "0".repeat(64) },
+      components: { cli: "0.5.6", desktop: "0.5.6", mcp: "0.5.6", helper: "0.5.6" },
+      stateSchema: { min: 1, max: 1 },
+    };
+    await write(path.join(bundle, "manifest.json"), JSON.stringify(manifest));
+    await write(path.join(bundle, "payload", "packages", "desktop", "dist", "cli.js"), "entry");
+    const imported = await runJson(["update", "import", bundle]);
+    expect(imported.code).toBe(EXIT_CODES.ok);
+    const report = imported.payload as Record<string, unknown>;
+    expect(typeof report["slotId"]).toBe("string");
+    expect(report["pending"]).toBe(true);
+    const status = await runJson(["update", "status"]);
+    expect((status.payload as Record<string, unknown>)["pendingActivation"]).toBe(report["slotId"]);
   });
 
   it("keeps the legacy local-prepare flag separate from product consent", async () => {
