@@ -1111,6 +1111,7 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
           "language",
           "theme",
           "approvalSound",
+          "timeFormat",
           "workspaces",
           "expectedWorkspaces",
           "newRootsConfirmed",

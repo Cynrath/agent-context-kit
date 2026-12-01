@@ -295,6 +295,10 @@ function renderIntervalOptions() {
   }
 }
 function timeFormatPref() {
+  // Server-persisted ui-prefs `timeFormat` wins; localStorage is only a
+  // best-effort fallback cache for first paint / private mode.
+  const server = state?.timeFormat;
+  if (server === "12h" || server === "24h" || server === "system") return server;
   try {
     const saved = localStorage.getItem("ackit-time-format");
     return saved === "12h" || saved === "24h" ? saved : "system";
@@ -1349,16 +1353,32 @@ if (uploadBtn)
   });
 for (const id of ["language", "theme", "approvalSound"])
   $(id).addEventListener("change", () => void patch({ [id]: $(id).value }));
-// Time format is a local display preference (stored ui-prefs timeFormat is
-// the native/next-window source; server persistence wiring is a lead
-// handoff). It applies instantly to open forms without losing other prefs.
+// Server-persisted display preference (`timeFormat` via settings patch,
+// validated by normalizeUiPrefs, exposed in the settings/panel snapshot).
+// Instant re-render via optimistic state + render(); the patch toasts
+// success/failure and re-syncs from the server on rejection so the select
+// never sticks on a value the server refused.
 $("time-format").addEventListener("change", () => {
+  const value = $("time-format").value;
   try {
-    localStorage.setItem("ackit-time-format", $("time-format").value);
+    localStorage.setItem("ackit-time-format", value);
   } catch {
     /* private mode: keep session-only */
   }
-  render();
+  if (state) {
+    state.timeFormat = value;
+    render();
+  }
+  void patch({ timeFormat: value }).then((ok) => {
+    if (!ok) {
+      void requestState()
+        .then((fresh) => {
+          state = fresh;
+          render();
+        })
+        .catch(() => {});
+    }
+  });
 });
 $("autostart").addEventListener("change", () => void patch({ autostart: $("autostart").checked }));
 $("auto-update").addEventListener(

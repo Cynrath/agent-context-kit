@@ -78,16 +78,24 @@ export {
   status,
   updateLocal,
 } from "./lifecycle.js";
-export type { ApprovalPreview } from "./locale.js";
+export type { ApprovalPreview, HourCycle, TimeFormatPref } from "./locale.js";
 export {
   brand,
   catalogLanguages,
   catalogSize,
   detectLocale,
+  detectSystemLocale,
+  formatBytes,
+  formatHours,
+  formatMinutes,
+  formatSeconds,
+  formatTimestamp,
   localizeAction,
   localizePreview,
   normalizeLocale,
   refreshSystemUi,
+  resolveDateTimeLocale,
+  resolveHourCycle,
   systemUi,
   t,
   uiFor,
@@ -245,7 +253,7 @@ export type { TrayAction, TrayState } from "./tray.js";
 export { isTrayAction, startTray, TRAY_ACTIONS, trayCommand, trayStatus } from "./tray.js";
 export type { TunnelConnectOptions, TunnelHandle, TunnelSpawnFn, TunnelState } from "./tunnel.js";
 export { connectTunnel, locateTunnelClient } from "./tunnel.js";
-export type { UiPrefs, UiTheme } from "./ui-prefs.js";
+export type { TimeFormat, UiPrefs, UiTheme } from "./ui-prefs.js";
 export {
   DEFAULT_UI_PREFS,
   loadUiPrefs,

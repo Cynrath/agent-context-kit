@@ -69,6 +69,8 @@ export type SettingsSnapshot = {
   /** Effective theme for the form (`"System"` follows the OS registry). */
   theme: string;
   approvalSound?: string;
+  /** Display time format: `"system"` follows the language default (TR/DE 24h, en-US 12h/en-GB 24h). */
+  timeFormat: string;
   /** Authorized workspace roots in stored order (first valid root = start directory). */
   workspaces: string[];
   /** Single default: first valid workspace root (null = none set/valid). */
@@ -124,6 +126,7 @@ export type SettingsResult =
       language?: unknown;
       theme?: unknown;
       approvalSound?: unknown;
+      timeFormat?: unknown;
       workspaces?: unknown;
       /** Reject stale editor state rather than overwriting newer authorization. */
       expectedWorkspaces?: unknown;
@@ -243,6 +246,7 @@ export async function settingsSnapshot(
     languageSetting: stored.language,
     theme: stored.theme,
     approvalSound: stored.approvalSound ?? "chime",
+    timeFormat: stored.timeFormat ?? "system",
     accessText: `access: ${access === null ? "default" : "configured"}`,
     categoriesText: `categories: ${Array.isArray(categories) ? categories.length : 0} configured`,
     workspaces: access === null ? [] : [...access.workspaces],
@@ -419,13 +423,16 @@ export async function applySettingsResult(
   } catch (error) {
     problems.push(`auto-update: ${(error as Error).message}`.slice(0, 180));
   }
-  // Owned language/theme preferences. Absent fields (older helper) keep the
-  // current values; unknown selections are reported and never persisted.
+  // Owned language/theme/sound/time preferences. Absent fields (older
+  // helper) keep the current values; unknown selections are reported and
+  // never persisted. `timeFormat` mirrors `approvalSound`: validated via
+  // normalizeUiPrefs, persisted only on change, then refreshSystemUi.
   try {
     if (
       result.language !== undefined ||
       result.theme !== undefined ||
-      result.approvalSound !== undefined
+      result.approvalSound !== undefined ||
+      result.timeFormat !== undefined
     ) {
       const current = loadUiPrefs(p.stateDir);
       const candidate = {
@@ -433,15 +440,17 @@ export async function applySettingsResult(
         theme: result.theme === undefined ? current.theme : result.theme,
         approvalSound:
           result.approvalSound === undefined ? current.approvalSound : result.approvalSound,
+        timeFormat: result.timeFormat === undefined ? current.timeFormat : result.timeFormat,
       };
       const valid = normalizeUiPrefs(candidate);
       if (!valid) {
-        problems.push("preferences: invalid language, theme or sound selection");
+        problems.push("preferences: invalid language, theme, sound or time selection");
       } else {
         if (
           valid.language !== current.language ||
           valid.theme !== current.theme ||
-          valid.approvalSound !== current.approvalSound
+          valid.approvalSound !== current.approvalSound ||
+          valid.timeFormat !== current.timeFormat
         ) {
           await saveUiPrefs(p.stateDir, valid);
           // Tray, approval and localized reports follow immediately; the next

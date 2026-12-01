@@ -36,6 +36,31 @@ describe("ackit desktop owned UI preferences", () => {
     expect(normalizeUiPrefs({ language: "tr", theme: "Dark", approvalSound: "bad" })).toBeNull();
   });
 
+  it("round-trips the timeFormat display preference (system default stays absent)", async () => {
+    // Absent and "system" both mean the language default and are not persisted.
+    expect(loadUiPrefs(dir).timeFormat).toBeUndefined();
+    await saveUiPrefs(dir, { language: "tr", theme: "Dark", timeFormat: "12h" });
+    expect(loadUiPrefs(dir)).toEqual({ language: "tr", theme: "Dark", timeFormat: "12h" });
+    await saveUiPrefs(dir, { language: "tr", theme: "Dark", timeFormat: "24h" });
+    expect(loadUiPrefs(dir).timeFormat).toBe("24h");
+    await saveUiPrefs(dir, { language: "tr", theme: "Dark", timeFormat: "system" });
+    expect(loadUiPrefs(dir)).toEqual({ language: "tr", theme: "Dark" });
+    await saveUiPrefs(dir, { language: "en", theme: "System" });
+    expect(loadUiPrefs(dir).timeFormat).toBeUndefined();
+  });
+
+  it("rejects unknown timeFormat values without writing", async () => {
+    await saveUiPrefs(dir, { language: "tr", theme: "Dark", timeFormat: "12h" });
+    expect(normalizeUiPrefs({ language: "tr", theme: "Dark", timeFormat: "13h" })).toBeNull();
+    expect(normalizeUiPrefs({ language: "tr", theme: "Dark", timeFormat: "" })).toBeNull();
+    expect(normalizeUiPrefs({ language: "tr", theme: "Dark", timeFormat: 12 })).toBeNull();
+    await expect(
+      saveUiPrefs(dir, { language: "tr", theme: "Dark", timeFormat: "13h" as never }),
+    ).rejects.toThrow("Invalid UI preferences");
+    // Failed save never mutates the stored preference.
+    expect(loadUiPrefs(dir).timeFormat).toBe("12h");
+  });
+
   it("normalizes region and case forms on save", async () => {
     await saveUiPrefs(dir, { language: "TR", theme: "Light" });
     expect(loadUiPrefs(dir)).toEqual({ language: "tr", theme: "Light" });

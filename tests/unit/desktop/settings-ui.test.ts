@@ -779,6 +779,70 @@ describe("ackit desktop native settings UI", () => {
     expect(loadUiPrefs(stateDir)).toEqual({ language: "tr", theme: "Dark" });
   });
 
+  it("exposes the stored timeFormat in the snapshot (system default when absent)", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const snapDefault = await settingsSnapshot(desktopPaths(stateDir), localEnv, {
+      initialTab: "settings",
+      pending: async () => [],
+    });
+    expect(snapDefault.timeFormat).toBe("system");
+    await mkdir(stateDir, { recursive: true });
+    await writeFile(
+      path.join(stateDir, "ui-prefs.json"),
+      JSON.stringify({ language: "tr", theme: "Dark", timeFormat: "12h" }),
+      "utf8",
+    );
+    const snap = await settingsSnapshot(desktopPaths(stateDir), localEnv, {
+      initialTab: "settings",
+      pending: async () => [],
+    });
+    expect(snap.timeFormat).toBe("12h");
+    expect(snap.approvalSound).toBe("chime");
+  });
+
+  it("persists timeFormat via applySettingsResult and rejects unknown values", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const { loadUiPrefs } = await import("../../../packages/desktop/src/ui-prefs.js");
+    const paths = desktopPaths(stateDir);
+    const base: Extract<SettingsResult, { action: "save" }> = {
+      action: "save",
+      autostart: await autostartStatus().catch(() => false),
+      autoUpdate: false,
+      rules: [],
+      decisions: [],
+    };
+    expect(
+      await applySettingsResult(
+        paths,
+        localEnv,
+        { ...base, timeFormat: "24h" },
+        {
+          decide: async () => {},
+        },
+      ),
+    ).toEqual([]);
+    expect(loadUiPrefs(stateDir).timeFormat).toBe("24h");
+    // "system" clears back to the language default (field dropped, like chime).
+    expect(
+      await applySettingsResult(
+        paths,
+        localEnv,
+        { ...base, timeFormat: "system" },
+        {
+          decide: async () => {},
+        },
+      ),
+    ).toEqual([]);
+    expect(loadUiPrefs(stateDir).timeFormat).toBeUndefined();
+    const bad = await applySettingsResult(
+      paths,
+      localEnv,
+      { ...base, timeFormat: "13h" },
+      { decide: async () => {} },
+    );
+    expect(bad.join("\n")).toMatch(/preferences/i);
+  });
+
   it("forwards the stored theme to the GUI helper when no override is passed", async () => {
     const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
     const paths = desktopPaths(stateDir);
