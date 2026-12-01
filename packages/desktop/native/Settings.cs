@@ -117,7 +117,7 @@ internal static class SettingsTheme {
 }
 
 // Windows Shell common-item dialog (IFileDialog + FOS_PICKFOLDERS).
- // Keeps the existing .NET Framework/C# 5 build dependency-free.
+// Keeps the existing .NET Framework/C# 5 build dependency-free.
 internal static class ExplorerFolderPicker {
     [ComImport, Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface ShellItem {
@@ -563,6 +563,7 @@ internal sealed class SettingsForm : Form {
         tunnelPanel.Controls.Add(rootHead, 0, row);
         var rootRow = PickRow(out tunnelRootBox, out tunnelRootBrowseBtn, TunnelRootChoices(), TunnelStoredRoot());
         tunnelRootBrowseBtn.Click += (o, e) => BrowseTunnelRoot();
+        tunnelRootBox.SelectionChangeCommitted += (o, e) => SyncWorkspaceChoices();
         tunnelPanel.Controls.Add(rootRow, 1, row);
         row++;
         tunnelPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -639,14 +640,25 @@ internal sealed class SettingsForm : Form {
     void BrowseTunnelRoot() {
         string picked = PickFolder(string.IsNullOrEmpty(tunnelRootBox.Text) ? null : tunnelRootBox.Text, 3);
         if (string.IsNullOrEmpty(picked)) return;
-        if (!tunnelRootBox.Items.Contains(picked)) tunnelRootBox.Items.Add(picked);
+        var roots = new List<string>();
+        foreach (ListViewItem item in workspacesView.Items) roots.Add(item.Text);
+        if (!WithinAny(roots, picked)) {
+            MessageBox.Show(this, T("Yetkili proje kökü"), T("Mutlak dizin yolu"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        AddChoice(tunnelRootBox, picked);
         tunnelRootBox.Text = picked;
+        SyncWorkspaceChoices();
     }
 
     void BrowseTunnelCwd() {
         string picked = PickFolder(string.IsNullOrEmpty(tunnelCwdBox.Text) ? null : tunnelCwdBox.Text, 4);
         if (string.IsNullOrEmpty(picked)) return;
-        if (!tunnelCwdBox.Items.Contains(picked)) tunnelCwdBox.Items.Add(picked);
+        if (!UnderRoot(tunnelRootBox.Text, picked)) {
+            MessageBox.Show(this, T("Yetkili proje kökü"), T("Mutlak dizin yolu"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        AddChoice(tunnelCwdBox, picked);
         tunnelCwdBox.Text = picked;
     }
 
@@ -932,6 +944,7 @@ internal sealed class SettingsForm : Form {
                 if (snapDoc.TryGetValue("transport", out v)) ApplyTransport(v as string);
                 if (snapDoc.TryGetValue("tunnelProfile", out v)) ReplaceTunnelProfile(v as Dictionary<string, object>);
                 if (snapDoc.TryGetValue("tunnelProfileValid", out v) && v is bool) ApplyTunnelValidity((bool)v);
+                SyncWorkspaceChoices();
                 if (snapDoc.TryGetValue("audit", out v)) {
                     var lines = v as System.Collections.ArrayList;
                     if (auditBox != null && !auditBox.IsDisposed && lines != null) {

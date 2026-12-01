@@ -145,7 +145,10 @@ export async function saveWorkspaceCwd(
   raw: string | null,
 ): Promise<string | null> {
   if (raw === null) {
-    await writePrefs(dir, { defaultCwd: null, recentCwds: await resolveRecentCwds(dir, env, access) });
+    await writePrefs(dir, {
+      defaultCwd: null,
+      recentCwds: await resolveRecentCwds(dir, env, access),
+    });
     return null;
   }
   if (typeof raw !== "string") throw new Error("Invalid default working directory");
