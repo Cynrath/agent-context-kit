@@ -272,8 +272,10 @@ export async function planMigration(
           (currentCats as { categories?: Record<string, Decision> } | null)?.categories ?? {};
         const order = ["read", "write", "network", "danger", "other"] as const;
         const rank = { deny: 0, ask: 1, allow: 2 } as const;
-        const widens = order.some((k) => rank[cats[k]] > rank[current[k] ?? "ask"]);
-        const differs = order.some((k) => current[k] !== cats[k]);
+        const incoming = (k: (typeof order)[number]): Decision => cats[k] ?? "ask";
+        const existing = (k: (typeof order)[number]): Decision => current[k] ?? "ask";
+        const widens = order.some((k) => rank[incoming(k)] > rank[existing(k)]);
+        const differs = order.some((k) => existing(k) !== incoming(k));
         if (!differs) {
           plan.skipped.push({ item: "categories", reason: "already matching" });
         } else if (widens && !options.allowWiden) {
