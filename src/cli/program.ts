@@ -27,7 +27,7 @@ import { registerStatusCommand } from "./commands/status.js";
 import { runSummary } from "./commands/summary.js";
 import { runSyncCommand } from "./commands/sync.js";
 import { registerTaskCommands } from "./commands/task.js";
-import { registerUpdateCommands } from "./commands/update.js";
+import { registerUpdateCommands } from "./commands/update/index.js";
 import { registerVerificationCommands } from "./commands/verification.js";
 import { registerWorkflowCommands } from "./commands/workflow.js";
 import { runWorkspacesCommand } from "./commands/workspaces.js";

@@ -63,6 +63,18 @@ describe("offline-egress contract — static", () => {
           ["packages/desktop/src/approval-sound.ts", "packages/desktop/dist/approval-sound.js"].includes(rel) &&
           msg === "node:https import"
         ) continue;
+        // ADR-0039: the shared product updater's single narrow network
+        // exception — explicit user-initiated update checks/downloads only
+        // (canonical GitHub API/release hosts + trusted npm registry,
+        // redirect/host allowlist, no credentials). Source and compiled
+        // counterparts are allowlisted separately by exact path.
+        if (
+          ["packages/desktop/src/product-update/sources.ts", "packages/desktop/dist/product-update/sources.js"].includes(
+            rel,
+          ) &&
+          msg === "node:https import"
+        )
+          continue;
         // Skip if content contains only comment? We flag anyway.
         // But filter out $schema https:// lines for https check? Our regex for http.request already filters, not for axios.
         // For axios we need to ensure it's not just comment
