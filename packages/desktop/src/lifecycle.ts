@@ -1062,7 +1062,8 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
       return producerRunning;
     },
     status: async (): Promise<ControllerStatus> => {
-      const updateEnabled = (await loadProductUpdate(p.stateDir).catch(() => null))?.autoUpdate ?? false;
+      const updateEnabled =
+        (await loadProductUpdate(p.stateDir).catch(() => null))?.autoUpdate ?? false;
       // Consume the tray helper's own readiness query; never parse helper
       // text or infer UI state from broker state.
       let tray: DesktopTrayUi = trayUi;

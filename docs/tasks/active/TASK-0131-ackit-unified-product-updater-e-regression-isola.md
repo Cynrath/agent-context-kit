@@ -41,6 +41,13 @@ Close the updater chain with regression coverage, isolated-consumer and platform
 - `docs/reference/update-channels.md`, `packages/desktop/README.md`, `README.md` (only updater usage deltas)
 - `docs/tasks/active/TASK-0131*` (this file: evidence + GO/NO-GO)
 
+## Implementation checklist
+
+- [x] Focused suites green (82/82 updater + 40/40 lifecycle/tray + adjacent suites)
+- [x] Dogfood gates green (config/doctor/task-doctor/skills/instructions/scan --ci, egress, version-parity); pre-existing reds recorded, none hidden
+- [x] Live `check` verified once per channel (honest NO-GO, no artifacts published)
+- [~] Full `pnpm test` consolidated run + smokes; evidence updated with raw results
+
 ## Acceptance criteria
 
 - [ ] AC-001 Full section-7 matrix executed with fixture isolation; pass/fail/skip + reason recorded per row; no mocked live-approval passed off as live acceptance.
@@ -72,4 +79,8 @@ No new product code in this task; rollback is `git revert` of any regression-fix
 
 ## Completion notes
 
-(pending — gate table with exit codes/durations, HEAD, GO/NO-GO, remaining manual steps recorded here on completion.)
+Round-02/03 (status: pending — full suite + smokes + live restart outstanding):
+focused evidence in `docs/evidence/TASK-0131-gates.md` (gate table with raw
+exits, live-check results, section-7 matrix mapping). Updater scope is
+explicit NO-GO for production until the remaining gates pass; MCP-retirement
+scope stays separate per TASK-0126.

@@ -30,7 +30,9 @@ function record(name: string, data: Uint8Array, typeflag: string): Uint8Array {
 }
 
 function tarGzip(files: { name: string; data: string; typeflag?: string }[]): Uint8Array {
-  const parts = files.map((f) => record(f.name, new TextEncoder().encode(f.data), f.typeflag ?? "0"));
+  const parts = files.map((f) =>
+    record(f.name, new TextEncoder().encode(f.data), f.typeflag ?? "0"),
+  );
   parts.push(Buffer.alloc(1024, 0));
   return gzipSync(Buffer.concat(parts));
 }
@@ -56,12 +58,12 @@ describe("product-update tar.gz extraction (strict USTAR)", () => {
   });
 
   it("refuses traversal, absolute, symlink, hardlink, and duplicate entries", () => {
-    expect(() => validateTarEntries([{ name: "../x", dir: false, size: 1, offset: 512 }], 100)).toThrow(
-      ProductUpdateFault,
-    );
-    expect(() => validateTarEntries([{ name: "/x", dir: false, size: 1, offset: 512 }], 100)).toThrow(
-      ProductUpdateFault,
-    );
+    expect(() =>
+      validateTarEntries([{ name: "../x", dir: false, size: 1, offset: 512 }], 100),
+    ).toThrow(ProductUpdateFault);
+    expect(() =>
+      validateTarEntries([{ name: "/x", dir: false, size: 1, offset: 512 }], 100),
+    ).toThrow(ProductUpdateFault);
     expect(() =>
       validateTarEntries(
         [
@@ -71,16 +73,20 @@ describe("product-update tar.gz extraction (strict USTAR)", () => {
         100,
       ),
     ).toThrow(ProductUpdateFault);
-    expect(() => parseTar(record("l", new TextEncoder().encode("t"), "2"))).toThrow(ProductUpdateFault);
-    expect(() => parseTar(record("h", new TextEncoder().encode("t"), "1"))).toThrow(ProductUpdateFault);
+    expect(() => parseTar(record("l", new TextEncoder().encode("t"), "2"))).toThrow(
+      ProductUpdateFault,
+    );
+    expect(() => parseTar(record("h", new TextEncoder().encode("t"), "1"))).toThrow(
+      ProductUpdateFault,
+    );
   });
 
   it("refuses oversize totals and invalid gzip", async () => {
     const big = tarGzip([{ name: "a", data: "x".repeat(100) }]);
     await expect(extractTarGzip(big, path.join(dir, "s"), 10)).rejects.toThrow(ProductUpdateFault);
-    await expect(extractTarGzip(new TextEncoder().encode("not-gzip"), path.join(dir, "s2"))).rejects.toThrow(
-      ProductUpdateFault,
-    );
+    await expect(
+      extractTarGzip(new TextEncoder().encode("not-gzip"), path.join(dir, "s2")),
+    ).rejects.toThrow(ProductUpdateFault);
   });
 
   it("refuses truncated streams and setuid modes", () => {
