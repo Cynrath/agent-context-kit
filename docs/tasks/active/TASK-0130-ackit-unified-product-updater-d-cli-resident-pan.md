@@ -1,0 +1,83 @@
+---
+id: "TASK-0130"
+title: "ACKit unified product updater - D CLI resident panel scheduler restart handoff"
+status: pending
+schemaVersion: 2
+dependencies:
+  - "TASK-0129"
+createdAt: "2026-12-01"
+completedAt: null
+---
+
+## Purpose
+
+Expose the shared engine through the root CLI (`ackit update ...`), the resident/web panel (Settings → Updates), the idle scheduler, and the restart handoff — all on the same store + typed controller. `status/help/version` and normal CLI/MCP functions make no network requests; `check` is the explicit remote step; `apply` re-confirms the exact candidate; `rollback` restores only the owned previous-good slot.
+
+## Scope
+
+- Root CLI group `ackit update` (names adapted to the command parser; docs/UI follow the same contract):
+  - `ackit update check [--json]`, `apply [--json]`, `status [--json]`, `rollback [--json]`, `channel stable|preview|development`, `auto on|off`, `import <local-artifact-or-manifest>`; typed `install/migrate` only if bootstrap needs it, with clear error + safe exit on ambiguous installation kind.
+  - JSON stable schema, secret/path redaction, consistent exit codes. `check` explicit remote; `status` never egresses; manual `apply` honors the same lock/quiescence as scheduler.
+  - Document `ackit-desktop update` vs product-update naming: existing native `ackit-desktop update/rollback/auto-update` remains local-prepare maintenance; product contract lives under `ackit update`.
+- Web panel Settings → Updates (authenticated loopback, exact Host/Origin, capability session, CSP + typed action whitelist preserved; updater is NOT exposed as an MCP tool):
+  - Current version/commit/channel, remote candidate, plain-text release notes (no remote HTML injection), last check, last result, installation kind.
+  - Stable/Preview/Development selector (branch field only on development); existing preferences preserved; default Stable + manual, background network off. Old `auto-update.enabled=true` (local prepare) never silently becomes remote auto-update; explicit new consent required.
+  - Manual `Check for updates` + `Update and restart` + `Roll back`; staging/check/build/verification/activation/restart states read from durable backend; concurrent ops disabled with clear redacted errors; page close never loses job/state; tray uses the same engine/controller; native approve/deny popups, hotkey, sound, folder picker, language/theme prefs preserved.
+  - Auto on/off + 1/6/12/24h interval (default 24h) + restart-consent option (default off or post-consent); scheduler runs only while the resident/owned updater runs; off means no new checks; in-flight cancellation at safe boundary; rate limit/backoff/jitter, no infinite retries; check/staging separable from activation; activation deferred on active update, pending approval, active MCP call, owned process, proven active task, or uncertain idle (fail closed without reliable quiescence).
+  - Restart never reuses old security approvals; tunnel restore is separate opt-in (stored credential + root/profile/capability revalidation + explicit reconnect consent), else disconnected + "reconnect"; memory-only credentials never saved or moved to argv; no automatic retry of 429; process-running ≠ live hosted MCP verified.
+  - TR/EN/DE catalog + panel conventions; no new framework/dependency.
+- Resident integration: scheduler owned by resident; `launch`/`stop`/`restart` coordination; single transaction owner; activation handoff verified to run the new slot (health test).
+
+## Out of scope
+
+- No engine/integrity logic changes (TASK-0128/0129 own them); this task only wires UX to the typed controller.
+- No release/tag/publish, no master merge, no deployment.
+- No MCP updater tools; no nonlocal unauthenticated panel access (rejected).
+
+## Dependencies
+
+- "TASK-0129" (distribution + adapters must exist to wire meaningful check/apply).
+
+## Affected files / expected areas
+
+- `src/cli/commands/update.ts` (new), `src/cli/program.ts` (registration), `src/cli/commands/desktop.ts` (compat note, if needed)
+- `packages/desktop/src/product-update/controller.ts` (UX-facing typed methods, if gaps found)
+- `packages/desktop/src/lifecycle.ts` (scheduler ownership, restart handoff, quiescence hooks — minimal diff)
+- `packages/desktop/src/web-panel.ts` + `packages/desktop/assets/panel/*` (snapshot fields, typed actions, durable state reads)
+- `packages/desktop/src/locale.ts`, `packages/desktop/assets/locales/catalog.json` (TR/EN/DE keys only as needed)
+- `tests/unit/desktop/product-update-cli.test.ts`, `tests/unit/desktop/product-update-panel.test.ts`, scheduler tests
+- `docs/reference/update-channels.md`, `packages/desktop/README.md` (usage docs)
+
+## Acceptance criteria
+
+- [ ] AC-001 CLI contract: `check/apply/status/rollback/channel/auto/import` behave per section 4; `status/help/version` make no egress; JSON schema stable + redacted; exit codes consistent; ambiguous install kind fails safely.
+- [ ] AC-002 Panel: version/commit/channel, candidate, plain-text notes, last check/result, kind visible; channel selector + development branch field correct; manual buttons + rollback drive the durable backend; concurrent ops disabled; state survives page close; dynamic buttons/locale/theme correct; nonlocal unauthenticated requests rejected.
+- [ ] AC-003 Scheduler: interval persistence (1/6/12/24h, default 24h), manual vs auto separation, busy/defer, auto-off stops checks, backoff/jitter, cancellation boundary, restart consent, no automatic 429 retry.
+- [ ] AC-004 Lifecycle/quiescence: activation deferred on pending approval/active MCP/owned process/active task/uncertain idle; CLI manual apply honors the same rules; restart handoff health-proves the new slot.
+- [ ] AC-005 Compatibility: `ackit-desktop update` semantics documented and preserved as local-prepare; product names never confused; tray + panel share the controller.
+
+## Test steps
+
+1. CLI contract tests (JSON schema, redaction, exit codes, offline `status`, explicit `check`, re-confirm `apply`, owned-only `rollback`, channel/auto/import validation).
+2. Panel snapshot/action tests (typed allowlist, auth/origin rejection, durable-state reads, concurrency guard).
+3. Scheduler tests (persistence, defer/busy/off/backoff/cancel/consent, no 429 retry).
+4. Quiescence/restart-handoff tests with fake owned processes and pending approvals.
+
+## Security considerations
+
+- Authenticated loopback only; exact Host/Origin; capability session; CSP; typed action allowlist; no MCP exposure.
+- Release notes rendered as plain text; no remote HTML injection.
+- Credentials never in argv/logs; tunnel restore is separate consent; approvals never reused across restart.
+
+## Risks
+
+- Old `auto-update.enabled` silently enabling remote updates → explicit migration + consent gate.
+- Page-close losing in-flight work → durable journal + resumable controller.
+
+## Rollback plan
+
+Focused `git revert` of TASK-0130 commits (newest-first); engine remains; panel/CLI revert to prior local-prepare-only behavior; no user preference auto-migration.
+
+## Completion notes
+
+(pending — CLI/panel/scheduler test counts, manual walkthrough notes, HEAD recorded here on completion.)
