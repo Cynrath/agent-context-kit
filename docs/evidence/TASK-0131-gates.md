@@ -59,3 +59,19 @@ edited to pass.
 
 - Updater scope: NO-GO for production (missing: full-suite green, smokes, live restart proof, release artifacts for stable/preview). The implementation is complete and tested at unit/contract level; remaining gaps are explicit, not hidden.
 - MCP-retirement scope (TASK-0126): separate, still NO-GO per its own evidence. Not conflated.
+
+## Manual acceptance checklist (single, user-gated — not yet run)
+
+1. On an isolated Windows state dir: `ackit update check` → candidate (once
+   release automation publishes v1 platform tarballs), `update apply`,
+   then panel “Güncelle ve yeniden başlat” → new version + commit shown,
+   resident restarts, one approval popup + hotkey + saved theme/language
+   intact.
+2. With the tunnel previously connected: after restart, state shows
+   disconnected + “reconnect”; reconnect explicitly and run one live MCP
+   `version` + fixture read.
+3. Leave the scheduler on for 2× intervals: checks run on time, a 429 (if
+   any) is surfaced without retry storms, busy periods defer activation.
+
+Do not repeat restart requests beyond this list; mock approvals never
+substitute for step 1–2.
