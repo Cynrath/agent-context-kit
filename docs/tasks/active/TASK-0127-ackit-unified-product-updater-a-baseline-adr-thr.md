@@ -72,4 +72,9 @@ Focused revert of the plan/ADR commit only (`git revert`, newest-first); impleme
 
 ## Completion notes
 
-(pending — baseline values, HEAD, gate outputs recorded here on completion.)
+Round-01: baseline measured at `87fbe58` (implementation HEAD `7fad342` plan,
+`81278b1` engine); `package.json` `0.5.5`; ADR-0039 + chain TASK-0127..0131
+committed before implementation; `task doctor` integrity OK. `updateLocal` is
+local-prepare only (kept). TASK-0122/0125/0126 open criteria preserved; PPTX not
+claimed; live MCP history marked historical. Authorization is dev-only (no
+publish/release/tag/master/deploy). Evidence: `docs/evidence/TASK-0127-baseline.md`.
