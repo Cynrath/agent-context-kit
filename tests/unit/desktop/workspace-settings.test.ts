@@ -190,6 +190,53 @@ describe("ackit desktop workspace and permission settings", () => {
     expect(badCategories.join("\n")).toMatch(/categories/i);
   });
 
+  it("rejects stale and unconfirmed root patches without overwriting unrelated rules", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const { loadAccess, loadRules, saveAccess, saveRules } = await import("@cynrath/ackit-local-tools");
+    const first = await authorizeRoot("first");
+    const second = await authorizeRoot("second");
+    const rule = { id: "a".repeat(32), pattern: "git status", decision: "deny", enabled: true };
+    await saveRules(localEnv, [rule]);
+    await saveAccess(localEnv, {
+      version: 1,
+      unknown: "deny",
+      workspaces: [first],
+      external_approval: true,
+    });
+    const paths = desktopPaths(stateDir);
+    const options = { decide: async () => {} };
+    const stale = await applySettingsResult(
+      paths,
+      localEnv,
+      { action: "save", workspaces: [], expectedWorkspaces: [] },
+      options,
+    );
+    expect(stale.join(" ")).toMatch(/changed/i);
+    const denied = await applySettingsResult(
+      paths,
+      localEnv,
+      { action: "save", workspaces: [first, second], expectedWorkspaces: [first], rules: [] },
+      options,
+    );
+    expect(denied.join(" ")).toMatch(/confirm/i);
+    expect(await loadRules(localEnv)).toEqual([rule]);
+    const saved = await applySettingsResult(
+      paths,
+      localEnv,
+      {
+        action: "save",
+        workspaces: [first, second],
+        expectedWorkspaces: [first],
+        newRootsConfirmed: true,
+      },
+      options,
+    );
+    expect(saved).toEqual([]);
+    expect((await loadAccess(localEnv)).workspaces).toEqual([first, second]);
+    expect((await loadAccess(localEnv)).unknown).toBe("deny");
+    expect(await loadRules(localEnv)).toEqual([rule]);
+  });
+
   it("requires explicit confirmation for new roots and allows silent revoke", async () => {
     const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
     const { loadAccess } = await import("@cynrath/ackit-local-tools");

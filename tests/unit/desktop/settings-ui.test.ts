@@ -812,6 +812,49 @@ describe("ackit desktop native settings UI", () => {
     await tick();
   });
 
+  it("acknowledges a live settings patch and allows retry without closing the form", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const { loadUiPrefs } = await import("../../../packages/desktop/src/ui-prefs.js");
+    const fake = new FakeChild();
+    launchSettingsForm({
+      paths: desktopPaths(stateDir),
+      env: localEnv,
+      platform: "win32",
+      exe: "settings-test-fixture.exe",
+      isGuiExecutable: () => true,
+      tab: "settings",
+      active: { current: null },
+      pending: async () => [],
+      decide: async () => {},
+      report: () => {},
+      spawnFn: (() => fake) as unknown as Exclude<
+        Parameters<typeof launchSettingsForm>[0]["spawnFn"],
+        undefined
+      >,
+    });
+    for (let i = 0; i < 40 && fake.stdinWrittenAll.length === 0; i++) await tick();
+    fake.stdout.emit("data", "shown\n");
+    const send = async (id: string, patch: object) => {
+      fake.stdout.emit(
+        "data",
+        JSON.stringify({ request: { id, op: "save-settings", patch } }) + "\n",
+      );
+      for (let i = 0; i < 40; i++) {
+        const line = fake.stdinWrittenAll.find((entry) => entry.includes(`"id":"${id}"`));
+        if (line) return JSON.parse(line).response as { ok: boolean };
+        await tick();
+      }
+      throw new Error("No save acknowledgement");
+    };
+    expect(await send("bad-save", { rules: [{ invalid: true }] })).toMatchObject({ ok: false });
+    expect(fake.exitCode).toBeNull();
+    expect(await send("good-save", { theme: "Dark" })).toMatchObject({ ok: true });
+    expect(loadUiPrefs(stateDir).theme).toBe("Dark");
+    expect(fake.exitCode).toBeNull();
+    fake.finish('{"action":"cancel"}', 0);
+    await tick();
+  });
+
   it("dispatches a form lifecycle request to the controller and answers on stdin", async () => {
     const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
     const paths = desktopPaths(stateDir);

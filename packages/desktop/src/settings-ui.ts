@@ -24,6 +24,8 @@ import {
   loadAccess,
   loadCategories,
   loadRules,
+  normalizeCategories,
+  normalizeRules,
   saveAccess,
   saveCategories,
   saveRules,
@@ -107,14 +109,17 @@ export type SettingsDecision = { id: string; choice: ApprovalChoice };
 export type SettingsResult =
   | {
       action: "save";
-      autostart: boolean;
-      autoUpdate: boolean;
-      rules: unknown;
-      decisions: SettingsDecision[];
+      autostart?: boolean;
+      autoUpdate?: boolean;
+      rules?: unknown;
+      decisions?: SettingsDecision[];
       /** Absent fields (older helper) keep their current values. */
       language?: unknown;
       theme?: unknown;
       workspaces?: unknown;
+      /** Reject stale editor state rather than overwriting newer authorization. */
+      expectedWorkspaces?: unknown;
+      expectedRules?: unknown;
       unknownDecision?: unknown;
       externalApproval?: unknown;
       categories?: unknown;
@@ -177,9 +182,9 @@ export async function settingsSnapshot(
   const stored = loadUiPrefs(p.stateDir);
   const ui = uiFor(detectLocale(env, stored.language === "system" ? undefined : stored));
   const [rules, access, categories, pending, audit] = await Promise.all([
-    loadRules(env).catch(() => []),
-    loadAccess(env).catch(() => null),
-    loadCategories(env).catch(() => [] as unknown[]),
+    loadRules(env),
+    loadAccess(env),
+    loadCategories(env),
     options.pending().catch(() => [] as PendingSummary[]),
     readAuditFile(p.brokerDir, 50).catch(() => [] as string[]),
   ]);
@@ -267,53 +272,31 @@ export async function applySettingsResult(
 ): Promise<string[]> {
   const problems: string[] = [];
   if (result.action !== "save") return problems;
+  // Validate submitted stores before mutation. A failed permission read is
+  // never an empty list that may overwrite the user\u0027s settings.
   try {
-    const { autostartStatus } = await import("./autostart.js");
-    if ((await autostartStatus().catch(() => result.autostart)) !== result.autostart) {
-      await setAutostart(result.autostart);
+    if (result.autostart !== undefined && typeof result.autostart !== "boolean") {
+      throw new Error("Invalid autostart preference");
     }
-  } catch (error) {
-    problems.push(`autostart: ${(error as Error).message}`.slice(0, 180));
-  }
-  try {
-    if (
-      (await autoUpdateEnabled(p.stateDir).catch(() => result.autoUpdate)) !== result.autoUpdate
-    ) {
-      await setAutoUpdate(p.stateDir, result.autoUpdate);
+    if (result.autoUpdate !== undefined && typeof result.autoUpdate !== "boolean") {
+      throw new Error("Invalid auto-update preference");
     }
-  } catch (error) {
-    problems.push(`auto-update: ${(error as Error).message}`.slice(0, 180));
-  }
-  // Owned language/theme preferences. Absent fields (older helper) keep the
-  // current values; unknown selections are reported and never persisted.
-  try {
-    if (result.language !== undefined || result.theme !== undefined) {
-      const candidate = {
-        language:
-          result.language === undefined ? loadUiPrefs(p.stateDir).language : result.language,
-        theme: result.theme === undefined ? loadUiPrefs(p.stateDir).theme : result.theme,
-      };
-      const valid = normalizeUiPrefs(candidate);
-      if (!valid) {
-        problems.push("preferences: unknown language or theme selection");
-      } else {
-        const current = loadUiPrefs(p.stateDir);
-        if (valid.language !== current.language || valid.theme !== current.theme) {
-          await saveUiPrefs(p.stateDir, valid);
-          // Tray, approval and localized reports follow immediately; the next
-          // form open renders the new preference with no resident restart.
-          refreshSystemUi(valid, env);
-        }
+    if (result.rules !== undefined) {
+      const current = await loadRules(env);
+      normalizeRules(result.rules);
+      if (
+        result.expectedRules !== undefined &&
+        JSON.stringify(normalizeRules(result.expectedRules)) !== JSON.stringify(current)
+      ) {
+        throw new Error("Command rules changed since this window opened; refresh before editing");
       }
     }
+    if (result.categories !== undefined) {
+      await loadCategories(env);
+      normalizeCategories({ version: 1, categories: result.categories });
+    }
   } catch (error) {
-    problems.push(`preferences: ${(error as Error).message}`.slice(0, 180));
-  }
-  const decisions = Array.isArray(result.decisions) ? result.decisions : [];
-  try {
-    await saveRules(env, result.rules);
-  } catch (error) {
-    problems.push(`rules: ${(error as Error).message}`.slice(0, 180));
+    return [`settings: ${(error as Error).message}`.slice(0, 180)];
   }
   // Authoritative workspace roots + unknown decision + external approval.
   // Everything is validated before anything is written; the single
@@ -325,9 +308,13 @@ export async function applySettingsResult(
       result.unknownDecision !== undefined ||
       result.externalApproval !== undefined
     ) {
-      const current: Access =
-        (await loadAccess(env).catch(() => null)) ??
-        ({ version: 1, unknown: "ask", workspaces: [], external_approval: true } as Access);
+      const current = await loadAccess(env);
+      if (
+        result.expectedWorkspaces !== undefined &&
+        JSON.stringify(result.expectedWorkspaces) !== JSON.stringify(current.workspaces)
+      ) {
+        throw new Error("Workspaces changed since this window opened; refresh before editing");
+      }
       const unknown: Decision =
         result.unknownDecision === undefined
           ? current.unknown
@@ -378,7 +365,59 @@ export async function applySettingsResult(
       });
     }
   } catch (error) {
-    problems.push(`workspaces: ${(error as Error).message}`.slice(0, 180));
+    return [`workspaces: ${(error as Error).message}`.slice(0, 180)];
+  }
+  try {
+    if (result.autostart !== undefined) {
+      const desired = result.autostart;
+      const { autostartStatus } = await import("./autostart.js");
+      if ((await autostartStatus().catch(() => desired)) !== desired) {
+        await setAutostart(desired);
+      }
+    }
+  } catch (error) {
+    problems.push(`autostart: ${(error as Error).message}`.slice(0, 180));
+  }
+  try {
+    if (
+      result.autoUpdate !== undefined &&
+      (await autoUpdateEnabled(p.stateDir)) !== result.autoUpdate
+    ) {
+      await setAutoUpdate(p.stateDir, result.autoUpdate);
+    }
+  } catch (error) {
+    problems.push(`auto-update: ${(error as Error).message}`.slice(0, 180));
+  }
+  // Owned language/theme preferences. Absent fields (older helper) keep the
+  // current values; unknown selections are reported and never persisted.
+  try {
+    if (result.language !== undefined || result.theme !== undefined) {
+      const candidate = {
+        language:
+          result.language === undefined ? loadUiPrefs(p.stateDir).language : result.language,
+        theme: result.theme === undefined ? loadUiPrefs(p.stateDir).theme : result.theme,
+      };
+      const valid = normalizeUiPrefs(candidate);
+      if (!valid) {
+        problems.push("preferences: unknown language or theme selection");
+      } else {
+        const current = loadUiPrefs(p.stateDir);
+        if (valid.language !== current.language || valid.theme !== current.theme) {
+          await saveUiPrefs(p.stateDir, valid);
+          // Tray, approval and localized reports follow immediately; the next
+          // form open renders the new preference with no resident restart.
+          refreshSystemUi(valid, env);
+        }
+      }
+    }
+  } catch (error) {
+    problems.push(`preferences: ${(error as Error).message}`.slice(0, 180));
+  }
+  const decisions = Array.isArray(result.decisions) ? result.decisions : [];
+  try {
+    if (result.rules !== undefined) await saveRules(env, result.rules);
+  } catch (error) {
+    problems.push(`rules: ${(error as Error).message}`.slice(0, 180));
   }
   // Category presets/decisions ride on the validated store; one atomic save.
   try {
@@ -392,9 +431,7 @@ export async function applySettingsResult(
   // workspace change above); null clears it. Outside roots is always refused.
   try {
     if (result.defaultCwd !== undefined) {
-      const effective: Access =
-        (await loadAccess(env).catch(() => null)) ??
-        ({ version: 1, unknown: "ask", workspaces: [], external_approval: true } as Access);
+      const effective = await loadAccess(env);
       const raw = result.defaultCwd === "" ? null : result.defaultCwd;
       if (raw !== null && typeof raw !== "string")
         throw new Error("Invalid default working directory");
@@ -409,14 +446,13 @@ export async function applySettingsResult(
   // tunnel-profile.ts); the key stays memory-only per explicit connect.
   try {
     if (result.tunnelProfile !== undefined) {
-      const effective: Access =
-        (await loadAccess(env).catch(() => null)) ??
-        ({ version: 1, unknown: "ask", workspaces: [], external_approval: true } as Access);
+      const effective = await loadAccess(env);
       await saveTunnelProfile(p.stateDir, env, effective, result.tunnelProfile);
     }
   } catch (error) {
     problems.push(`tunnel profile: ${(error as Error).message}`.slice(0, 180));
   }
+  if (problems.length > 0) return problems;
   for (const d of decisions) {
     try {
       if (typeof d?.id !== "string" || typeof d?.choice !== "string") {
@@ -644,20 +680,59 @@ export function launchSettingsForm(options: LaunchSettingsOptions): { opened: bo
   const respond = (payload: unknown): void => {
     try {
       if (active.current === child && child.exitCode === null && child.signalCode === null) {
-        child.stdin?.write(`${JSON.stringify(payload)}\n`);
+        child.stdin?.write(`${asciiJson(payload)}\n`);
       }
     } catch {
       // The form may already be gone; lifecycle results were still applied.
     }
   };
+  let saving = false;
   const handleFormRequest = (req: unknown): void => {
     void (async () => {
       const bad = (message: string, id: string | null): void => {
         if (id !== null) respond({ response: { id, ok: false, message } });
       };
       if (req === null || typeof req !== "object" || Array.isArray(req)) return;
-      const { id, op, profile } = req as { id?: unknown; op?: unknown; profile?: unknown };
+      const { id, op, profile, patch } = req as {
+        id?: unknown;
+        op?: unknown;
+        profile?: unknown;
+        patch?: unknown;
+      };
       if (typeof id !== "string" || id.length === 0 || id.length > 64) return;
+      if (saving) {
+        bad("settings save in progress", id);
+        return;
+      }
+      if (op === "save-settings") {
+        if (patch === null || typeof patch !== "object" || Array.isArray(patch)) {
+          bad("invalid settings patch", id);
+          return;
+        }
+        saving = true;
+        try {
+          const result = { ...patch, action: "save" } as SettingsResult;
+          const problems = await applySettingsResult(paths, env, result, { decide });
+          if (problems.length > 0) {
+            report(`${t("Yerel işlem başarısız")}: ${problems[0]}`);
+            bad(problems.join("; ").slice(0, 500), id);
+            return;
+          }
+          const fresh = await settingsSnapshot(paths, env, {
+            initialTab: active.tab ?? options.tab,
+            pending: options.pending,
+          });
+          report(t("Ayarlar kaydedildi."));
+          respond({
+            response: { id, ok: true, message: t("Ayarlar kaydedildi."), snapshot: fresh },
+          });
+        } catch (error) {
+          bad(((error as Error).message ?? "settings save failed").slice(0, 180), id);
+        } finally {
+          saving = false;
+        }
+        return;
+      }
       if (
         op !== "start" &&
         op !== "stop" &&
