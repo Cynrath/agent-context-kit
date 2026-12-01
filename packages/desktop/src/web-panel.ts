@@ -19,7 +19,10 @@ import path from "node:path";
 import type { SettingsTab } from "./settings-ui.js";
 
 const HOST = "127.0.0.1";
-const MAX_BODY = 65536;
+// 4 MiB covers the Phase-3 sound file upload (task-6): ≤2 MiB compressed
+// audio sent as base64 JSON (≈2.8 MiB) over the authed loopback panel.
+// Still a hard bound; op handlers re-validate size and content.
+const MAX_BODY = 4 * 1024 * 1024;
 const MAX_SESSIONS = 8;
 export class PanelFault extends Error {}
 

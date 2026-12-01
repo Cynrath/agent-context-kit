@@ -185,6 +185,14 @@ export function createApprovalNotifier(options: {
   show?: typeof showNativeApproval;
   onError?: () => void;
   onShown?: () => void;
+  /**
+   * Hotkey readiness per active request. The native window reports
+   * `NATIVE_HOTKEY_READY` / `NATIVE_HOTKEY_UNAVAILABLE` over stderr and
+   * retries registration while the window stays visible; this callback
+   * forwards those transitions scoped to the currently visible request id.
+   * Stale events after cancel/stop/expiry are dropped, never replayed.
+   */
+  onHotkey?: (id: string, ready: boolean) => void;
   interval?: number;
 }) {
   const {
@@ -193,6 +201,7 @@ export function createApprovalNotifier(options: {
     show = showNativeApproval,
     onError = () => {},
     onShown = () => {},
+    onHotkey = () => {},
     interval = 350,
   } = options;
   let active: { id: string; handle: ReturnType<typeof showNativeApproval> } | null = null;
@@ -217,9 +226,20 @@ export function createApprovalNotifier(options: {
       attempted.add(item.id);
       let handle: ReturnType<typeof showNativeApproval>;
       try {
+        // Single-popup guarantee: exactly one `show()` per broker request id.
+        // `attempted` blocks re-presentation of the same id while it stays
+        // pending; distinct ids are never deduped (stale ids are purged
+        // above once they leave the pending set). The native window plays
+        // exactly one chime per shown request (or none when muted/validating).
         handle = show(item, {
           onShown: () => {
             if (!closed) onShown();
+          },
+          onHotkey: (ready) => {
+            // Scope hotkey state to the currently visible request: late
+            // transitions from a cancelled/expired/superseded window must
+            // not update observers for the next request.
+            if (!closed && active?.id === item.id) onHotkey(item.id, ready);
           },
         });
       } catch {

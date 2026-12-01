@@ -44,3 +44,10 @@
 Runtime dependencies (resolved via workspace lockfile):
 
 - `zod` — MIT (Colin McDonnell and contributors).
+- `@audio/decode-mp3@1.3.1` — MIT (audiojs project), offline MP3→PCM
+  decoder for Phase-3 sound upload/URL import (ADR-0040). Bundled WASM build
+  of mpg123; no runtime download, install step, shell, or cloud call.
+  Transitive: `mpg123-decoder@1.0.3` — MIT (Ethan Halsall);
+  `@wasm-audio-decoders/common@9.0.7` — MIT. Combined unpacked size
+  ≈ 350 KiB. Loaded by dynamic import on the MP3 path only; WAV-only
+  installs never initialize it, and import failure fails closed to WAV.

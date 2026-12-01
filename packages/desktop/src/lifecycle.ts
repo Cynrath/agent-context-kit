@@ -30,7 +30,12 @@ import {
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadAccess, stateBase } from "@cynrath/ackit-local-tools";
-import { importCustomSound, loadCustomSound } from "./approval-sound.js";
+import {
+  importCustomFile,
+  importCustomSound,
+  loadCustomSound,
+  synthPresetWave,
+} from "./approval-sound.js";
 import { autostartStatus, setAutostart } from "./autostart.js";
 import {
   type BrokerHandle,
@@ -1029,6 +1034,10 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
       credentialStored: await hasSealed("tunnel-credential", env, p.stateDir).catch(() => false),
       statusMessage: trayMessage?.text ?? "",
       customSoundUrl: loadCustomSound(p.stateDir)?.url ?? "",
+      // Phase-3 sound upload (task-6): basename-only display for file
+      // uploads; URL imports keep exposing the URL. Both share the same
+      // offline decoder/validation path in approval-sound.ts.
+      customSoundName: loadCustomSound(p.stateDir)?.fileName ?? "",
       // Phase-2 logs/audit (task-5): last clear metadata only (instant +
       // scope + result). Entries themselves arrive via the `logs-read` /
       // `audit-read` ops so global polling never pulls full files.
@@ -1043,16 +1052,52 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
   const panelAction = async (input: Record<string, unknown>): Promise<unknown> => {
     if (closed) throw new PanelFault("Local resident is closed");
     switch (input["op"]) {
+      // Phase-3 sound import (task-6): explicit Import click only — never on
+      // popup, startup or poll. URL and file upload share the same offline
+      // decoder/validation path (signature + decode, ≤2 MiB in, PCM
+      // ≤512 KiB, ≤5 s). A failed import keeps the old cache and prefs: the
+      // `approvalSound: custom` flip happens only after success.
       case "import-sound": {
         try {
           await importCustomSound(p.stateDir, input["url"]);
           await saveUiPrefs(p.stateDir, { ...loadUiPrefs(p.stateDir), approvalSound: "custom" });
         } catch {
           throw new PanelFault(
-            "Sound import failed: use a direct public HTTPS PCM WAV URL (maximum 5 seconds / 512 KiB)",
+            "Sound import failed: use a direct public HTTPS WAV or MP3 URL (compressed ≤ 2 MiB, PCM ≤ 512 KiB / 5 seconds)",
           );
         }
         return { ok: true };
+      }
+      case "upload-sound": {
+        try {
+          const name = await importCustomFile(p.stateDir, input["name"], input["data"]);
+          await saveUiPrefs(p.stateDir, { ...loadUiPrefs(p.stateDir), approvalSound: "custom" });
+          return { ok: true, fileName: name };
+        } catch (error) {
+          throw new PanelFault(
+            error instanceof Error ? error.message.slice(0, 300) : "Sound upload failed",
+          );
+        }
+      }
+      case "preview-sound": {
+        // Single-play preview bytes for the panel; no broker involvement and
+        // no approval side-effects. Mute (`off`) yields no bytes — the panel
+        // must play nothing. Invalid custom cache yields no bytes either; the
+        // approval path still falls back to the safe default chime.
+        try {
+          const prefs = loadUiPrefs(p.stateDir);
+          const choice = prefs.approvalSound ?? "chime";
+          if (choice === "off") return { ok: true, wave: null, muted: true };
+          if (choice === "custom") {
+            const cached = loadCustomSound(p.stateDir);
+            if (!cached) return { ok: true, wave: null, unavailable: true };
+            return { ok: true, wave: cached.wave.toString("base64"), mime: "audio/wav" };
+          }
+          const preset = choice === "soft" || choice === "single" ? choice : "chime";
+          return { ok: true, wave: synthPresetWave(preset).toString("base64"), mime: "audio/wav" };
+        } catch {
+          throw new PanelFault("Sound preview unavailable");
+        }
       }
       case "settings": {
         const raw = input["patch"];
@@ -1185,7 +1230,10 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
         const requested = input["language"];
         const language =
           typeof requested === "string" && requested !== ""
-            ? requested.trim().toLowerCase().split(/[-_.@]/)[0] ?? ""
+            ? (requested
+                .trim()
+                .toLowerCase()
+                .split(/[-_.@]/)[0] ?? "")
             : systemUi().language;
         if (!credentialDeleteLanguages().includes(language)) {
           throw new PanelFault("Unsupported language for credential confirmation");
@@ -1213,10 +1261,7 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
           challengeId: challenge.id,
           phrase: challenge.expected,
           language: challenge.language,
-          expiresInSec: Math.max(
-            1,
-            Math.round((challenge.expiresAt - Date.now()) / 1000),
-          ),
+          expiresInSec: Math.max(1, Math.round((challenge.expiresAt - Date.now()) / 1000)),
         };
       }
       case "forget-credential": {

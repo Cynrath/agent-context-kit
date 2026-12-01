@@ -106,11 +106,20 @@ const extra = {
   "Yumuşak zil": ["Soft chime", "Sanfter Ton"],
   "Tek ton": ["Single tone", "Einzelton"],
   "Özel URL": ["Custom URL", "Eigene URL"],
+  "Özel ses dosyası": ["Custom sound file", "Eigene Audiodatei"],
   "Ses dosyası URL": ["Sound file URL", "Audiodatei-URL"],
   "Sesi yükle": ["Import sound", "Ton importieren"],
-  "HTTPS WAV, en fazla 5 saniye / 512 KiB. Yerelde saklanır.": [
-    "HTTPS WAV, maximum 5 seconds / 512 KiB. Cached locally.",
-    "HTTPS WAV, maximal 5 Sekunden / 512 KiB. Lokal gespeichert.",
+  "Ses dosyası yükle": ["Upload sound file", "Audiodatei hochladen"],
+  "Dosyayı yükle": ["Upload file", "Datei hochladen"],
+  "Sesi önizle": ["Preview sound", "Ton abspielen"],
+  "Durdur": ["Stop", "Stopp"],
+  "Önizleme kullanılamıyor": ["Preview unavailable", "Vorschau nicht verfügbar"],
+  "Özel ses hazır değil": ["Custom sound unavailable", "Eigener Ton nicht verfügbar"],
+  "Ses kapatıldı": ["Sound is off", "Ton ist aus"],
+  "Dosya çok büyük (en fazla 2 MiB)": ["File too large (max 2 MiB)", "Datei zu groß (max. 2 MiB)"],
+  "WAV/MP3, en fazla 2 MiB (sıkıştırılmış), 5 saniye / 512 KiB PCM. Yerelde saklanır.": [
+    "WAV/MP3, max 2 MiB compressed, 5 seconds / 512 KiB PCM. Cached locally.",
+    "WAV/MP3, max. 2 MiB komprimiert, 5 Sekunden / 512 KiB PCM. Lokal gespeichert.",
   ],
   "Başlangıç ve güncellemeler": ["Startup and updates", "Start und Updates"],
   "Güncellemeleri kontrol et": ["Check for updates", "Nach Updates suchen"],
@@ -843,6 +852,13 @@ function renderPreferences() {
   );
   $("approvalSound").value = state.approvalSound ?? "chime";
   $("sound-url").value = state.customSoundUrl ?? "";
+  // Basename-only display for file uploads (never a path); URL imports keep
+  // showing the URL field above. Text only, no markup.
+  const soundName = $("sound-name");
+  if (soundName) {
+    soundName.textContent = state.customSoundName ? state.customSoundName : "";
+  }
+  syncSoundPreview();
   $("autostart").checked = state.autostart;
   const info = $("system-info");
   info.replaceChildren();
@@ -1214,10 +1230,123 @@ $("add-rule").addEventListener("click", async () => {
   if (await patch({ rules: [...state.rules, rule], expectedRules: state.rules }))
     $("new-pattern").value = "";
 });
+// Phase-3 sound upload + single-play preview (task-6). Upload reads the
+// chosen file locally (no server-side path open) and posts basename +
+// base64 bytes to the authed `upload-sound` action; only an explicit click
+// imports. Preview plays through one shared Audio element: starting a new
+// preview stops the previous one (no overlap), replay re-creates it, mute
+// plays nothing, and preview never touches the broker (no side-effects).
+let previewAudio = null;
+let previewPlaying = false;
+function stopSoundPreview() {
+  previewPlaying = false;
+  const label = $("preview-sound");
+  if (label) label.textContent = T("Sesi önizle");
+  if (previewAudio) {
+    try {
+      previewAudio.pause();
+    } catch {
+      /* best-effort teardown */
+    }
+    try {
+      const src = previewAudio.src;
+      previewAudio.removeAttribute("src");
+      if (
+        src &&
+        src.startsWith("blob:") &&
+        typeof URL !== "undefined" &&
+        URL.revokeObjectURL
+      ) {
+        URL.revokeObjectURL(src);
+      }
+    } catch {
+      /* best-effort teardown */
+    }
+    previewAudio = null;
+  }
+}
+function syncSoundPreview() {
+  const btn = $("preview-sound");
+  if (!btn) return;
+  btn.textContent = previewPlaying ? T("Durdur") : T("Sesi önizle");
+}
+async function playSoundPreview() {
+  // Toggle: a second click while playing stops instead of overlapping.
+  if (previewPlaying) {
+    stopSoundPreview();
+    return;
+  }
+  if (busy) return;
+  // Mute always mutes: an `off` selection never produces audio.
+  if (($("approvalSound")?.value ?? state?.approvalSound ?? "chime") === "off") {
+    toast(T("Ses kapatıldı"), "info");
+    return;
+  }
+  setBusy(true);
+  try {
+    const res = await action({ op: "preview-sound" });
+    if (!res || !res.wave) {
+      toast(
+        T(
+          res?.muted
+            ? "Ses kapatıldı"
+            : res?.unavailable
+              ? "Özel ses hazır değil"
+              : "Önizleme kullanılamıyor",
+        ),
+        "error",
+      );
+      return;
+    }
+    stopSoundPreview();
+    const audio = new Audio(`data:audio/wav;base64,${res.wave}`);
+    previewAudio = audio;
+    previewPlaying = true;
+    syncSoundPreview();
+    audio.addEventListener("ended", () => stopSoundPreview());
+    audio.addEventListener("error", () => {
+      stopSoundPreview();
+      toast(T("Önizleme kullanılamıyor"), "error");
+    });
+    await audio.play();
+  } catch (error) {
+    stopSoundPreview();
+    toast(error.message, "error");
+  } finally {
+    setBusy(false);
+  }
+}
 $("import-sound").addEventListener("click", () => {
   const url = $("sound-url").value.trim();
   if (url) void run({ op: "import-sound", url });
 });
+const previewBtn = $("preview-sound");
+if (previewBtn) previewBtn.addEventListener("click", () => void playSoundPreview());
+const uploadBtn = $("upload-sound");
+if (uploadBtn)
+  uploadBtn.addEventListener("click", () => {
+    const picker = $("sound-file");
+    const file = picker?.files?.[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      toast(T("Dosya çok büyük (en fazla 2 MiB)"), "error");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === "string" ? reader.result : "";
+      const comma = dataUrl.indexOf(",");
+      const base64 = comma >= 0 ? dataUrl.slice(comma + 1) : "";
+      if (!base64) {
+        toast(T("Önizleme kullanılamıyor"), "error");
+        return;
+      }
+      if (picker) picker.value = "";
+      void run({ op: "upload-sound", name: file.name, data: base64 });
+    };
+    reader.onerror = () => toast(T("Önizleme kullanılamıyor"), "error");
+    reader.readAsDataURL(file);
+  });
 for (const id of ["language", "theme", "approvalSound"])
   $(id).addEventListener("change", () => void patch({ [id]: $(id).value }));
 // Time format is a local display preference (stored ui-prefs timeFormat is
@@ -1680,6 +1809,22 @@ try {
       get lastError() {
         return lastLogsError;
       },
+    };
+  }
+} catch {
+  /* test hook only */
+}
+// Phase-3 test hook (task-6): single-play preview contract without real
+// audio. Drives stop/sync/play through the shared singleton so overlap,
+// replay, mute and no-side-effect paths are unit-coverable with a stubbed
+// Audio/FileReader/fetch.
+try {
+  if (typeof globalThis !== "undefined") {
+    globalThis.__ackitSoundPreview = {
+      play: playSoundPreview,
+      stop: stopSoundPreview,
+      sync: syncSoundPreview,
+      isPlaying: () => previewPlaying,
     };
   }
 } catch {
