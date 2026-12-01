@@ -33,6 +33,9 @@ edited to pass.
 | `node dist/cli/index.js scan --ci` | exit 0 | Readiness 98/100; only pre-existing HIGH (docs/rebuild duplicate). |
 | `pnpm test` (full, captured pre-split tree) | exit 1 | 172 files: 6 failed, 166 passed. 1099 tests: 7 failed, 1087 passed, 5 skipped. Every failure root-caused below. |
 | `pnpm test` (full, final tree) | exit 1 | 173 files: 4 failed, 169 passed. 1103 tests: 5 failed, 1093 passed, 5 skipped. The only failures are the 5 proven pre-existing items below; all updater, CLI, panel, lifecycle, scheduler, contract, and security-contract suites green. |
+| `pnpm smoke:cli` | exit 0 | Scaffold smoke: all assertions passed. |
+| `pnpm run smoke:package` | exit 1 | Isolated consumer `pnpm build` fails on the pre-existing `ui-prefs.ts` TS2322 errors (same root cause as the tarball tests). |
+| `pnpm smoke:action` | exit 1 | Same pre-existing `ui-prefs.ts` root cause in the action consumer build. |
 | `pnpm smoke:cli` / `smoke:package` / `smoke:action` | _pending_ | After full suite. |
 | `git diff --check` | exit 0 | Clean. |
 
