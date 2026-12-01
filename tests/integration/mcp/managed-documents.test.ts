@@ -109,6 +109,7 @@ describe("managed document tools over real SDK transport (isolated, fictional)",
       "ACKIT_LOCAL_APPROVAL_DIR",
       "ACKIT_LOCAL_STATE_DIR",
       "ACKIT_LOCAL_MANAGED",
+      "ACKIT_LOCAL_TUNNEL_SESSION",
     ]) {
       saved.set(k, process.env[k]);
     }
@@ -244,6 +245,57 @@ describe("managed document tools over real SDK transport (isolated, fictional)",
           .subarray(0, 2)
           .toString("ascii"),
       ).toBe("PK");
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("round-trips connected document aliases with the existing approval policy", async () => {
+    const { saveAccess } = await import("@cynrath/ackit-local-tools");
+    await saveAccess(process.env, {
+      version: 1,
+      unknown: "ask",
+      workspaces: [repo],
+      external_approval: true,
+    });
+    process.env["ACKIT_LOCAL_TUNNEL_SESSION"] = "1";
+    const { server } = await createAckitMcpServer(repo);
+    const [clientT, serverT] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "t", version: "0" }, { capabilities: {} });
+    await Promise.all([server.connect(serverT), client.connect(clientT)]);
+    try {
+      const call = async (name: string, args: Record<string, unknown>) =>
+        parse((await client.callTool({ name, arguments: args })) as TextResult);
+      for (const fixture of [
+        { path: "examples/connected.docx", content: "# Test\nFictional word marker", mode: "rewrite" },
+        { path: "examples/connected.xlsx", content: '[["Item","Count"],["Fictional sheet marker",2]]', mode: "rewrite" },
+      ]) {
+        expect((await call("write_file", fixture)).error).toBeUndefined();
+      }
+      expect((await call("write_pdf", {
+        path: "examples/connected.pdf",
+        content: "Fictional PDF marker",
+      })).error).toBeUndefined();
+      expect((await call("edit_block", {
+        file_path: "examples/connected.docx",
+        old_string: "Fictional word marker",
+        new_string: "Edited word marker",
+      })).error).toBeUndefined();
+      for (const [file, marker] of [
+        ["connected.docx", "Edited word marker"],
+        ["connected.xlsx", "Fictional sheet marker"],
+        ["connected.pdf", "Fictional PDF marker"],
+      ] as const) {
+        const result = await call("read_file", { path: "examples/" + file });
+        expect(result.error).toBeUndefined();
+        expect(JSON.stringify(result.data)).toContain(marker);
+      }
+      expect((await call("read_file", { path: "../outside.pdf" })).error).toBeDefined();
+      expect((await call("write_file", {
+        path: "examples/unsupported.pptx",
+        content: "Not a supported format",
+        mode: "rewrite",
+      })).error).toBeDefined();
     } finally {
       await client.close();
     }

@@ -196,3 +196,19 @@ documents, task operations and additional capabilities. Generic CLI execution,
 regex compatibility and legacy streaming search sessions are not restored.
 The checkout's protected-write policy permits only flat example documents;
 `examples/mcp-live-test.md` is a harmless seed for live connector acceptance.
+
+### Notification sounds
+
+Settings → Notifications offers the built-in chime, soft chime, single tone,
+mute, and a custom sound URL. Import a direct public HTTPS PCM WAV link
+(maximum five seconds and 512 KiB; no redirects, query parameters or credentials).
+The resident validates and caches the sound locally. Approval prompts never
+contact the source URL. An invalid or missing custom cache falls back to the
+built-in chime. The native notifier is the only production presenter: bridge
+requests wait on its single nonce-validated decision instead of spawning a
+second window. Each approval retains its own identity and expiry.
+
+Connected legacy document aliases use the existing gated PDF/DOCX/XLSX
+handlers for simple creation, read-back and plain-text DOCX edits. Unsupported
+rich formatting, PDF page manipulation, XLSX range editing and PPTX are not
+silently treated as text files. The canonical typed tools remain available.

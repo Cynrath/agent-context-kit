@@ -120,3 +120,5 @@ User reports identical simultaneous approval windows, double chime and competing
 ### URL notification sound — explicit follow-up
 
 User requests a custom sound URL in addition to presets/mute. Add URL import via an authenticated local panel action, strict public HTTPS/PCM WAV validation, bounded download, atomically cached local sound; only explicit import causes a request. No startup/prompt egress. Keep the former sound on a failed import; persist successful source and custom selection. Test URL/address rejection, WAV validation, cache and preference compatibility; verify on Windows after build. No actual URL supplied by user yet.
+
+Implementation candidate: single resident approval presenter; bridges await its broker result and cancel pending requests on stop. Native hotkey retry and connected disclosure updated. Added presets, mute, authenticated public HTTPS WAV import and offline validated cache. Added offline cache/URL and one-window regressions. Windows runtime, real audio URL, CI and native presentation count still require verification.
