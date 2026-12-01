@@ -32,7 +32,7 @@ edited to pass.
 | `node dist/cli/index.js instructions` | exit 0 | Shadowed-fixture notices only (pre-existing). |
 | `node dist/cli/index.js scan --ci` | exit 0 | Readiness 98/100; only pre-existing HIGH (docs/rebuild duplicate). |
 | `pnpm test` (full, captured pre-split tree) | exit 1 | 172 files: 6 failed, 166 passed. 1099 tests: 7 failed, 1087 passed, 5 skipped. Every failure root-caused below. |
-| `pnpm test` (full, final tree) | _running_ | Re-run with file capture (items 1–2 fixed after the captured run started); results recorded before any GO claim. |
+| `pnpm test` (full, final tree) | exit 1 | 173 files: 4 failed, 169 passed. 1103 tests: 5 failed, 1093 passed, 5 skipped. The only failures are the 5 proven pre-existing items below; all updater, CLI, panel, lifecycle, scheduler, contract, and security-contract suites green. |
 | `pnpm smoke:cli` / `smoke:package` / `smoke:action` | _pending_ | After full suite. |
 | `git diff --check` | exit 0 | Clean. |
 
@@ -65,7 +65,9 @@ edited to pass.
 5. `managed-broker` decline test (60s timeout): **pre-existing** — reproduced identically on pristine 87fbe58 in an isolated worktree (1 failed / 2 passed, same test).
 6. `workspace-settings` categories test: **pre-existing** — reproduced identically on pristine HEAD via `git stash -u` (Round-02).
 
-Updater modules in the same run: all green (engine 82+12, contract 8/8 incl. install, lifecycle/tray 40/40, panel-adjacent suites green).
+Updater-focused re-run on the final tree: 13 files, 100/100 (engine resolver/verify/store/archive/distribution/slots/controller/scheduler/panel/install + CLI contract + CLI architecture + egress contract). Lifecycle/tray 40/40 and panel-adjacent suites green in the full run.
+
+Final-tree run (16:41, 440s): only the 5 pre-existing failures above; items 1–2 from the earlier run are fixed and green (cli-architecture, offline-egress-contract). No new failures introduced by the updater work.
 
 ## GO/NO-GO
 
