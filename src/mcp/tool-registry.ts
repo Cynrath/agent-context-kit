@@ -38,7 +38,10 @@ export function createToolRegistry(server: McpServer, workspace: Workspace) {
             return {
               isError: true,
               content: [
-                { type: "text", text: JSON.stringify({ code: error.code, message: error.message }) },
+                {
+                  type: "text",
+                  text: JSON.stringify({ code: error.code, message: error.message }),
+                },
               ],
             };
           }

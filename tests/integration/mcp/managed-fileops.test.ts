@@ -228,7 +228,18 @@ describe("managed file/search tools over real SDK transport (isolated, fictional
     await Promise.all([server.connect(serverT), client.connect(clientT)]);
     try {
       const names = (await client.listTools()).tools.map((tool) => tool.name);
-      for (const name of ["create_directory", "write_text_file", "edit_block", "move_file", "start_search", "start_process", "read_process_output", "interact_with_process", "force_terminate", "list_sessions"]) {
+      for (const name of [
+        "create_directory",
+        "write_text_file",
+        "edit_block",
+        "move_file",
+        "start_search",
+        "start_process",
+        "read_process_output",
+        "interact_with_process",
+        "force_terminate",
+        "list_sessions",
+      ]) {
         expect(names).toContain(name);
       }
       const call = async (name: string, args: Record<string, unknown>) =>
@@ -237,22 +248,38 @@ describe("managed file/search tools over real SDK transport (isolated, fictional
       expect((await call("create_directory", { path: "fixture" })).error).toBe("POLICY_DENIED");
       process.env["ACKIT_LOCAL_ENABLE_WRITE"] = "1";
       expect((await call("create_directory", { path: "fixture" })).error).toBeUndefined();
-      expect((await call("write_text_file", {
-        path: "fixture/note.txt", content: "fictional marker\n", expected_sha256: null,
-      })).error).toBeUndefined();
-      expect((await call("write_text_file", {
-        path: "fixture/note.txt", content: "overwrite\n", expected_sha256: null,
-      })).error).toBeDefined();
-      expect((await call("edit_block", {
-        file_path: "fixture/note.txt", old_string: "fictional", new_string: "sample",
-      })).error).toBeUndefined();
-      expect((await call("move_file", {
-        source: "fixture/note.txt", destination: "fixture/moved.txt",
-      })).error).toBeUndefined();
+      const created = await call("write_text_file", {
+        path: "fixture/note.txt",
+        content: "fictional marker\n",
+        expected_sha256: null,
+      });
+      expect(created.error).toBeUndefined();
+      const conflict = await call("write_text_file", {
+        path: "fixture/note.txt",
+        content: "overwrite\n",
+        expected_sha256: null,
+      });
+      expect(conflict.error).toBeDefined();
+      const edited = await call("edit_block", {
+        file_path: "fixture/note.txt",
+        old_string: "fictional",
+        new_string: "sample",
+      });
+      expect(edited.error).toBeUndefined();
+      const moved = await call("move_file", {
+        source: "fixture/note.txt",
+        destination: "fixture/moved.txt",
+      });
+      expect(moved.error).toBeUndefined();
       expect(await readFile(path.join(repo, "fixture", "moved.txt"), "utf8")).toBe("sample marker\n");
-      expect(JSON.stringify((await call("start_search", {
-        path: "fixture", pattern: "sample", searchType: "content", literalSearch: true,
-      })).data)).toContain("moved.txt");
+      const found = await call("start_search", {
+        path: "fixture",
+        pattern: "sample",
+        searchType: "content",
+        literalSearch: true,
+      });
+      expect(found.error).toBeUndefined();
+      expect(JSON.stringify(found.data)).toContain("moved.txt");
       expect((await call("read_text_file", { path: "../outside.txt" })).error).toBeDefined();
     } finally {
       await client.close();

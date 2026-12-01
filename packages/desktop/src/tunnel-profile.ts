@@ -59,7 +59,9 @@ function isProfile(value: unknown): value is TunnelProfile {
   return true;
 }
 
-function capabilities(value: Record<string, unknown>): Pick<TunnelProfile, "enableWrite" | "enableSearch"> {
+function capabilities(
+  value: Record<string, unknown>,
+): Pick<TunnelProfile, "enableWrite" | "enableSearch"> {
   return {
     ...(value["enableWrite"] === true ? { enableWrite: true } : {}),
     ...(value["enableSearch"] === true ? { enableSearch: true } : {}),

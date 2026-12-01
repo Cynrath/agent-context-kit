@@ -256,7 +256,8 @@ export async function registerManagedProcessTools(
           const c = await core();
           await checkSession(tools, c, manager, args.pid, "read_process_output");
           const offset = args.offset ?? 0;
-          const start = offset < 0 ? Math.max(0, manager.read(args.pid, 0, 1).totalLines + offset) : offset;
+          const start =
+            offset < 0 ? Math.max(0, manager.read(args.pid, 0, 1).totalLines + offset) : offset;
           return ok(manager.read(args.pid, start, args.length ?? 100));
         } catch (error) {
           return fail((error as { code?: string }).code ?? "READ_FAILED", (error as Error).message);
