@@ -108,7 +108,8 @@ async function publishDecision(dir: string, id: string, choice: LegacyDecision):
 export type LegacyProducerOptions = {
   dir: string;
   handle: BrokerHandle;
-  show: typeof showNativeApproval;
+  /** Optional isolated-test presenter. Production uses the resident notifier only. */
+  show?: typeof showNativeApproval;
   report?: (message: string) => void;
   intervalMs?: number;
 };
@@ -119,6 +120,7 @@ export function startLegacyProducer(options: LegacyProducerOptions): {
 } {
   const { dir, handle, show, report = () => {}, intervalMs = 350 } = options;
   const claimed = new Set<string>();
+  const pendingIds = new Set<string>();
   let closed = false;
   let busy = false;
 
@@ -139,6 +141,19 @@ export function startLegacyProducer(options: LegacyProducerOptions): {
         expires,
       });
       realId = filed.id;
+      pendingIds.add(realId);
+      if (closed) {
+        await cancel(handle, realId).catch(() => {});
+        await filed.result.catch(() => "deny");
+        return;
+      }
+      if (show === undefined) {
+        // The resident notifier alone displays and decides the broker request.
+        // Its nonce-validated result is the only source of positive consent.
+        const decision = await filed.result;
+        await publishDecision(dir, id, !closed && decision === "once" ? "once" : "deny");
+        return;
+      }
       // Unused: the producer drives the decision below and never waits on the
       // broker result loop; silence it so an unobserved rejection cannot fire.
       filed.result.then(
@@ -178,7 +193,10 @@ export function startLegacyProducer(options: LegacyProducerOptions): {
     } catch {
       await publishDecision(dir, id, "deny");
     } finally {
-      if (realId) await cancel(handle, realId).catch(() => {});
+      if (realId) {
+        pendingIds.delete(realId);
+        await cancel(handle, realId).catch(() => {});
+      }
     }
   }
 
@@ -235,6 +253,7 @@ export function startLegacyProducer(options: LegacyProducerOptions): {
     stop() {
       closed = true;
       clearInterval(timer);
+      for (const id of pendingIds) void cancel(handle, id).catch(() => {});
       claimed.clear();
     },
     tick,

@@ -112,6 +112,38 @@ describe("ackit desktop legacy producer (consent file <-> real broker)", () => {
     }
   });
 
+  it("uses one resident notifier presentation for bridged consent", { timeout: 30000 }, async () => {
+    const { createApprovalNotifier } = await import("../../../packages/desktop/src/native-approval.js");
+    const { pending, readRequest, decide } = await import("../../../packages/desktop/src/broker.js");
+    const live = handle as BrokerHandle;
+    const core = await LocalCore.open({ ...envFor(), ACKIT_LOCAL_ROOT: root });
+    let windows = 0;
+    const notifier = createApprovalNotifier({
+      pending: async () => (await pending(live)).map((request) => ({ ...request, kind: "operation" as const })),
+      decide: async (id, choice) => {
+        const request = await readRequest(live, id);
+        if (!request) throw new Error("missing broker request");
+        await decide(live, id, request.nonce, choice);
+      },
+      show: () => {
+        windows += 1;
+        return showOnce();
+      },
+      interval: 50,
+    });
+    const producer = startLegacyProducer({ dir: brokerDir, handle: live, intervalMs: 50 });
+    try {
+      const choice = await core.consent(
+        "operation", "READ FILE", path.join(root, "notes.txt"), "Fixture", ["deny", "once"],
+      );
+      expect(choice).toBe("once");
+      expect(windows).toBe(1);
+    } finally {
+      producer.stop();
+      notifier.stop();
+    }
+  });
+
   it("fails closed to deny when the native channel is unavailable", {
     timeout: 30000,
   }, async () => {

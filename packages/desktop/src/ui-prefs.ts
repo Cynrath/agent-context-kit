@@ -16,11 +16,13 @@ import path from "node:path";
 import { normalizeLocale } from "./locale.js";
 
 export type UiTheme = "System" | "Light" | "Dark";
+export type ApprovalSound = "chime" | "soft" | "single" | "off";
 
 export type UiPrefs = {
   /** `"system"` follows the OS; otherwise a catalog language code (`tr`). */
   language: string;
   theme: UiTheme;
+  approvalSound?: ApprovalSound;
 };
 
 export const DEFAULT_UI_PREFS: UiPrefs = { language: "system", theme: "System" };
@@ -35,8 +37,13 @@ export function normalizeUiPrefs(value: unknown): UiPrefs | null {
   const v = value as Record<string, unknown>;
   const theme = v["theme"];
   if (theme !== "System" && theme !== "Light" && theme !== "Dark") return null;
+  const sound = v["approvalSound"];
+  if (sound !== undefined && sound !== "chime" && sound !== "soft" && sound !== "single" && sound !== "off") {
+    return null;
+  }
+  const soundPreference = sound === undefined || sound === "chime" ? {} : { approvalSound: sound };
   const language = v["language"];
-  if (language === "system") return { language: "system", theme };
+  if (language === "system") return { language: "system", theme, ...soundPreference };
   if (typeof language !== "string") return null;
   const code =
     language
@@ -44,7 +51,7 @@ export function normalizeUiPrefs(value: unknown): UiPrefs | null {
       .toLowerCase()
       .split(/[-_.@]/)[0] ?? "";
   if (code === "" || normalizeLocale(code) !== code) return null;
-  return { language: code, theme };
+  return { language: code, theme, ...soundPreference };
 }
 
 function prefsFile(dir: string): string {

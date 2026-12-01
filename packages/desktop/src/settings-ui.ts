@@ -66,6 +66,7 @@ export type SettingsSnapshot = {
   languageSetting: string;
   /** Effective theme for the form (`"System"` follows the OS registry). */
   theme: string;
+  approvalSound?: string;
   /** Authorized workspace roots (canonical absolute paths). */
   workspaces: string[];
   /** Fallback decision for tools without an exact rule. */
@@ -116,6 +117,7 @@ export type SettingsResult =
       /** Absent fields (older helper) keep their current values. */
       language?: unknown;
       theme?: unknown;
+      approvalSound?: unknown;
       workspaces?: unknown;
       /** Reject stale editor state rather than overwriting newer authorization. */
       expectedWorkspaces?: unknown;
@@ -228,6 +230,7 @@ export async function settingsSnapshot(
     language: ui.language,
     languageSetting: stored.language,
     theme: stored.theme,
+    approvalSound: stored.approvalSound ?? "chime",
     accessText: `access: ${access === null ? "default" : "configured"}`,
     categoriesText: `categories: ${Array.isArray(categories) ? categories.length : 0} configured`,
     workspaces: access === null ? [] : [...access.workspaces],
@@ -391,18 +394,26 @@ export async function applySettingsResult(
   // Owned language/theme preferences. Absent fields (older helper) keep the
   // current values; unknown selections are reported and never persisted.
   try {
-    if (result.language !== undefined || result.theme !== undefined) {
+    if (
+      result.language !== undefined ||
+      result.theme !== undefined ||
+      result.approvalSound !== undefined
+    ) {
+      const current = loadUiPrefs(p.stateDir);
       const candidate = {
-        language:
-          result.language === undefined ? loadUiPrefs(p.stateDir).language : result.language,
-        theme: result.theme === undefined ? loadUiPrefs(p.stateDir).theme : result.theme,
+        language: result.language === undefined ? current.language : result.language,
+        theme: result.theme === undefined ? current.theme : result.theme,
+        approvalSound: result.approvalSound === undefined ? current.approvalSound : result.approvalSound,
       };
       const valid = normalizeUiPrefs(candidate);
       if (!valid) {
-        problems.push("preferences: unknown language or theme selection");
+        problems.push("preferences: invalid language, theme or sound selection");
       } else {
-        const current = loadUiPrefs(p.stateDir);
-        if (valid.language !== current.language || valid.theme !== current.theme) {
+        if (
+          valid.language !== current.language ||
+          valid.theme !== current.theme ||
+          valid.approvalSound !== current.approvalSound
+        ) {
           await saveUiPrefs(p.stateDir, valid);
           // Tray, approval and localized reports follow immediately; the next
           // form open renders the new preference with no resident restart.

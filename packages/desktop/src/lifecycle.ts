@@ -566,7 +566,11 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
     await persistTail.catch(() => {});
   };
   const report = options.report ?? (() => {});
-  const show = options.show ?? (await import("./native-approval.js")).showNativeApproval;
+  const nativeShow = options.show ?? (await import("./native-approval.js")).showNativeApproval;
+  const show: typeof nativeShow = (item, opts) => {
+    const prefs = loadUiPrefs(p.stateDir);
+    return nativeShow(item, { ...opts, theme: prefs.theme, sound: prefs.approvalSound ?? "chime" });
+  };
   const openSettings = options.launchSettings ?? launchSettingsForm;
   // The single native settings form is owned by this resident: the same
   // record is handed to every open request so stop()/quit can never orphan
@@ -640,7 +644,6 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
     startLegacyProducer({
       dir: p.brokerDir,
       handle,
-      show,
       report: (message) => {
         trayMessage = { id: randomBytes(8).toString("hex"), text: message.slice(0, 120) };
       },
@@ -671,7 +674,7 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
       await rm(dir, { recursive: true, force: true }).catch(() => {});
       throw error;
     }
-    const bridge = startLegacyProducer({ dir, handle, show, report: tell });
+    const bridge = startLegacyProducer({ dir, handle, report: tell });
     let ended = false;
     let checking = false;
     const timer = setInterval(() => {
@@ -747,6 +750,7 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
           "autoUpdate",
           "language",
           "theme",
+          "approvalSound",
           "workspaces",
           "expectedWorkspaces",
           "newRootsConfirmed",

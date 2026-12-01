@@ -33,6 +33,11 @@ const extra = {
   "Kategori izinleri": ["Category permissions", "Kategorieberechtigungen"],
   "Komut kuralları": ["Command rules", "Befehlsregeln"],
   "Görünüm": ["Appearance", "Darstellung"],
+  "Bildirimler": ["Notifications", "Benachrichtigungen"],
+  "Onay sesi": ["Approval sound", "Bestätigungston"],
+  "Varsayılan zil": ["Default chime", "Standardton"],
+  "Yumuşak zil": ["Soft chime", "Sanfter Ton"],
+  "Tek ton": ["Single tone", "Einzelton"],
   "Açık": ["Light", "Hell"],
   "Koyu": ["Dark", "Dunkel"],
   "Başlangıç ve güncellemeler": ["Startup and updates", "Start und Updates"],
@@ -251,6 +256,7 @@ function renderApprovals(current) {
 function renderPreferences() {
   choices($("language"), [["system", T("system")], ...Object.entries(state.ui.languages)], state.languageSetting);
   $("theme").value = state.theme;
+  $("approvalSound").value = state.approvalSound ?? "chime";
   $("autostart").checked = state.autostart;
   $("auto-update").checked = state.autoUpdate;
   const info = $("system-info");
@@ -413,7 +419,7 @@ $("add-rule").addEventListener("click", async () => {
   const rule = { id: crypto.randomUUID().replaceAll("-", ""), pattern, decision: $("new-decision").value, enabled: true };
   if (await patch({ rules: [...state.rules, rule], expectedRules: state.rules })) $("new-pattern").value = "";
 });
-for (const id of ["language", "theme"]) $(id).addEventListener("change", () => void patch({ [id]: $(id).value }));
+for (const id of ["language", "theme", "approvalSound"]) $(id).addEventListener("change", () => void patch({ [id]: $(id).value }));
 $("autostart").addEventListener("change", () => void patch({ autostart: $("autostart").checked }));
 $("auto-update").addEventListener("change", () => void patch({ autoUpdate: $("auto-update").checked }));
 void init().catch((error) => { $("loading").hidden = true; notice(error.message, "error"); });

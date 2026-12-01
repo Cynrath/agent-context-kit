@@ -62,6 +62,7 @@ export function showNativeApproval(
     onHotkey?: (ready: boolean) => void;
     validateShown?: boolean;
     theme?: string;
+    sound?: import("./ui-prefs.js").ApprovalSound;
     ui?: ApprovalUi;
   } = {},
 ) {
@@ -70,6 +71,7 @@ export function showNativeApproval(
     onHotkey = () => {},
     validateShown = false,
     theme = "System",
+    sound = "chime",
     ui = systemUi(),
   } = options;
   const exe = approvalExecutable();
@@ -133,6 +135,7 @@ export function showNativeApproval(
     child.stdin.end(
       JSON.stringify({
         ...item,
+        sound,
         preview: localizePreview(previewItem, ui),
         ui: { brand: ui.brand, language: ui.language, strings: approvalUiStrings(ui) },
         displayAction: item.displayAction ?? localizeAction(item.action, ui),

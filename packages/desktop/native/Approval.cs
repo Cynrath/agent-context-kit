@@ -48,6 +48,7 @@ public sealed class ApprovalRequest {
     public ApprovalUi ui { get; set; }
     public string displayAction { get; set; }
     public string displayPreview { get; set; }
+    public string sound { get; set; }
 }
 
 internal static class Native {
@@ -68,7 +69,7 @@ internal static class Native {
 // Short, locally generated two-note chime. No external audio assets, system
 // event sound, network access, or additional dependencies.
 internal static class ApprovalChime {
-    internal static MemoryStream Create() {
+    internal static MemoryStream Create(string sound = "chime") {
         const int rate=22050, count=7938;
         var stream=new MemoryStream(44+count*2);
         using(var w=new BinaryWriter(stream,Encoding.ASCII,true)) {
@@ -79,8 +80,8 @@ internal static class ApprovalChime {
             w.Write(Encoding.ASCII.GetBytes("data"));w.Write(count*2);
             for(int i=0;i<count;i++) {
                 double t=(double)i/rate;
-                double first=Tone(t,659.255,0.19),second=Tone(t-0.115,880,0.245);
-                w.Write((short)Math.Round(32767*0.38*(first+second)));
+                double first=Tone(t,sound=="soft"?440:659.255,0.19),second=sound=="single"?0:Tone(t-0.115,sound=="soft"?554.365:880,0.245);
+                w.Write((short)Math.Round(32767*(sound=="soft"?0.22:0.38)*(first+second)));
             }
         }
         stream.Position=0;return stream;
@@ -250,6 +251,7 @@ internal sealed class ApprovalForm : Form {
         hotkeyWaiting=false;
         hotkeyRegistered=Native.RegisterHotKey(Handle,HotkeyId,HotkeyModifiers,HotkeyKey);
         shortcut.Text=T(hotkeyRegistered?"Ctrl + Alt + Enter: Bir kez izin ver":"Kısayol kullanılamıyor; düğmeleri kullanın.");
+        if(!hotkeyRegistered)hotkeyWaiting=true;
         Console.Error.WriteLine(hotkeyRegistered?"NATIVE_HOTKEY_READY":"NATIVE_HOTKEY_UNAVAILABLE");Console.Error.Flush();
     }
     static bool CanApproveShortcut(bool registered,bool shown,bool visible,bool enabled,bool modal,bool ending,bool test,long now,long expires,string[] choices) {
@@ -291,7 +293,7 @@ internal sealed class ApprovalForm : Form {
         if(CancelButton!=null)((Control)CancelButton).Select();
         if(Now()>=request.expires){Close();return;}
         if(request.choices.Contains("once"))TryRegisterShortcut();
-        if(!validateShown)try{chimeStream=ApprovalChime.Create();chime=new SoundPlayer(chimeStream);chime.Load();chime.Play();}catch{}
+        if(!validateShown&&request.sound!="off")try{chimeStream=ApprovalChime.Create(request.sound);chime=new SoundPlayer(chimeStream);chime.Load();chime.Play();}catch{}
         UpdateClock();if(!closing)timer.Start();
         if(validateShown)BeginInvoke(new Action(()=>{Choice="deny";Close();}));
     }
