@@ -105,4 +105,7 @@ Consolidate the current browser management panel (`packages/desktop/assets/panel
 
 ## Completion notes
 
-- (pending — baseline, evidence paths, pass/fail counts, HEAD, blockers, GO/NO-GO here)
+- Round-01 baseline (2026-12-01, Windows, Node 26.13.1): HEAD `930b072` (plan commit on `feat/unified-local-toolkit`, remote `ca01d1a` ahead 1); `package.json` 0.5.5; `task doctor` OK; `doctor` OK; untracked `examples/mcp-live-created.txt` preserved untouched; live tunnel child running, child-PID never reported as live-connected.
+- TS2322 root cause (recaptured, not pre-existing dismissal): `tests/unit/desktop/product-update-panel.test.ts` + `product-update-scheduler.test.ts` fakes drifted from `ProductStatus`/`CheckResult`/`ProductCandidate`/`ProductUpdateState` (missing `version:1`, `draft/prerelease/os/arch`, full `ObservedRelease`, `setChannel`/`setAuto` returning void). Fixed by aligning fakes to real controller/store types, no gate weakening. `pnpm typecheck` PASS (exit 0), `pnpm build` PASS (exit 0), focused `product-update-panel 6/6 + scheduler 5/5` PASS.
+- `packages/desktop/src/ui-prefs.ts` `Pick<UiPrefs,"approvalSound">` local fix verified correct and preserved in working tree (no blind re-apply).
+- Remaining: full `pnpm test` consolidated counts, smoke/egress/hygiene, Phase-1 panel simplification + toast + i18n/datetime + first-root, Phase-2 guarded delete + logs/clear, Phase-3 sound + single-popup, Phase-4 updater panel integration closure, single live Windows/panel acceptance. GO/NO-GO: NO-GO (work in progress, live/native acceptance open).

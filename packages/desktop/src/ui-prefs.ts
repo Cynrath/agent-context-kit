@@ -41,7 +41,7 @@ export function normalizeUiPrefs(value: unknown): UiPrefs | null {
   if (sound !== undefined && sound !== "chime" && sound !== "soft" && sound !== "single" && sound !== "off" && sound !== "custom") {
     return null;
   }
-  const soundPreference = sound === undefined || sound === "chime" ? {} : { approvalSound: sound };
+  const soundPreference: Pick<UiPrefs, "approvalSound"> = sound === undefined || sound === "chime" ? {} : { approvalSound: sound };
   const language = v["language"];
   if (language === "system") return { language: "system", theme, ...soundPreference };
   if (typeof language !== "string") return null;

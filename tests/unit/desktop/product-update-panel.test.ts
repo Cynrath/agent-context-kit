@@ -1,16 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
-import type { ProductPanelContext } from "../../../packages/desktop/src/product-update/index.js";
+import type {
+  ProductPanelContext,
+  ProductUpdateState,
+} from "../../../packages/desktop/src/product-update/index.js";
 import {
   buildProductSnapshot,
   dispatchProductAction,
 } from "../../../packages/desktop/src/product-update/index.js";
 
-function state(over: Record<string, unknown> = {}) {
+function state(over: Partial<ProductUpdateState> = {}): ProductUpdateState {
   return {
-    channel: "stable",
+    version: 1 as const,
+    channel: "stable" as const,
     developmentBranch: "",
     autoUpdate: false,
-    autoIntervalHours: 24,
+    autoIntervalHours: 24 as const,
     autoRestart: false,
     lastCheck: null,
     lastResult: null,
@@ -50,8 +54,8 @@ function context(
         calls.push("setPending");
       },
       rollback: async () => ({ active: "slot-0" }),
-      setChannel: async () => {},
-      setAuto: async () => {},
+      setChannel: async () => state(),
+      setAuto: async () => state(),
       ...over.controller,
     },
     quiescence: async () => ({ idle: true, reason: "idle" }),
@@ -82,8 +86,11 @@ describe("product-update panel dispatch (typed ops, same controller)", () => {
       version: "0.5.6",
       tag: "v0.5.6",
       commit: "a".repeat(40),
-      channel: "stable",
-      downgrade: false,
+      channel: "stable" as const,
+      draft: false,
+      prerelease: false,
+      os: "win32",
+      arch: "x64",
     };
     const ctx = context({
       controller: {
@@ -97,7 +104,15 @@ describe("product-update panel dispatch (typed ops, same controller)", () => {
         }),
         check: async () => ({
           candidate,
-          release: { tag: "v0.5.6" },
+          release: {
+            tag: "v0.5.6",
+            draft: false,
+            prerelease: false,
+            commit: "a".repeat(40),
+            assets: [],
+            notes: "",
+            publishedAt: "2026-12-01T00:00:00.000Z",
+          },
           downgrade: false,
           noGo: null,
         }),
@@ -105,8 +120,8 @@ describe("product-update panel dispatch (typed ops, same controller)", () => {
         stageDevelopment: async () => "slot-dev",
         setPending: async () => {},
         rollback: async () => ({ active: "x" }),
-        setChannel: async () => {},
-        setAuto: async () => {},
+        setChannel: async () => state(),
+        setAuto: async () => state(),
       },
     });
     const result = (await dispatchProductAction("product-check", {}, ctx)) as {
@@ -135,8 +150,8 @@ describe("product-update panel dispatch (typed ops, same controller)", () => {
         stageDevelopment: async () => "slot-dev",
         setPending: async () => {},
         rollback: async () => ({ active: "slot-0" }),
-        setChannel: async () => {},
-        setAuto: async () => {},
+        setChannel: async () => state(),
+        setAuto: async () => state(),
       },
     });
     const applied = (await dispatchProductAction("product-apply", {}, pending)) as {
@@ -212,8 +227,8 @@ describe("product-update panel dispatch (typed ops, same controller)", () => {
         stageDevelopment: async () => "slot-dev",
         setPending: async () => {},
         rollback: async () => ({ active: "x" }),
-        setChannel: async () => {},
-        setAuto: async () => {},
+        setChannel: async () => state(),
+        setAuto: async () => state(),
       },
     });
     await dispatchProductAction("product-check", {}, ctx);

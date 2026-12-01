@@ -79,7 +79,16 @@ describe("product-update scheduler (resident-owned, bounded, no 429 retry)", () 
   it("stages resolved candidates through the hook and counts hook errors", async () => {
     await updateProductPrefs(dir, { autoUpdate: true, autoIntervalHours: 1 });
     const seen: unknown[] = [];
-    const candidate = { tag: "v0.5.6" };
+    const candidate = {
+      channel: "stable" as const,
+      version: "0.5.6",
+      tag: "v0.5.6",
+      commit: "a".repeat(40),
+      draft: false,
+      prerelease: false,
+      os: "win32",
+      arch: "x64",
+    };
     const sched = new ProductScheduler({
       stateDir: dir,
       now: () => 3600_000 * 5,
