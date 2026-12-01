@@ -967,6 +967,16 @@ internal sealed class SettingsForm : Form {
         } finally { applyingSnapshot = false; }
         saveStatus.Text = T("Ayarlar kaydedildi.");
         SetMessage(message ?? T("Ayarlar kaydedildi."));
+        // A root change can select or clear a default directory. Persist it
+        // only after the root authorization succeeded, as its own narrow save.
+        if (fresh != null && patch.ContainsKey("workspaces") && !patch.ContainsKey("defaultCwd")) {
+            object stored;
+            string previous = fresh.TryGetValue("defaultCwd", out stored) ? stored as string : null;
+            string selected = String.IsNullOrWhiteSpace(defaultCwdBox.Text) ? null : defaultCwdBox.Text;
+            if (!String.Equals(previous, selected, StringComparison.OrdinalIgnoreCase)) {
+                SavePreference("defaultCwd", selected);
+            }
+        }
     }
 
     void LifecycleRequest(string op, Dictionary<string, object> profile = null) {
