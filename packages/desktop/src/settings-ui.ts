@@ -41,9 +41,11 @@ import { loadUiPrefs, normalizeUiPrefs, saveUiPrefs } from "./ui-prefs.js";
 import { autoUpdateEnabled, setAutoUpdate } from "./update-state.js";
 import {
   canonicalWorkspaceDir,
+  dedupeOrdered,
   loadWorkspaceCwd,
   resolveDefaultCwd,
   resolveRecentCwds,
+  resolveStartDirectory,
   saveWorkspaceCwd,
 } from "./workspace-prefs.js";
 
@@ -67,8 +69,12 @@ export type SettingsSnapshot = {
   /** Effective theme for the form (`"System"` follows the OS registry). */
   theme: string;
   approvalSound?: string;
-  /** Authorized workspace roots (canonical absolute paths). */
+  /** Authorized workspace roots in stored order (first valid root = start directory). */
   workspaces: string[];
+  /** Single default: first valid workspace root (null = none set/valid). */
+  startDir: string | null;
+  /** False when no workspace root currently validates (empty or all invalid). */
+  startDirValid: boolean;
   /** Fallback decision for tools without an exact rule. */
   unknownDecision: string;
   externalApproval: boolean;
@@ -196,6 +202,12 @@ export async function settingsSnapshot(
     access ?? { version: 1, unknown: "ask", workspaces: [], external_approval: true },
     storedCwd,
   ).catch(() => ({ cwd: storedCwd, valid: storedCwd === null }));
+  // Single shared default: first valid workspace root in stored order.
+  // Legacy defaultCwd/recentCwds stay readable above but never change this.
+  const start = await resolveStartDirectory(
+    env,
+    access === null ? [] : [...access.workspaces],
+  ).catch(() => ({ dir: null, valid: false }));
   const storedProfile = loadTunnelProfile(p.stateDir);
   const resolvedProfile = await resolveTunnelProfile(
     env,
@@ -234,6 +246,8 @@ export async function settingsSnapshot(
     accessText: `access: ${access === null ? "default" : "configured"}`,
     categoriesText: `categories: ${Array.isArray(categories) ? categories.length : 0} configured`,
     workspaces: access === null ? [] : [...access.workspaces],
+    startDir: start.dir,
+    startDirValid: start.valid,
     unknownDecision: access === null ? "ask" : access.unknown,
     externalApproval: access === null ? true : access.external_approval,
     categories: categoryMap,
@@ -285,18 +299,26 @@ export async function applySettingsResult(
       throw new Error("Invalid auto-update preference");
     }
     if (result.rules !== undefined) {
-      const current = await loadRules(env);
-      normalizeRules(result.rules);
-      if (
-        result.expectedRules !== undefined &&
-        JSON.stringify(normalizeRules(result.expectedRules)) !== JSON.stringify(current)
-      ) {
-        throw new Error("Command rules changed since this window opened; refresh before editing");
+      try {
+        const current = await loadRules(env);
+        normalizeRules(result.rules);
+        if (
+          result.expectedRules !== undefined &&
+          JSON.stringify(normalizeRules(result.expectedRules)) !== JSON.stringify(current)
+        ) {
+          throw new Error("Command rules changed since this window opened; refresh before editing");
+        }
+      } catch (error) {
+        return [`rules: ${(error as Error).message}`.slice(0, 180)];
       }
     }
     if (result.categories !== undefined) {
-      await loadCategories(env);
-      normalizeCategories({ version: 1, categories: result.categories });
+      try {
+        await loadCategories(env);
+        normalizeCategories({ version: 1, categories: result.categories });
+      } catch (error) {
+        return [`categories: ${(error as Error).message}`.slice(0, 180)];
+      }
     }
   } catch (error) {
     return [`settings: ${(error as Error).message}`.slice(0, 180)];
@@ -358,7 +380,13 @@ export async function applySettingsResult(
         if (fresh.length > 0 && result.newRootsConfirmed !== true) {
           throw new Error("New workspaces need explicit confirmation");
         }
-        workspaces = canonical;
+        // Stored order is authoritative: the first valid root is the start
+        // directory. Preserve the submitted order exactly (no sorting);
+        // collapse duplicates to their first occurrence (case-insensitive
+        // on Windows). Reorder-only patches carry no fresh roots, so they
+        // never need confirmation; stale expectedWorkspaces above already
+        // guards the read-modify-write race.
+        workspaces = dedupeOrdered(canonical);
       }
       await saveAccess(env, {
         version: 1,
@@ -403,7 +431,8 @@ export async function applySettingsResult(
       const candidate = {
         language: result.language === undefined ? current.language : result.language,
         theme: result.theme === undefined ? current.theme : result.theme,
-        approvalSound: result.approvalSound === undefined ? current.approvalSound : result.approvalSound,
+        approvalSound:
+          result.approvalSound === undefined ? current.approvalSound : result.approvalSound,
       };
       const valid = normalizeUiPrefs(candidate);
       if (!valid) {
@@ -438,8 +467,11 @@ export async function applySettingsResult(
   } catch (error) {
     problems.push(`categories: ${(error as Error).message}`.slice(0, 180));
   }
-  // Default cwd must resolve inside the CURRENT authorized roots (after any
-  // workspace change above); null clears it. Outside roots is always refused.
+  // Obsolete default-cwd field (read-compatible only): must resolve inside
+  // the CURRENT authorized roots (after any workspace change above); null
+  // clears it. Outside roots is always refused. Never auto-adds a workspace
+  // root: a sub-directory value stays a legacy hint, it never becomes a
+  // root. New clients order `workspaces` and use the first valid root.
   try {
     if (result.defaultCwd !== undefined) {
       const effective = await loadAccess(env);
@@ -508,6 +540,11 @@ export async function connectStoredProfile(options: {
   }));
   if (resolved.profile === null) {
     throw new Error("No tunnel profile stored; save one in settings first");
+  }
+  // Empty workspace list blocks connect with a visible error: no home or
+  // system fallback is ever used as a silent start directory.
+  if (access.workspaces.length === 0) {
+    throw new Error("No authorized workspace; stored tunnel profile is no longer valid");
   }
   if (!resolved.valid) {
     throw new Error("Stored tunnel profile is no longer valid; review roots first");

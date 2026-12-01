@@ -5,12 +5,15 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   applySettingsResult,
+  connectStoredProfile,
   type SettingsResult,
   settingsSnapshot,
 } from "../../../packages/desktop/src/settings-ui.js";
 import {
+  loadLegacyWorkspaceState,
   loadWorkspaceCwd,
   resolveRecentCwds,
+  resolveStartDirectory,
   saveWorkspaceCwd,
 } from "../../../packages/desktop/src/workspace-prefs.js";
 
@@ -427,5 +430,348 @@ describe("ackit desktop workspace and permission settings", () => {
     );
     expect(allowed).toEqual([]);
     expect((await permission(localEnv, ["git", "status"])).decision).toBe("allow");
+  });
+
+  it("treats the first added root as the start directory", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const paths = desktopPaths(stateDir);
+    const ws1 = await authorizeRoot("start-first");
+    const added = await applySettingsResult(
+      paths,
+      localEnv,
+      {
+        ...(await baseSave()),
+        workspaces: [ws1],
+        expectedWorkspaces: [],
+        newRootsConfirmed: true,
+      },
+      { decide: async () => {} },
+    );
+    expect(added).toEqual([]);
+    const snap = await settingsSnapshot(paths, localEnv, {
+      initialTab: "settings",
+      pending: async () => [],
+    });
+    expect(snap.workspaces).toEqual([ws1]);
+    expect(snap.startDir).toBe(ws1);
+    expect(snap.startDirValid).toBe(true);
+    expect(await resolveStartDirectory(localEnv, snap.workspaces)).toEqual({
+      dir: ws1,
+      valid: true,
+    });
+  });
+
+  it("reorders the start directory without sorting or duplicating", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const { loadAccess } = await import("@cynrath/ackit-local-tools");
+    const paths = desktopPaths(stateDir);
+    const a = await authorizeRoot("order-a");
+    const b = await authorizeRoot("order-b");
+    const c = await authorizeRoot("order-c");
+    const seed = await applySettingsResult(
+      paths,
+      localEnv,
+      {
+        ...(await baseSave()),
+        workspaces: [a, b, c],
+        expectedWorkspaces: [],
+        newRootsConfirmed: true,
+      },
+      { decide: async () => {} },
+    );
+    expect(seed).toEqual([]);
+    // Move the middle root to the front: user order wins, no sorting.
+    const moved = await applySettingsResult(
+      paths,
+      localEnv,
+      {
+        ...(await baseSave()),
+        workspaces: [b, a, c],
+        expectedWorkspaces: [a, b, c],
+      },
+      { decide: async () => {} },
+    );
+    expect(moved).toEqual([]);
+    expect((await loadAccess(localEnv)).workspaces).toEqual([b, a, c]);
+    const snap = await settingsSnapshot(paths, localEnv, {
+      initialTab: "settings",
+      pending: async () => [],
+    });
+    expect(snap.workspaces).toEqual([b, a, c]);
+    expect(snap.startDir).toBe(b);
+    expect(snap.startDirValid).toBe(true);
+  });
+
+  it("collapses duplicate roots while preserving first-occurrence order", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const { loadAccess } = await import("@cynrath/ackit-local-tools");
+    const paths = desktopPaths(stateDir);
+    const ws1 = await authorizeRoot("dup-one");
+    const ws2 = await authorizeRoot("dup-two");
+    const saved = await applySettingsResult(
+      paths,
+      localEnv,
+      {
+        ...(await baseSave()),
+        workspaces: [ws1, ws2, ws1],
+        expectedWorkspaces: [],
+        newRootsConfirmed: true,
+      },
+      { decide: async () => {} },
+    );
+    expect(saved).toEqual([]);
+    expect((await loadAccess(localEnv)).workspaces).toEqual([ws1, ws2]);
+    const snap = await settingsSnapshot(paths, localEnv, {
+      initialTab: "settings",
+      pending: async () => [],
+    });
+    expect(snap.startDir).toBe(ws1);
+    expect(snap.startDirValid).toBe(true);
+  });
+
+  it("falls back to the next valid root after the first is removed", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const paths = desktopPaths(stateDir);
+    const ws1 = await authorizeRoot("rm-first");
+    const ws2 = await authorizeRoot("rm-second");
+    const seed = await applySettingsResult(
+      paths,
+      localEnv,
+      {
+        ...(await baseSave()),
+        workspaces: [ws1, ws2],
+        expectedWorkspaces: [],
+        newRootsConfirmed: true,
+      },
+      { decide: async () => {} },
+    );
+    expect(seed).toEqual([]);
+    // Revoking (narrowing) never needs confirmation.
+    const removed = await applySettingsResult(
+      paths,
+      localEnv,
+      { ...(await baseSave()), workspaces: [ws2] },
+      { decide: async () => {} },
+    );
+    expect(removed).toEqual([]);
+    const snap = await settingsSnapshot(paths, localEnv, {
+      initialTab: "settings",
+      pending: async () => [],
+    });
+    expect(snap.workspaces).toEqual([ws2]);
+    expect(snap.startDir).toBe(ws2);
+    expect(snap.startDirValid).toBe(true);
+  });
+
+  it("blocks connect on an empty workspace list with no home/system fallback", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const { saveAccess } = await import("@cynrath/ackit-local-tools");
+    const paths = desktopPaths(stateDir);
+    const ws1 = await authorizeRoot("empty-ws");
+    const cwd = path.join(ws1, "proj");
+    await mkdir(cwd, { recursive: true });
+    await saveAccess(localEnv, {
+      version: 1,
+      unknown: "ask",
+      workspaces: [ws1],
+      external_approval: true,
+    });
+    const { saveTunnelProfile } = await import("../../../packages/desktop/src/tunnel-profile.js");
+    const { loadAccess } = await import("@cynrath/ackit-local-tools");
+    await saveTunnelProfile(stateDir, localEnv, await loadAccess(localEnv), {
+      profile: "local-readonly",
+      root: ws1,
+      cwd,
+    });
+    const revoked = await applySettingsResult(
+      paths,
+      localEnv,
+      { ...(await baseSave()), workspaces: [] },
+      { decide: async () => {} },
+    );
+    expect(revoked).toEqual([]);
+    const snap = await settingsSnapshot(paths, localEnv, {
+      initialTab: "settings",
+      pending: async () => [],
+    });
+    expect(snap.workspaces).toEqual([]);
+    expect(snap.startDir).toBeNull();
+    expect(snap.startDirValid).toBe(false);
+    const calls: unknown[] = [];
+    await expect(
+      connectStoredProfile({
+        stateDir,
+        env: localEnv,
+        connect: async (opts) => void calls.push(opts),
+      }),
+    ).rejects.toThrow(/authorized workspace/);
+    expect(calls).toEqual([]);
+  });
+
+  it("shows an invalid first root without silently widening", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const { saveAccess } = await import("@cynrath/ackit-local-tools");
+    const paths = desktopPaths(stateDir);
+    const missing = path.join(dir, "gone-root");
+    await saveAccess(localEnv, {
+      version: 1,
+      unknown: "ask",
+      workspaces: [missing],
+      external_approval: true,
+    });
+    const snap = await settingsSnapshot(paths, localEnv, {
+      initialTab: "settings",
+      pending: async () => [],
+    });
+    // The invalid entry stays visible in the stored list; the single
+    // default never falls back to home or system roots.
+    expect(snap.workspaces).toEqual([missing]);
+    expect(snap.startDir).toBeNull();
+    expect(snap.startDirValid).toBe(false);
+  });
+
+  it("fails closed and invalidates the tunnel profile when the active root is removed", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const { LocalCore, loadAccess, permission, PolicyFault, resolveCwd } = await import(
+      "@cynrath/ackit-local-tools"
+    );
+    const { saveTunnelProfile } = await import("../../../packages/desktop/src/tunnel-profile.js");
+    const paths = desktopPaths(stateDir);
+    const ws1 = await authorizeRoot("active-root");
+    const seed = await applySettingsResult(
+      paths,
+      localEnv,
+      {
+        ...(await baseSave()),
+        workspaces: [ws1],
+        expectedWorkspaces: [],
+        unknownDecision: "deny",
+        newRootsConfirmed: true,
+        tunnelProfile: { profile: "local-readonly", root: ws1, cwd: ws1 },
+      },
+      { decide: async () => {} },
+    );
+    expect(seed).toEqual([]);
+    let snap = await settingsSnapshot(paths, localEnv, {
+      initialTab: "settings",
+      pending: async () => [],
+    });
+    expect(snap.tunnelProfileValid).toBe(true);
+    expect(snap.startDir).toBe(ws1);
+    const coreEnv = {
+      ...localEnv,
+      ACKIT_LOCAL_ROOT: ws1,
+      ACKIT_LOCAL_ENABLE_WRITE: "1",
+    } as NodeJS.ProcessEnv;
+    delete coreEnv["ACKIT_LOCAL_MANAGED"];
+    delete coreEnv["ACKIT_LOCAL_APPROVAL_DIR"];
+    const core = await LocalCore.open(coreEnv);
+    const loc = await resolveCwd(core, ws1, await loadAccess(localEnv));
+    expect(loc.external).toBe(false);
+    const revoked = await applySettingsResult(
+      paths,
+      localEnv,
+      { ...(await baseSave()), workspaces: [] },
+      { decide: async () => {} },
+    );
+    expect(revoked).toEqual([]);
+    snap = await settingsSnapshot(paths, localEnv, {
+      initialTab: "settings",
+      pending: async () => [],
+    });
+    expect(snap.startDir).toBeNull();
+    expect(snap.startDirValid).toBe(false);
+    expect(snap.tunnelProfile?.profile).toBe("local-readonly");
+    expect(snap.tunnelProfileValid).toBe(false);
+    await expect(resolveCwd(core, ws1, await loadAccess(localEnv))).rejects.toBeInstanceOf(
+      PolicyFault,
+    );
+    expect((await permission(localEnv, ["git", "status"])).decision).toBe("deny");
+  });
+
+  it("rejects a stale reorder patch without touching the stored order", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const { loadAccess } = await import("@cynrath/ackit-local-tools");
+    const paths = desktopPaths(stateDir);
+    const first = await authorizeRoot("stale-first");
+    const second = await authorizeRoot("stale-second");
+    const seed = await applySettingsResult(
+      paths,
+      localEnv,
+      {
+        ...(await baseSave()),
+        workspaces: [first, second],
+        expectedWorkspaces: [],
+        newRootsConfirmed: true,
+      },
+      { decide: async () => {} },
+    );
+    expect(seed).toEqual([]);
+    const stale = await applySettingsResult(
+      paths,
+      localEnv,
+      { action: "save", workspaces: [second, first], expectedWorkspaces: [second] },
+      { decide: async () => {} },
+    );
+    expect(stale.join(" ")).toMatch(/changed/i);
+    expect((await loadAccess(localEnv)).workspaces).toEqual([first, second]);
+  });
+
+  it("migrates legacy defaultCwd read-only: never auto-adds a subdir root, user order wins", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const { saveAccess } = await import("@cynrath/ackit-local-tools");
+    const paths = desktopPaths(stateDir);
+    const ws1 = await authorizeRoot("legacy-one");
+    const ws2 = await authorizeRoot("legacy-two");
+    const subdir = path.join(ws1, "proj");
+    await mkdir(subdir, { recursive: true });
+    // Old document shape: defaultCwd points at a sub-directory, recentCwds
+    // list history. Both stay readable but must never become new roots.
+    const legacy = { defaultCwd: subdir, recentCwds: [subdir, ws2] };
+    await writeFile(path.join(stateDir, "workspace-prefs.json"), JSON.stringify(legacy), "utf8");
+    await saveAccess(localEnv, {
+      version: 1,
+      unknown: "ask",
+      workspaces: [ws1, ws2],
+      external_approval: true,
+    });
+    expect(loadWorkspaceCwd(stateDir)).toBe(subdir);
+    expect(loadLegacyWorkspaceState(stateDir)).toEqual(legacy);
+    const snap = await settingsSnapshot(paths, localEnv, {
+      initialTab: "settings",
+      pending: async () => [],
+    });
+    // User workspace order wins; the legacy sub-directory was not promoted.
+    expect(snap.workspaces).toEqual([ws1, ws2]);
+    expect(snap.startDir).toBe(ws1);
+    expect(snap.startDirValid).toBe(true);
+  });
+
+  it("persists ordered workspaces and the start directory across a restart", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const paths = desktopPaths(stateDir);
+    const ws1 = await authorizeRoot("persist-one");
+    const ws2 = await authorizeRoot("persist-two");
+    const seed = await applySettingsResult(
+      paths,
+      localEnv,
+      {
+        ...(await baseSave()),
+        workspaces: [ws2, ws1],
+        expectedWorkspaces: [],
+        newRootsConfirmed: true,
+      },
+      { decide: async () => {} },
+    );
+    expect(seed).toEqual([]);
+    // Simulate a resident restart: fresh paths over the same state dir.
+    const rebooted = desktopPaths(stateDir);
+    const snap = await settingsSnapshot(rebooted, localEnv, {
+      initialTab: "settings",
+      pending: async () => [],
+    });
+    expect(snap.workspaces).toEqual([ws2, ws1]);
+    expect(snap.startDir).toBe(ws2);
+    expect(snap.startDirValid).toBe(true);
   });
 });

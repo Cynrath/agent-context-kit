@@ -1,15 +1,22 @@
 /**
- * ACKit Desktop owned default working-directory preference.
+ * ACKit Desktop workspace start-directory preference (first-root model).
  *
- * Stored as `workspace-prefs.json` under the Desktop state dir (0600, atomic
- * tmp+rename, symlink- and size-checked reads, 0700 dir). The default cwd is
- * always validated against the CURRENT authorized roots: it must be an
- * existing real directory resolving inside them, otherwise save is refused
- * and load reports it as invalid. Unlike `resolveCwd` (which may allow
- * external roots when the unknown decision is `allow`), a default cwd
- * outside the authorized roots is ALWAYS refused — a default that silently
- * leaves the authorized scope would be an implicit grant. No paths are ever
- * echoed into diagnostics, reports, or evidence.
+ * The single ordered workspace list is authoritative: the first valid root
+ * is the start directory. Stored order is preserved exactly (no sorting;
+ * duplicates collapse to their first occurrence, case-insensitive on
+ * Windows). Every root is canonicalized and validated: absolute, exists,
+ * real directory (not a symlink itself), inside the installation policy
+ * boundary and protected-path checks.
+ *
+ * Legacy `workspace-prefs.json` (`defaultCwd`/`recentCwds`) is obsolete but
+ * remains readable for migration: it is never used to auto-add a new root
+ * (a legacy sub-directory never becomes a root), and stored workspace order
+ * always wins. Unlike `resolveCwd` (which may allow external roots when the
+ * unknown decision is `allow`), a start directory outside the authorized
+ * roots is ALWAYS refused — a default that silently leaves the authorized
+ * scope would be an implicit grant. An empty list (or no valid root) blocks
+ * connect with a visible error; there is no home/system fallback. No paths
+ * are ever echoed into diagnostics, reports, or evidence.
  */
 
 import { randomBytes } from "node:crypto";
@@ -35,6 +42,54 @@ function samePath(a: string, b: string): boolean {
 /** True when a canonical path lies inside one of the authorized roots. */
 export function insideRoots(candidate: string, roots: string[]): boolean {
   return roots.some((w) => samePath(w, candidate) || within(w, candidate));
+}
+
+/**
+ * Collapse an ordered canonical list to its first occurrences,
+ * case-insensitive on Windows. Order is otherwise preserved exactly:
+ * no sorting, no other reordering.
+ */
+export function dedupeOrdered(canonical: string[]): string[] {
+  const out: string[] = [];
+  for (const entry of canonical) {
+    if (!out.some((seen) => samePath(seen, entry))) out.push(entry);
+  }
+  return out;
+}
+
+/**
+ * Single shared default: the first valid root in stored order.
+ * Returns the canonical start directory, or null when the list is empty
+ * or holds no valid root. Invalid entries are skipped, never widened to
+ * a home/system fallback; callers keep showing the stored list so an
+ * invalid first root stays visible.
+ */
+export async function resolveStartDirectory(
+  env: NodeJS.ProcessEnv,
+  workspaces: string[],
+): Promise<{ dir: string | null; valid: boolean }> {
+  if (!Array.isArray(workspaces) || workspaces.length === 0) {
+    return { dir: null, valid: false };
+  }
+  for (const raw of workspaces) {
+    const canonical = await canonicalWorkspaceDir(env, raw).catch(() => null);
+    if (canonical !== null) return { dir: canonical, valid: true };
+  }
+  return { dir: null, valid: false };
+}
+
+/**
+ * Legacy workspace state for read-compatible migration. Returns the
+ * obsolete `defaultCwd`/`recentCwds` exactly as stored (filtered to
+ * absolute strings, bounded). Callers must never auto-add these as new
+ * roots: a legacy sub-directory inside a workspace is not a root, and
+ * stored workspace order always wins.
+ */
+export function loadLegacyWorkspaceState(dir: string): {
+  defaultCwd: string | null;
+  recentCwds: string[];
+} {
+  return { defaultCwd: loadWorkspaceCwd(dir), recentCwds: loadRecentCwds(dir) };
 }
 
 /**
@@ -65,7 +120,10 @@ export async function canonicalWorkspaceDir(env: NodeJS.ProcessEnv, raw: unknown
   return canonical;
 }
 
-/** Raw stored default cwd (absolute path or null). Never throws. */
+/** Raw stored default cwd (absolute path or null). Never throws.
+ * Obsolete: kept for read-compatible migration only. New code uses the
+ * first valid workspace root (`resolveStartDirectory`) as the single
+ * default; this file is never used to auto-add a root. */
 export function loadWorkspaceCwd(dir: string): string | null {
   try {
     const file = prefsFile(dir);
@@ -82,7 +140,8 @@ export function loadWorkspaceCwd(dir: string): string | null {
   }
 }
 
-/** Recent selections are hints only, never authorization. Read old documents too. */
+/** Recent selections are hints only, never authorization. Read old documents too.
+ * Obsolete: kept for read-compatible migration only. */
 function loadRecentCwds(dir: string): string[] {
   try {
     const file = prefsFile(dir);
@@ -137,6 +196,9 @@ async function writePrefs(
 /**
  * Persist the default cwd (null clears it). The value must resolve inside
  * the CURRENT authorized roots; anything else throws without writing.
+ * Obsolete: kept for read-compatible migration only. Never auto-adds a
+ * workspace root; new code orders `workspaces` and uses the first valid
+ * root as the single default.
  */
 export async function saveWorkspaceCwd(
   dir: string,
@@ -164,7 +226,9 @@ export async function saveWorkspaceCwd(
   return canonical;
 }
 
-/** Validate a stored default cwd against current access (for snapshots). */
+/** Validate a stored default cwd against current access (for snapshots).
+ * Obsolete alias: kept so old `workspace-prefs.json` documents stay
+ * readable. The single default is `resolveStartDirectory`. */
 export async function resolveDefaultCwd(
   env: NodeJS.ProcessEnv,
   access: Access,

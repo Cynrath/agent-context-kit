@@ -173,3 +173,261 @@ export function localizePreview(
 export function catalogSize(): number {
   return Object.keys(catalog.strings[catalog.defaultLanguage] ?? {}).length;
 }
+
+/**
+ * Phase-1 i18n date/time + duration helpers (TASK-0132).
+ *
+ * UI strings keep using `normalizeLocale` (region-collapsed `tr`/`en`/`de`
+ * catalog lookup). Date/time formatting is separate: it preserves the real
+ * region (`en-US` vs `en-GB`) so the system default picks 12h vs 24h
+ * correctly, formats with `Intl.DateTimeFormat` + explicit `hourCycle`,
+ * and displays UTC-stored instants in the local timezone (never hardcoded).
+ * Durations keep stored numeric hours unchanged; only the display string is
+ * localized (`1 saat`/`1 hour`/`1 Stunde`, never `1h`).
+ */
+
+export type TimeFormatPref = "system" | "12h" | "24h";
+export type HourCycle = "h12" | "h23";
+
+/** Canonicalize a locale-ish string to BCP47 (`tr_TR.UTF-8` → `tr-TR`); null when unusable. */
+function canonicalBcp47(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (trimmed === "" || trimmed === "C" || trimmed === "POSIX") return null;
+  const withoutEncoding = (trimmed.split(/[.@]/)[0] ?? "").replace(/_/g, "-");
+  const parts = withoutEncoding.split("-").filter((p) => p !== "");
+  if (parts.length === 0) return null;
+  const lang = (parts[0] ?? "").toLowerCase();
+  if (!/^[a-z]{2,3}$/.test(lang)) return null;
+  if (parts.length === 1) return lang;
+  const rest = parts.slice(1).map((p, i) => {
+    if (i === 0 && /^[a-zA-Z]{2}$/.test(p)) return p.toUpperCase();
+    if (i === 0 && /^[0-9]{3}$/.test(p)) return p;
+    return p.toLowerCase();
+  });
+  if (rest.some((p) => !/^[a-zA-Z0-9]{2,8}$/.test(p))) return null;
+  return [lang, ...rest].join("-");
+}
+
+/**
+ * Full BCP47 system locale for date/time (region preserved).
+ * Never throws; fail-closed to `en-US`.
+ */
+export function detectSystemLocale(env: NodeJS.ProcessEnv = process.env): string {
+  const fromEnv = env["LC_ALL"] ?? env["LC_MESSAGES"] ?? env["LANG"] ?? env["LANGUAGE"] ?? "";
+  const parsed = canonicalBcp47(fromEnv);
+  if (parsed) return parsed;
+  try {
+    const resolved = Intl.DateTimeFormat().resolvedOptions().locale;
+    return canonicalBcp47(resolved) ?? "en-US";
+  } catch {
+    return "en-US";
+  }
+}
+
+/**
+ * Resolve the Intl locale for date/time display.
+ *
+ * - Explicit `tr`/`de` map to `tr-TR`/`de-DE` (24h by default).
+ * - Explicit `en` preserves a real `en-*` system region when present
+ *   (`en-GB` stays `en-GB`); otherwise `en-US`. The region is never
+ *   collapsed: `en-US` formats 12h, `en-GB` formats 24h by default.
+ * - `"system"` (or unknown) follows the OS locale; unparsable input
+ *   fails closed to `en-US`.
+ */
+export function resolveDateTimeLocale(languageSetting: string, systemLocale?: string): string {
+  const setting =
+    (languageSetting ?? "system")
+      .trim()
+      .toLowerCase()
+      .split(/[-_.@]/)[0] ?? "";
+  const sys = canonicalBcp47(systemLocale ?? detectSystemLocale()) ?? "en-US";
+  const sysLower = sys.toLowerCase();
+  if (setting !== "" && setting !== "system") {
+    if (setting === "tr") return "tr-TR";
+    if (setting === "de") return "de-DE";
+    if (setting === "en") {
+      if (sysLower.startsWith("en-")) {
+        const region = sys.split("-")[1] ?? "US";
+        return `en-${region.toUpperCase()}`;
+      }
+      if (sysLower === "en") return "en-US";
+      return "en-US";
+    }
+    return "en-US";
+  }
+  const base = sysLower.split("-")[0] ?? "";
+  if (base === "tr") return "tr-TR";
+  if (base === "de") return "de-DE";
+  if (base === "en") {
+    const region = sys.split("-")[1] ?? "US";
+    return `en-${region.toUpperCase()}`;
+  }
+  return sys;
+}
+
+/** Probe the Intl default hour cycle for locales without an explicit rule. */
+function probeHourCycle(dateTimeLocale: string): HourCycle {
+  try {
+    const resolved = new Intl.DateTimeFormat(dateTimeLocale, { hour: "numeric" }).resolvedOptions()
+      .hourCycle;
+    return resolved === "h11" || resolved === "h12" ? "h12" : "h23";
+  } catch {
+    return "h23";
+  }
+}
+
+/**
+ * Resolve the display hour cycle.
+ *
+ * Explicit `12h`/`24h` prefs always win. The `system` default is
+ * locale-driven and deterministic for the supported locales: `tr`/`de`
+ * default to 24h; `en-US` defaults to 12h and `en-GB` to 24h. Other
+ * locales fall back to the Intl default, then fail closed to 24h.
+ */
+export function resolveHourCycle(
+  timeFormat: TimeFormatPref | undefined,
+  dateTimeLocale: string,
+): HourCycle {
+  if (timeFormat === "12h") return "h12";
+  if (timeFormat === "24h") return "h23";
+  const lower = dateTimeLocale.toLowerCase();
+  if (lower.startsWith("tr") || lower.startsWith("de")) return "h23";
+  if (lower === "en-gb" || lower.startsWith("en-gb-")) return "h23";
+  if (lower === "en-us" || lower.startsWith("en-us-")) return "h12";
+  if (lower === "en" || lower.startsWith("en-") || lower.startsWith("en_")) {
+    return probeHourCycle(dateTimeLocale);
+  }
+  return probeHourCycle(dateTimeLocale);
+}
+
+function durationBase(language: string): "tr" | "en" | "de" {
+  const base =
+    (language ?? "")
+      .trim()
+      .toLowerCase()
+      .split(/[-_.@]/)[0] ?? "";
+  return base === "tr" ? "tr" : base === "de" ? "de" : "en";
+}
+
+function localeForDuration(base: "tr" | "en" | "de"): string {
+  return base === "tr" ? "tr-TR" : base === "de" ? "de-DE" : "en-US";
+}
+
+function pluralWord(
+  base: "tr" | "en" | "de",
+  value: number,
+  forms: Record<"tr" | "en" | "de", { one: string; other: string }>,
+): string {
+  let rule = "other";
+  try {
+    rule = new Intl.PluralRules(localeForDuration(base)).select(value);
+  } catch {
+    rule = value === 1 ? "one" : "other";
+  }
+  return (rule === "one" ? forms[base].one : forms[base].other) ?? forms[base].other;
+}
+
+function formatCount(
+  value: number,
+  language: string,
+  forms: Record<"tr" | "en" | "de", { one: string; other: string }>,
+): string {
+  const base = durationBase(language);
+  let number = String(value);
+  try {
+    number = new Intl.NumberFormat(localeForDuration(base)).format(value);
+  } catch {
+    number = String(value);
+  }
+  return `${number} ${pluralWord(base, value, forms)}`;
+}
+
+/** Localized hours (`1 saat`/`6 hours`/`1 Stunde`); stored numbers unchanged, never `1h`. */
+export function formatHours(hours: number, language = "en"): string {
+  return formatCount(hours, language, {
+    tr: { one: "saat", other: "saat" },
+    en: { one: "hour", other: "hours" },
+    de: { one: "Stunde", other: "Stunden" },
+  });
+}
+
+/** Localized minutes (`1 dakika`/`2 minutes`/`2 Minuten`). */
+export function formatMinutes(minutes: number, language = "en"): string {
+  return formatCount(minutes, language, {
+    tr: { one: "dakika", other: "dakika" },
+    en: { one: "minute", other: "minutes" },
+    de: { one: "Minute", other: "Minuten" },
+  });
+}
+
+/** Localized seconds (`1 saniye`/`2 seconds`/`2 Sekunden`). */
+export function formatSeconds(seconds: number, language = "en"): string {
+  return formatCount(seconds, language, {
+    tr: { one: "saniye", other: "saniye" },
+    en: { one: "second", other: "seconds" },
+    de: { one: "Sekunde", other: "Sekunden" },
+  });
+}
+
+/** Localized byte size (universal KiB/MiB units, locale-formatted number). */
+export function formatBytes(bytes: number, language = "en"): string {
+  const base = durationBase(language);
+  const locale = localeForDuration(base);
+  const sign = bytes < 0 ? "-" : "";
+  const abs = Math.abs(bytes);
+  const units: Array<[number, string]> = [
+    [1024 ** 3, "GiB"],
+    [1024 ** 2, "MiB"],
+    [1024, "KiB"],
+  ];
+  for (const [size, unit] of units) {
+    if (abs >= size) {
+      let number = `${abs / size}`;
+      try {
+        number = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(abs / size);
+      } catch {
+        number = `${abs / size}`;
+      }
+      return `${sign}${number} ${unit}`;
+    }
+  }
+  let number = `${abs}`;
+  try {
+    number = new Intl.NumberFormat(locale).format(abs);
+  } catch {
+    number = `${abs}`;
+  }
+  return `${sign}${number} B`;
+}
+
+/**
+ * Format a UTC-stored ISO instant for display in the local timezone.
+ * Uses `Intl.DateTimeFormat` with the resolved locale + explicit
+ * `hourCycle`; never hardcodes a timezone and never throws (unparsable
+ * input passes through unchanged for fail-closed display).
+ */
+export function formatTimestamp(
+  utcIso: string,
+  opts: { locale: string; hourCycle: HourCycle; timeZone?: string },
+): string {
+  const time = Date.parse(utcIso);
+  if (!Number.isSafeInteger(time)) return utcIso;
+  let timeZone = opts.timeZone;
+  if (!timeZone) {
+    try {
+      timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    } catch {
+      timeZone = "UTC";
+    }
+  }
+  try {
+    return new Intl.DateTimeFormat(opts.locale, {
+      dateStyle: "medium",
+      timeStyle: "medium",
+      hourCycle: opts.hourCycle,
+      timeZone,
+    }).format(new Date(time));
+  } catch {
+    return utcIso;
+  }
+}

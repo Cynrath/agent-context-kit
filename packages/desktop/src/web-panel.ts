@@ -1,4 +1,16 @@
-/** Explicitly opened loopback management UI (ADR-0036). No outbound client. */
+/** Explicitly opened loopback management UI (ADR-0036). No outbound client.
+ *
+ * Phase-1 panel contract (TASK-0132): transient bottom-right toast lives
+ * entirely in `assets/panel/` (no framework/CDN); this server keeps the
+ * exact Host/Origin check, single-use ticket + Bearer session, `no-store`
+ * + deny CSP, and the typed action allowlist in `lifecycle.ts`
+ * (`panelAction`). Broker-stop vs tunnel-disconnect semantics are preserved
+ * by the dispatcher (stop tears down the tunnel then pauses the broker;
+ * disconnect only drops the tunnel). Overview is single Connect/Disconnect
+ * primary; restart/quit are secondary maintenance actions. A child PID
+ * running is never reported as live-connected; the panel shows process
+ * state with an explicit unverified-connection disclaimer.
+ */
 import { spawn } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -123,7 +135,7 @@ export async function createWebPanel(options: Options): Promise<WebPanel> {
     ["/panel.css", "panel.css", "text/css; charset=utf-8"],
     ["/panel.js", "panel.js", "text/javascript; charset=utf-8"],
   ] as const) {
-    const data = await readFile(new URL("../assets/panel/" + file, import.meta.url));
+    const data = await readFile(new URL(`../assets/panel/${file}`, import.meta.url));
     assets.set(route, { type, data });
   }
   const tickets = new Map<string, number>();
@@ -246,8 +258,8 @@ export async function createWebPanel(options: Options): Promise<WebPanel> {
     server.close();
     throw new Error("Loopback panel bind failed");
   }
-  host = HOST + ":" + address.port;
-  origin = "http://" + host;
+  host = `${HOST}:${address.port}`;
+  origin = `http://${host}`;
   const issueUrl = (tab: SettingsTab): string => {
     if (closed) throw new Error("Local management panel closed");
     prune(tickets);

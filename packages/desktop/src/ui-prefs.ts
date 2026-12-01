@@ -17,12 +17,15 @@ import { normalizeLocale } from "./locale.js";
 
 export type UiTheme = "System" | "Light" | "Dark";
 export type ApprovalSound = "chime" | "soft" | "single" | "off" | "custom";
+/** Display time format: `"system"` follows the language default (TR/DE 24h, en-US 12h/en-GB 24h). Absent means system. */
+export type TimeFormat = "system" | "12h" | "24h";
 
 export type UiPrefs = {
   /** `"system"` follows the OS; otherwise a catalog language code (`tr`). */
   language: string;
   theme: UiTheme;
   approvalSound?: ApprovalSound;
+  timeFormat?: TimeFormat;
 };
 
 export const DEFAULT_UI_PREFS: UiPrefs = { language: "system", theme: "System" };
@@ -38,12 +41,35 @@ export function normalizeUiPrefs(value: unknown): UiPrefs | null {
   const theme = v["theme"];
   if (theme !== "System" && theme !== "Light" && theme !== "Dark") return null;
   const sound = v["approvalSound"];
-  if (sound !== undefined && sound !== "chime" && sound !== "soft" && sound !== "single" && sound !== "off" && sound !== "custom") {
+  if (
+    sound !== undefined &&
+    sound !== "chime" &&
+    sound !== "soft" &&
+    sound !== "single" &&
+    sound !== "off" &&
+    sound !== "custom"
+  ) {
     return null;
   }
-  const soundPreference: Pick<UiPrefs, "approvalSound"> = sound === undefined || sound === "chime" ? {} : { approvalSound: sound };
+  const soundPreference: Pick<UiPrefs, "approvalSound"> =
+    sound === undefined || sound === "chime" ? {} : { approvalSound: sound };
+  const timeFormat = v["timeFormat"];
+  if (
+    timeFormat !== undefined &&
+    timeFormat !== "system" &&
+    timeFormat !== "12h" &&
+    timeFormat !== "24h"
+  ) {
+    return null;
+  }
+  // Absent or "system" both mean the language default; only an explicit
+  // 12h/24h choice is persisted (backward-compatible: older files without
+  // the field keep validating and loading exactly as before).
+  const timePreference: Pick<UiPrefs, "timeFormat"> =
+    timeFormat === undefined || timeFormat === "system" ? {} : { timeFormat };
   const language = v["language"];
-  if (language === "system") return { language: "system", theme, ...soundPreference };
+  if (language === "system")
+    return { language: "system", theme, ...soundPreference, ...timePreference };
   if (typeof language !== "string") return null;
   const code =
     language
@@ -51,7 +77,7 @@ export function normalizeUiPrefs(value: unknown): UiPrefs | null {
       .toLowerCase()
       .split(/[-_.@]/)[0] ?? "";
   if (code === "" || normalizeLocale(code) !== code) return null;
-  return { language: code, theme, ...soundPreference };
+  return { language: code, theme, ...soundPreference, ...timePreference };
 }
 
 function prefsFile(dir: string): string {
