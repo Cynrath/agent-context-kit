@@ -13,6 +13,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -71,6 +72,7 @@ public sealed class SettingsSnapshot {
     public Dictionary<string, string> categories { get; set; }
     public string defaultCwd { get; set; }
     public bool defaultCwdValid { get; set; }
+    public List<string> recentCwds { get; set; }
     public TunnelProfileRow tunnelProfile { get; set; }
     public bool tunnelProfileValid { get; set; }
     public string transport { get; set; }
@@ -114,6 +116,87 @@ internal static class SettingsTheme {
     }
 }
 
+// Windows Shell common-item dialog (IFileDialog + FOS_PICKFOLDERS).
+ // Keeps the existing .NET Framework/C# 5 build dependency-free.
+internal static class ExplorerFolderPicker {
+    [ComImport, Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface ShellItem {
+        void BindToHandler(IntPtr bindContext, ref Guid handler, ref Guid iid, out IntPtr result);
+        void GetParent(out ShellItem parent);
+        void GetDisplayName(uint kind, [MarshalAs(UnmanagedType.LPWStr)] out string name);
+        void GetAttributes(uint mask, out uint attributes);
+        void Compare(ShellItem item, uint hint, out int order);
+    }
+
+    [ComImport, Guid("42F85136-DB7E-439C-85F1-E4075D135FC8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface FileDialog {
+        [PreserveSig] int Show(IntPtr owner);
+        void SetFileTypes(uint count, IntPtr types);
+        void SetFileTypeIndex(uint index);
+        void GetFileTypeIndex(out uint index);
+        void Advise(IntPtr events, out uint cookie);
+        void Unadvise(uint cookie);
+        void SetOptions(uint options);
+        void GetOptions(out uint options);
+        void SetDefaultFolder(ShellItem folder);
+        void SetFolder(ShellItem folder);
+        void GetFolder(out ShellItem folder);
+        void GetCurrentSelection(out ShellItem item);
+        void SetFileName([MarshalAs(UnmanagedType.LPWStr)] string name);
+        void GetFileName([MarshalAs(UnmanagedType.LPWStr)] out string name);
+        void SetTitle([MarshalAs(UnmanagedType.LPWStr)] string title);
+        void SetOkButtonLabel([MarshalAs(UnmanagedType.LPWStr)] string text);
+        void SetFileNameLabel([MarshalAs(UnmanagedType.LPWStr)] string text);
+        void GetResult(out ShellItem item);
+        void AddPlace(ShellItem item, uint placement);
+        void SetDefaultExtension([MarshalAs(UnmanagedType.LPWStr)] string extension);
+        void Close(int result);
+        void SetClientGuid(ref Guid guid);
+        void ClearClientData();
+        void SetFilter(IntPtr filter);
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    static extern int SHCreateItemFromParsingName(
+        [MarshalAs(UnmanagedType.LPWStr)] string path, IntPtr bindContext,
+        ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out ShellItem item);
+
+    internal static string Pick(IntPtr owner, string title, string start, int purpose) {
+        FileDialog dialog = null;
+        ShellItem initial = null;
+        ShellItem selected = null;
+        try {
+            dialog = (FileDialog)Activator.CreateInstance(Type.GetTypeFromCLSID(
+                new Guid("DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7")));
+            // Different stable client identities keep Shell recent-folder state
+            // separate for workspace, default cwd, tunnel root and tunnel cwd.
+            Guid client = new Guid(0x6c731209, 0x37e1, 0x4bfd, 0x81, 0x43, 0xa5, 0x1d, 0x18, 0x61, 0x55, (byte)purpose);
+            dialog.SetClientGuid(ref client);
+            uint opts;
+            dialog.GetOptions(out opts);
+            // NOCHANGEDIR | PICKFOLDERS | FORCEFILESYSTEM | PATHMUSTEXIST.
+            dialog.SetOptions(opts | 0x8u | 0x20u | 0x40u | 0x800u);
+            dialog.SetTitle(title);
+            if (!string.IsNullOrEmpty(start) && System.IO.Directory.Exists(start)) {
+                Guid iid = typeof(ShellItem).GUID;
+                if (SHCreateItemFromParsingName(start, IntPtr.Zero, ref iid, out initial) >= 0 && initial != null)
+                    dialog.SetFolder(initial);
+            }
+            int hr = dialog.Show(owner);
+            if (hr == unchecked((int)0x800704C7)) return null; // user cancelled
+            Marshal.ThrowExceptionForHR(hr);
+            dialog.GetResult(out selected);
+            string path;
+            selected.GetDisplayName(0x80058000u, out path); // SIGDN_FILESYSPATH
+            return System.IO.Directory.Exists(path) ? path : null;
+        } finally {
+            if (selected != null) Marshal.ReleaseComObject(selected);
+            if (initial != null) Marshal.ReleaseComObject(initial);
+            if (dialog != null) Marshal.ReleaseComObject(dialog);
+        }
+    }
+}
+
 internal sealed class SettingsForm : Form {
     readonly SettingsSnapshot snap;
     readonly Dictionary<string, string> strings;
@@ -142,6 +225,8 @@ internal sealed class SettingsForm : Form {
     Button tunnelCwdBrowseBtn;
     Button tunnelConnectBtn;
     Button tunnelDisconnectBtn;
+    bool lifecycleBusy;
+    bool tunnelBusy;
     readonly object respLock = new object();
     Dictionary<string, string> responses = new Dictionary<string, string>();
     bool readerStarted;
@@ -239,6 +324,8 @@ internal sealed class SettingsForm : Form {
         AcceptButton = save;
         CancelButton = cancel;
         SettingsTheme.Apply(this, useDark, useHigh);
+        SyncWorkspaceChoices();
+        UpdateActionButtons();
         Shown += (o, e) => {
             WasShown = true;
             Activate();
@@ -550,14 +637,14 @@ internal sealed class SettingsForm : Form {
     }
 
     void BrowseTunnelRoot() {
-        string picked = PickFolder(string.IsNullOrEmpty(tunnelRootBox.Text) ? null : tunnelRootBox.Text);
+        string picked = PickFolder(string.IsNullOrEmpty(tunnelRootBox.Text) ? null : tunnelRootBox.Text, 3);
         if (string.IsNullOrEmpty(picked)) return;
         if (!tunnelRootBox.Items.Contains(picked)) tunnelRootBox.Items.Add(picked);
         tunnelRootBox.Text = picked;
     }
 
     void BrowseTunnelCwd() {
-        string picked = PickFolder(string.IsNullOrEmpty(tunnelCwdBox.Text) ? null : tunnelCwdBox.Text);
+        string picked = PickFolder(string.IsNullOrEmpty(tunnelCwdBox.Text) ? null : tunnelCwdBox.Text, 4);
         if (string.IsNullOrEmpty(picked)) return;
         if (!tunnelCwdBox.Items.Contains(picked)) tunnelCwdBox.Items.Add(picked);
         tunnelCwdBox.Text = picked;
@@ -572,8 +659,9 @@ internal sealed class SettingsForm : Form {
         SetLifecycleBusy(true);
         SetTunnelBusy(true);
         SetMessage("");
+        Dictionary<string, object> profile = op == "tunnel-connect" ? CollectTunnelProfile() : null;
         Thread worker = new Thread(delegate() {
-            LifecycleRequest(op);
+            LifecycleRequest(op, profile);
             try {
                 if (!IsDisposed) Invoke(new Action(delegate { SetTunnelBusy(false); }));
             } catch { try { SetTunnelBusy(false); } catch { } }
@@ -583,11 +671,10 @@ internal sealed class SettingsForm : Form {
     }
 
     void SetTunnelBusy(bool busy) {
-        try {
-            if (tunnelConnectBtn != null && !tunnelConnectBtn.IsDisposed) tunnelConnectBtn.Enabled = !busy;
-            if (tunnelDisconnectBtn != null && !tunnelDisconnectBtn.IsDisposed) tunnelDisconnectBtn.Enabled = !busy;
-        } catch { }
+        tunnelBusy = busy;
+        UpdateActionButtons();
     }
+
     string BrokerText() {
         return (snap.brokerDir ?? "") + " · " + snap.pending + " " + T("Bekleyen onaylar").ToLowerInvariant();
     }
@@ -684,10 +771,34 @@ internal sealed class SettingsForm : Form {
     }
 
     void SetLifecycleBusy(bool busy) {
-        Button[] buttons = new Button[] { startBtn, stopBtn, restartBtn, refreshBtn, quitBtn };
-        foreach (Button c in buttons) {
-            if (c != null) c.Enabled = !busy;
-        }
+        lifecycleBusy = busy;
+        UpdateActionButtons();
+    }
+
+    void StyleAction(Button button, bool enabled, Color activeColor) {
+        if (button == null || button.IsDisposed) return;
+        button.Enabled = enabled;
+        if (useHigh) return;
+        button.FlatStyle = FlatStyle.Flat;
+        button.FlatAppearance.BorderSize = 0;
+        button.UseVisualStyleBackColor = false;
+        button.BackColor = enabled ? activeColor : (useDark ? Color.FromArgb(55, 57, 59) : Color.FromArgb(230, 230, 230));
+        button.ForeColor = enabled ? Color.White : (useDark ? Color.FromArgb(155, 155, 155) : Color.FromArgb(100, 100, 100));
+    }
+
+    void UpdateActionButtons() {
+        bool idle = !lifecycleBusy && !tunnelBusy;
+        bool connecting = snap.transport == "starting";
+        bool connected = snap.transport == "running";
+        Color green = Color.FromArgb(16, 112, 69);
+        Color red = Color.FromArgb(177, 45, 54);
+        StyleAction(startBtn, idle && !snap.running, green);
+        StyleAction(stopBtn, idle && snap.running, red);
+        if (restartBtn != null) restartBtn.Enabled = idle && snap.running;
+        if (refreshBtn != null) refreshBtn.Enabled = idle;
+        if (quitBtn != null) quitBtn.Enabled = idle;
+        StyleAction(tunnelConnectBtn, idle && snap.ready && !connected && !connecting, green);
+        StyleAction(tunnelDisconnectBtn, idle && (connected || connecting), red);
     }
 
     void SetMessage(string text) {
@@ -715,10 +826,13 @@ internal sealed class SettingsForm : Form {
         }
     }
 
-    void LifecycleRequest(string op) {
+    void LifecycleRequest(string op, Dictionary<string, object> profile = null) {
         string id = Guid.NewGuid().ToString("N");
         try {
-            Console.WriteLine("{\"request\":{\"id\":\"" + id + "\",\"op\":\"" + op + "\"}}");
+            var request = new Dictionary<string, object> { { "id", id }, { "op", op } };
+            if (profile != null) request["profile"] = profile;
+            var envelope = new Dictionary<string, object> { { "request", request } };
+            Console.WriteLine(new JavaScriptSerializer().Serialize(envelope));
             Console.Out.Flush();
         } catch {
             FinishLifecycle(T("Yerel işlem başarısız"));
@@ -805,6 +919,11 @@ internal sealed class SettingsForm : Form {
                 if (brokerValue != null && !brokerValue.IsDisposed) brokerValue.Text = BrokerText();
                 if (snapDoc.TryGetValue("rules", out v)) ReplaceRules(v as System.Collections.ArrayList);
                 if (snapDoc.TryGetValue("approvals", out v)) ReplaceApprovals(v as System.Collections.ArrayList);
+                if (snapDoc.TryGetValue("recentCwds", out v)) {
+                    snap.recentCwds = new List<string>();
+                    var recent = v as System.Collections.ArrayList;
+                    if (recent != null) foreach (object entry in recent) if (entry is string) snap.recentCwds.Add((string)entry);
+                }
                 if (snapDoc.TryGetValue("workspaces", out v)) ReplaceWorkspaces(v as System.Collections.ArrayList);
                 if (snapDoc.TryGetValue("unknownDecision", out v)) ApplyUnknown(v as string);
                 if (snapDoc.TryGetValue("externalApproval", out v) && v is bool) ApplyExternal((bool)v);
@@ -873,25 +992,74 @@ internal sealed class SettingsForm : Form {
     void ReplaceWorkspaces(System.Collections.ArrayList rows) {
         if (workspacesView == null || workspacesView.IsDisposed || rows == null) return;
         workspacesView.Items.Clear();
-        if (defaultCwdBox != null && !defaultCwdBox.IsDisposed) {
-            string keep = defaultCwdBox.Text;
-            defaultCwdBox.Items.Clear();
-            defaultCwdBox.Items.Add("");
-            defaultCwdBox.Text = "";
-            foreach (object o in rows) {
-                string w = o as string;
-                if (string.IsNullOrEmpty(w)) continue;
-                workspacesView.Items.Add(new ListViewItem(new string[] { w }) { Tag = w });
-                if (!defaultCwdBox.Items.Contains(w)) defaultCwdBox.Items.Add(w);
-            }
-            if (!string.IsNullOrEmpty(keep) && defaultCwdBox.Items.Contains(keep)) defaultCwdBox.Text = keep;
-            return;
-        }
+        snap.workspaces = new List<string>();
         foreach (object o in rows) {
             string w = o as string;
             if (string.IsNullOrEmpty(w)) continue;
             workspacesView.Items.Add(new ListViewItem(new string[] { w }) { Tag = w });
+            snap.workspaces.Add(w);
         }
+        SyncWorkspaceChoices();
+    }
+
+    static bool UnderRoot(string root, string candidate) {
+        if (string.IsNullOrWhiteSpace(root) || string.IsNullOrWhiteSpace(candidate)) return false;
+        try {
+            string r = System.IO.Path.GetFullPath(root).TrimEnd('\\', '/');
+            string c = System.IO.Path.GetFullPath(candidate).TrimEnd('\\', '/');
+            return string.Equals(r, c, StringComparison.OrdinalIgnoreCase) ||
+                c.StartsWith(r + System.IO.Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+        } catch { return false; }
+    }
+
+    static bool WithinAny(List<string> roots, string candidate) {
+        foreach (string root in roots) if (UnderRoot(root, candidate)) return true;
+        return false;
+    }
+
+    static void AddChoice(ComboBox box, string value) {
+        if (box == null || string.IsNullOrWhiteSpace(value)) return;
+        foreach (object existing in box.Items)
+            if (string.Equals(existing as string, value, StringComparison.OrdinalIgnoreCase)) return;
+        box.Items.Add(value);
+    }
+
+    static void FillChoices(ComboBox box, List<string> choices, string keep) {
+        if (box == null || box.IsDisposed) return;
+        box.BeginUpdate();
+        try {
+            box.Items.Clear();
+            box.Items.Add("");
+            foreach (string choice in choices) AddChoice(box, choice);
+            AddChoice(box, keep);
+            box.Text = keep ?? "";
+        } finally { box.EndUpdate(); }
+    }
+
+    // These are draft UI choices only. Node still validates real paths, explicit
+    // root consent and current authorization before any save or connection.
+    void SyncWorkspaceChoices(string preferred = null) {
+        if (workspacesView == null) return;
+        var roots = new List<string>();
+        foreach (ListViewItem item in workspacesView.Items)
+            if (!string.IsNullOrEmpty(item.Text)) roots.Add(item.Text);
+        var cwdChoices = new List<string>(roots);
+        foreach (string recent in snap.recentCwds ?? new List<string>())
+            if (WithinAny(roots, recent) && System.IO.Directory.Exists(recent)) cwdChoices.Add(recent);
+        string cwd = defaultCwdBox != null ? defaultCwdBox.Text : null;
+        if (!WithinAny(roots, cwd)) cwd = null;
+        if (cwd == null && WithinAny(roots, preferred)) cwd = preferred;
+        FillChoices(defaultCwdBox, cwdChoices, cwd);
+        string rootChoice = tunnelRootBox != null ? tunnelRootBox.Text : null;
+        if (!WithinAny(roots, rootChoice)) rootChoice = null;
+        if (rootChoice == null && WithinAny(roots, preferred)) rootChoice = preferred;
+        FillChoices(tunnelRootBox, roots, rootChoice);
+        string tunnelCwd = tunnelCwdBox != null ? tunnelCwdBox.Text : null;
+        if (!UnderRoot(rootChoice, tunnelCwd)) tunnelCwd = rootChoice;
+        var tunnelChoices = new List<string>();
+        foreach (string choice in cwdChoices)
+            if (UnderRoot(rootChoice, choice)) tunnelChoices.Add(choice);
+        FillChoices(tunnelCwdBox, tunnelChoices, tunnelCwd);
     }
 
     void ApplyUnknown(string u) {
@@ -985,11 +1153,12 @@ internal sealed class SettingsForm : Form {
         var page = new TabPage(T("İzinler")) { Tag = "permissions", Padding = new Padding(12) };
         // Root grid owns every row so no box overlays another: workspace
         // group, category group, rules list (remaining space), editor, info.
-        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, AutoScroll = true };
+        var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
+        var root = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 1, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 150));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         root.Controls.Add(BuildWorkspaceGroup(), 0, 0);
@@ -1004,7 +1173,7 @@ internal sealed class SettingsForm : Form {
         }
         rulesView.ItemChecked += (o, e) => { /* applied on save */ };
         rulesView.SelectedIndexChanged += (o, e) => FillRuleEditor();
-        root.Controls.Add(rulesView, 0, 2);
+        root.Controls.Add(rulesView, 0, 3);
         // Editor row: pattern stretches, the rest sizes to content. Explicit
         // column styles plus Dock.Top/GrowAndShrink keep every control inside
         // the row at any page size (the old Dock.Fill + style-less grid
@@ -1033,7 +1202,7 @@ internal sealed class SettingsForm : Form {
         editorPanel.Controls.Add(addRuleBtn, 3, 0);
         editorPanel.Controls.Add(updateRuleBtn, 4, 0);
         editorPanel.Controls.Add(delRuleBtn, 5, 0);
-        root.Controls.Add(editorPanel, 0, 3);
+        root.Controls.Add(editorPanel, 0, 2);
         string cwdNote = string.IsNullOrEmpty(snap.defaultCwd)
             ? T("Yok")
             : (snap.defaultCwdValid ? snap.defaultCwd : snap.defaultCwd + " (" + T("Kontrol ediliyor") + ")");
@@ -1042,7 +1211,8 @@ internal sealed class SettingsForm : Form {
             ReadOnly = true, BorderStyle = BorderStyle.FixedSingle, Multiline = true, Height = 80, Dock = DockStyle.Top, ScrollBars = ScrollBars.Vertical
         };
         root.Controls.Add(infoBox, 0, 4);
-        page.Controls.Add(root);
+        scroll.Controls.Add(root);
+        page.Controls.Add(scroll);
         return page;
     }
 
@@ -1160,14 +1330,12 @@ internal sealed class SettingsForm : Form {
         categoryPanel.Controls.Add(box, 1, row);
     }
 
-    string PickFolder(string start) {
-        using (var dlg = new FolderBrowserDialog()) {
-            dlg.Description = T("Mutlak dizin yolu");
-            dlg.ShowNewFolderButton = false;
-            try {
-                if (!string.IsNullOrEmpty(start) && System.IO.Directory.Exists(start)) dlg.SelectedPath = start;
-            } catch { }
-            return dlg.ShowDialog(this) == DialogResult.OK ? (dlg.SelectedPath ?? "") : null;
+    string PickFolder(string start, int purpose = 1) {
+        try {
+            return ExplorerFolderPicker.Pick(Handle, T("Mutlak dizin yolu"), start, purpose);
+        } catch {
+            MessageBox.Show(this, T("Yerel işlem başarısız"), T("Mutlak dizin yolu"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return null;
         }
     }
 
@@ -1178,13 +1346,22 @@ internal sealed class SettingsForm : Form {
             if (string.Equals(item.Text, picked, StringComparison.OrdinalIgnoreCase)) {
                 workspacesView.SelectedItems.Clear();
                 item.Selected = true;
+                item.Focused = true;
+                item.EnsureVisible();
                 workspacesView.Focus();
+                SyncWorkspaceChoices(picked);
                 return;
             }
         }
         var added = new ListViewItem(new string[] { picked }) { Tag = picked };
         workspacesView.Items.Add(added);
-        if (!defaultCwdBox.Items.Contains(picked)) defaultCwdBox.Items.Add(picked);
+        workspacesView.SelectedItems.Clear();
+        added.Selected = true;
+        added.Focused = true;
+        added.EnsureVisible();
+        workspacesView.Focus();
+        SyncWorkspaceChoices(picked);
+        newRootsConfirmBox.Checked = false;
     }
 
     void EditWorkspace() {
@@ -1195,26 +1372,29 @@ internal sealed class SettingsForm : Form {
         foreach (ListViewItem other in workspacesView.Items) {
             if (other != item && string.Equals(other.Text, picked, StringComparison.OrdinalIgnoreCase)) return;
         }
-        string old = item.Text;
+        if (string.Equals(item.Text, picked, StringComparison.OrdinalIgnoreCase)) return;
         item.Text = picked;
         item.Tag = picked;
-        if (!defaultCwdBox.Items.Contains(picked)) defaultCwdBox.Items.Add(picked);
-        if (string.Equals(defaultCwdBox.Text, old, StringComparison.OrdinalIgnoreCase)) defaultCwdBox.Text = picked;
-        if (string.Equals(defaultCwdBox.Text, old, StringComparison.Ordinal)) defaultCwdBox.Text = picked;
+        SyncWorkspaceChoices(picked);
+        newRootsConfirmBox.Checked = false;
     }
 
     void RemoveWorkspace() {
         if (workspacesView.SelectedItems.Count == 0) return;
-        var item = workspacesView.SelectedItems[0];
-        string removed = item.Text;
-        workspacesView.Items.Remove(item);
-        if (string.Equals(defaultCwdBox.Text, removed, StringComparison.OrdinalIgnoreCase)) defaultCwdBox.Text = "";
+        workspacesView.Items.Remove(workspacesView.SelectedItems[0]);
+        SyncWorkspaceChoices();
     }
 
     void BrowseDefaultCwd() {
-        string picked = PickFolder(string.IsNullOrEmpty(defaultCwdBox.Text) ? null : defaultCwdBox.Text);
+        string picked = PickFolder(string.IsNullOrEmpty(defaultCwdBox.Text) ? null : defaultCwdBox.Text, 2);
         if (string.IsNullOrEmpty(picked)) return;
-        if (!defaultCwdBox.Items.Contains(picked)) defaultCwdBox.Items.Add(picked);
+        var roots = new List<string>();
+        foreach (ListViewItem item in workspacesView.Items) roots.Add(item.Text);
+        if (!WithinAny(roots, picked)) {
+            MessageBox.Show(this, T("Yetkili proje kökü"), T("Mutlak dizin yolu"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        AddChoice(defaultCwdBox, picked);
         defaultCwdBox.Text = picked;
     }
 
@@ -1337,6 +1517,17 @@ internal sealed class SettingsForm : Form {
         return page;
     }
 
+    Dictionary<string, object> CollectTunnelProfile() {
+        string name = (tunnelNameBox.Text ?? "").Trim();
+        string root = (tunnelRootBox.Text ?? "").Trim();
+        string cwd = (tunnelCwdBox.Text ?? "").Trim();
+        return new Dictionary<string, object> {
+            { "profile", name.Length == 0 ? "local-readonly" : name },
+            { "root", root.Length == 0 ? null : root },
+            { "cwd", cwd.Length == 0 ? null : cwd }
+        };
+    }
+
     public string CollectResult() {
         var ser = new JavaScriptSerializer();
         var rules = new List<RuleRow>();
@@ -1383,32 +1574,7 @@ internal sealed class SettingsForm : Form {
         } catch { }
         bool confirmed = false;
         try { if (newRootsConfirmBox != null) confirmed = newRootsConfirmBox.Checked; } catch { }
-        object tunnelRoot = null;
-        try {
-            if (tunnelRootBox != null) {
-                string raw = (tunnelRootBox.Text ?? "").Trim();
-                if (raw.Length > 0) tunnelRoot = raw;
-            }
-        } catch { }
-        object tunnelCwd = null;
-        try {
-            if (tunnelCwdBox != null) {
-                string raw = (tunnelCwdBox.Text ?? "").Trim();
-                if (raw.Length > 0) tunnelCwd = raw;
-            }
-        } catch { }
-        string tunnelName = "local-readonly";
-        try {
-            if (tunnelNameBox != null) {
-                string raw = (tunnelNameBox.Text ?? "").Trim();
-                if (raw.Length > 0) tunnelName = raw;
-            }
-        } catch { }
-        var tunnelProf = new Dictionary<string, object> {
-            { "profile", tunnelName },
-            { "root", tunnelRoot },
-            { "cwd", tunnelCwd }
-        };
+        var tunnelProf = CollectTunnelProfile();
         var result = new Dictionary<string, object> {
             { "action", "save" },
             { "autostart", autostartBox.Checked },
@@ -1436,6 +1602,28 @@ internal sealed class SettingsForm : Form {
         return "ask";
     }
 
+    bool ValidateActionStates() {
+        bool running = snap.running, ready = snap.ready;
+        string transport = snap.transport;
+        try {
+            snap.running = true; snap.ready = true; snap.transport = "stopped";
+            UpdateActionButtons();
+            if (startBtn.Enabled || !stopBtn.Enabled || !restartBtn.Enabled || !tunnelConnectBtn.Enabled || tunnelDisconnectBtn.Enabled) return false;
+            snap.transport = "running";
+            UpdateActionButtons();
+            if (tunnelConnectBtn.Enabled || !tunnelDisconnectBtn.Enabled) return false;
+            snap.running = false; snap.ready = false; snap.transport = "stopped";
+            UpdateActionButtons();
+            if (!startBtn.Enabled || stopBtn.Enabled || restartBtn.Enabled || tunnelConnectBtn.Enabled || tunnelDisconnectBtn.Enabled) return false;
+            SetLifecycleBusy(true);
+            if (startBtn.Enabled || stopBtn.Enabled || refreshBtn.Enabled || tunnelConnectBtn.Enabled || tunnelDisconnectBtn.Enabled) return false;
+            return true;
+        } finally {
+            snap.running = running; snap.ready = ready; snap.transport = transport;
+            SetLifecycleBusy(false);
+        }
+    }
+
     public bool ValidateLayout() {
         if (tabs.TabPages.Count != 4) return false;
         foreach (TabPage p in tabs.TabPages) { if (p.Controls.Count == 0) return false; }
@@ -1451,6 +1639,7 @@ internal sealed class SettingsForm : Form {
         if (themeBox.Bounds.Width <= 0 || themeBox.Bounds.Height <= 0) return false;
         if (startBtn == null || stopBtn == null || restartBtn == null || refreshBtn == null || quitBtn == null) return false;
         if (lifecycleMessage == null || connValue == null || brokerValue == null || nativeValue == null) return false;
+        if (!ValidateActionStates()) return false;
         Button[] life = new Button[] { startBtn, stopBtn, restartBtn, refreshBtn, quitBtn };
         foreach (Button b in life) {
             if (b.Bounds.Width <= 0 || b.Bounds.Height <= 0) return false;

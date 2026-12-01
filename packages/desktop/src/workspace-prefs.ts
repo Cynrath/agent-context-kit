@@ -21,6 +21,7 @@ import { type Access, validateRoot, within } from "@cynrath/ackit-local-tools";
 export const WORKSPACE_PREFS_FILE = "workspace-prefs.json";
 
 const MAX_PREFS_BYTES = 4096;
+const MAX_RECENT_CWDS = 8;
 
 function prefsFile(dir: string): string {
   return path.join(dir, WORKSPACE_PREFS_FILE);
@@ -81,7 +82,47 @@ export function loadWorkspaceCwd(dir: string): string | null {
   }
 }
 
-async function writePrefs(dir: string, value: { defaultCwd: string | null }): Promise<void> {
+/** Recent selections are hints only, never authorization. Read old documents too. */
+function loadRecentCwds(dir: string): string[] {
+  try {
+    const file = prefsFile(dir);
+    const st = lstatSync(file);
+    if (!st.isFile() || st.isSymbolicLink() || st.size > MAX_PREFS_BYTES) return [];
+    const value = JSON.parse(readFileSync(file, "utf8")) as { recentCwds?: unknown };
+    if (!Array.isArray(value?.recentCwds)) return [];
+    return value.recentCwds
+      .filter((entry): entry is string => typeof entry === "string" && path.isAbsolute(entry))
+      .slice(0, MAX_RECENT_CWDS);
+  } catch {
+    return [];
+  }
+}
+
+/** Revalidate history against the current workspace boundary before display. */
+export async function resolveRecentCwds(
+  dir: string,
+  env: NodeJS.ProcessEnv,
+  access: Access,
+): Promise<string[]> {
+  const recent: string[] = [];
+  for (const raw of [loadWorkspaceCwd(dir), ...loadRecentCwds(dir)]) {
+    if (raw === null) continue;
+    const canonical = await canonicalWorkspaceDir(env, raw).catch(() => null);
+    if (canonical === null || !insideRoots(canonical, access.workspaces)) continue;
+    if (!recent.some((entry) => samePath(entry, canonical))) recent.push(canonical);
+    if (recent.length === MAX_RECENT_CWDS) break;
+  }
+  return recent;
+}
+
+async function writePrefs(
+  dir: string,
+  value: { defaultCwd: string | null; recentCwds: string[] },
+): Promise<void> {
+  while (Buffer.byteLength(JSON.stringify(value), "utf8") > MAX_PREFS_BYTES) {
+    if (value.recentCwds.length === 0) throw new Error("Workspace preference exceeds size limit");
+    value.recentCwds.pop();
+  }
   await mkdir(dir, { recursive: true, mode: 0o700 });
   const file = prefsFile(dir);
   const tmp = `${file}.tmp-${randomBytes(6).toString("hex")}`;
@@ -104,7 +145,7 @@ export async function saveWorkspaceCwd(
   raw: string | null,
 ): Promise<string | null> {
   if (raw === null) {
-    await writePrefs(dir, { defaultCwd: null });
+    await writePrefs(dir, { defaultCwd: null, recentCwds: await resolveRecentCwds(dir, env, access) });
     return null;
   }
   if (typeof raw !== "string") throw new Error("Invalid default working directory");
@@ -112,7 +153,11 @@ export async function saveWorkspaceCwd(
   if (!insideRoots(canonical, access.workspaces)) {
     throw new Error("Default working directory is outside authorized roots");
   }
-  await writePrefs(dir, { defaultCwd: canonical });
+  const recentCwds = [
+    canonical,
+    ...(await resolveRecentCwds(dir, env, access)).filter((entry) => !samePath(entry, canonical)),
+  ].slice(0, MAX_RECENT_CWDS);
+  await writePrefs(dir, { defaultCwd: canonical, recentCwds });
   return canonical;
 }
 

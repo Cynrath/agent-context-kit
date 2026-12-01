@@ -8,7 +8,11 @@ import {
   type SettingsResult,
   settingsSnapshot,
 } from "../../../packages/desktop/src/settings-ui.js";
-import { loadWorkspaceCwd } from "../../../packages/desktop/src/workspace-prefs.js";
+import {
+  loadWorkspaceCwd,
+  resolveRecentCwds,
+  saveWorkspaceCwd,
+} from "../../../packages/desktop/src/workspace-prefs.js";
 
 function scratchRoot(): string {
   // Policy roots reject home-nested paths by design (and on Windows the
@@ -72,6 +76,26 @@ describe("ackit desktop workspace and permission settings", () => {
       decisions: [],
     };
   }
+
+  it("remembers valid working-directory choices without granting revoked roots", async () => {
+    const first = await authorizeRoot("recent-first");
+    const second = await authorizeRoot("recent-second");
+    const access = {
+      version: 1 as const,
+      unknown: "ask" as const,
+      workspaces: [first, second],
+      external_approval: true,
+    };
+    await saveWorkspaceCwd(stateDir, localEnv, access, first);
+    await saveWorkspaceCwd(stateDir, localEnv, access, second);
+    await saveWorkspaceCwd(stateDir, localEnv, access, first);
+    expect(await resolveRecentCwds(stateDir, localEnv, access)).toEqual([first, second]);
+    const revoked = { ...access, workspaces: [second] };
+    expect(await resolveRecentCwds(stateDir, localEnv, revoked)).toEqual([second]);
+    await saveWorkspaceCwd(stateDir, localEnv, revoked, null);
+    expect(loadWorkspaceCwd(stateDir)).toBeNull();
+    expect(await resolveRecentCwds(stateDir, localEnv, revoked)).toEqual([second]);
+  });
 
   it("carries workspaces, unknown decision, categories and default cwd in the snapshot", async () => {
     const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");

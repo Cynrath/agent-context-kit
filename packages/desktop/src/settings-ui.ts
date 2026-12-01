@@ -41,6 +41,7 @@ import {
   canonicalWorkspaceDir,
   loadWorkspaceCwd,
   resolveDefaultCwd,
+  resolveRecentCwds,
   saveWorkspaceCwd,
 } from "./workspace-prefs.js";
 
@@ -74,6 +75,7 @@ export type SettingsSnapshot = {
   defaultCwd: string | null;
   /** False when the stored default no longer resolves inside authorized roots. */
   defaultCwdValid: boolean;
+  recentCwds?: string[];
   /** Stored tunnel connection profile (null = none set; never connects by itself). */
   tunnelProfile: { profile: string; root: string | null; cwd: string | null } | null;
   /** False when the stored profile no longer validates against current roots. */
@@ -229,6 +231,7 @@ export async function settingsSnapshot(
     categories: categoryMap,
     defaultCwd: resolvedCwd.cwd,
     defaultCwdValid: resolvedCwd.valid,
+    recentCwds: access === null ? [] : await resolveRecentCwds(p.stateDir, env, access),
     tunnelProfile: resolvedProfile.profile,
     tunnelProfileValid: resolvedProfile.valid,
     rules: rules.map((r) => ({
@@ -653,7 +656,7 @@ export function launchSettingsForm(options: LaunchSettingsOptions): { opened: bo
         if (id !== null) respond({ response: { id, ok: false, message } });
       };
       if (req === null || typeof req !== "object" || Array.isArray(req)) return;
-      const { id, op } = req as { id?: unknown; op?: unknown };
+      const { id, op, profile } = req as { id?: unknown; op?: unknown; profile?: unknown };
       if (typeof id !== "string" || id.length === 0 || id.length > 64) return;
       if (
         op !== "start" &&
@@ -680,6 +683,13 @@ export function launchSettingsForm(options: LaunchSettingsOptions): { opened: bo
           });
           respond({ response: { id, ok: true, message: "", snapshot: fresh } });
           return;
+        }
+        if (op === "tunnel-connect" && profile !== undefined) {
+          // Connect uses the visible selection, but never grants a root.
+          // Validate and persist only this profile before the controller
+          // revalidates it against current authorization and connects.
+          const access = await loadAccess(env);
+          await saveTunnelProfile(paths.stateDir, env, access, profile);
         }
         const done = await act(op);
         respond({ response: { id, ok: true, message: done.message, state: done.state } });
