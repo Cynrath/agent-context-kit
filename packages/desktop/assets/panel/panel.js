@@ -155,6 +155,27 @@ const extra = {
     "Delete the stored connection credential?",
     "Gespeicherten Verbindungsschlüssel löschen?",
   ],
+  "Yalnızca bu cihazdaki Windows kasasındaki kayıt silinir.": [
+    "Only the record in the Windows vault on this device is deleted.",
+    "Nur der Eintrag im Windows-Tresor auf diesem Gerät wird gelöscht.",
+  ],
+  "Silme sonrası bağlanmak için anahtarı yeniden girmen gerekir.": [
+    "After deletion you must re-enter the key to connect.",
+    "Nach dem Löschen muss der Schlüssel zum Verbinden erneut eingegeben werden.",
+  ],
+  "Uzak tarafta hiçbir şey iptal edilmez.": [
+    "Nothing is revoked on the remote side.",
+    "Auf der Remote-Seite wird nichts widerrufen.",
+  ],
+  "Çalışma alanları ve izin dosyaları aynen kalır.": [
+    "Workspace and permission files stay untouched.",
+    "Arbeitsbereiche und Berechtigungsdateien bleiben unverändert.",
+  ],
+  "Onay cümlesini aynen yazın:": [
+    "Type the confirmation phrase exactly:",
+    "Bestätigungssatz exakt eingeben:",
+  ],
+  "Onay cümlesi": ["Confirmation phrase", "Bestätigungssatz"],
   "ACKit tamamen kapatılsın mı?": ["Quit ACKit completely?", "ACKit vollständig beenden?"],
   read: ["Read", "Lesen"],
   write: ["Write", "Schreiben"],
@@ -164,6 +185,41 @@ const extra = {
   allow: ["Allow", "Erlauben"],
   ask: ["Ask", "Nachfragen"],
   deny: ["Deny", "Ablehnen"],
+  // Phase-2 logs/audit (task-5): Turkish keys with EN/DE fallbacks. Catalog
+  // keys (Şiddet/Kaynak/Kayıtları temizle/Arama/Yenile/Vazgeç/Sil) resolve via
+  // state.ui.strings first; T() falls back here, then to the key itself.
+  Kayıtlar: ["Logs", "Protokolle"],
+  "Sistem ve yaşam döngüsü kayıtları. UTC saklanır, yerel saatle gösterilir.": [
+    "System and lifecycle diagnostics. Stored as UTC, shown in local time.",
+    "System- und Lifecycle-Diagnose. Als UTC gespeichert, in Ortszeit angezeigt.",
+  ],
+  "İzin ve onay sonuçları ile kapsam değişiklikleri. Bekleyen onaylar ayrı listededir.": [
+    "Permission and approval outcomes with scope changes. Pending approvals are listed separately.",
+    "Berechtigungs- und Freigabeergebnisse mit Bereichsänderungen. Ausstehende Freigaben stehen separat.",
+  ],
+  Olay: ["Event", "Ereignis"],
+  Sonuç: ["Outcome", "Ergebnis"],
+  "Başlangıç tarihi": ["From date", "Von-Datum"],
+  "Bitiş tarihi": ["To date", "Bis-Datum"],
+  "Otomatik izle": ["Follow", "Folgen"],
+  "Tüm kayıtları temizle": ["Clear all records", "Alle Protokolle löschen"],
+  Sonraki: ["Next", "Weiter"],
+  "Yükleniyor…": ["Loading…", "Wird geladen…"],
+  "Kayıt bulunamadı.": ["No records found.", "Keine Einträge gefunden."],
+  "Yalnızca görünür sekme yenilendi.": ["Visible tab only.", "Nur sichtbare Registerkarte."],
+  "Son temizleme": ["Last cleared", "Zuletzt gelöscht"],
+  Ayrıntı: ["Details", "Details"],
+  "Bu işlem geri alınamaz. Denetim kanıtı gerekiyorsa önce dışa aktarın.": [
+    "This cannot be undone. Export audit evidence first if you need it.",
+    "Dies kann nicht rückgängig gemacht werden. Bei Bedarf zuerst Nachweise exportieren.",
+  ],
+  "Onay için ifadeyi yazın": ["Type the phrase to confirm", "Zum Bestätigen den Satz eingeben"],
+  "Kayıtlar temizlendi.": ["Records cleared.", "Protokolle gelöscht."],
+  "Kayıt okuma başarısız": ["Log read failed", "Protokolllesen fehlgeschlagen"],
+  "Temizleme başlatılamadı": ["Clear could not start", "Löschen konnte nicht gestartet werden"],
+  "Temizleme başarısız": ["Clear failed", "Löschen fehlgeschlagen"],
+  Sayfa: ["Page", "Seite"],
+  "Bozuk satır": ["corrupt lines skipped", "übersprungene defekte Zeilen"],
 };
 const turkish = {
   read: "Okuma",
@@ -766,7 +822,8 @@ function renderApprovals(current) {
     list.append(row);
   }
   if (!list.children.length) list.append(node("p", T("Bekleyen işlem yok."), "muted"));
-  $("audit-log").textContent = (current.audit ?? []).join("\n");
+  // Phase-2: audit entries render on the Audit page via `audit-read`
+  // (renderAuditList); the snapshot `audit` preview stays unused here.
 }
 function renderPreferences() {
   choices(
@@ -916,6 +973,13 @@ async function init() {
       statusView(current);
       renderApprovals(current);
       renderProduct(current.productUpdate);
+      // Phase-2 logs/audit (task-5): visible-tab-only polling. The snapshot
+      // never carries entries; a quiet tail refresh runs only for the open
+      // Logs/Audit tab while the document is visible. Errors toast once per
+      // tab visit; leaving the tab resets the guard (no stale suppression).
+      if (!document.hidden && (page === "logs" || page === "audit")) {
+        void refreshVisibleLogsQuiet();
+      }
       // Keep permission/editor baselines until an explicit refresh or save.
       state = {
         ...state,
@@ -958,9 +1022,160 @@ $("connect").addEventListener("click", () => {
   });
 });
 $("forget").addEventListener("click", () => {
-  if (window.confirm(T("Kayıtlı bağlantı anahtarı silinsin mi?")))
-    void run({ op: "forget-credential" });
+  void openForgetFlow();
 });
+// Guarded credential delete (Phase-2): secondary dangerous action behind an
+// accessible modal + typed locale phrase from the same catalog + server
+// single-use challenge. Button stays disabled until the NFC-normalized input
+// exactly matches the expected phrase. Enter confirms only when enabled
+// (otherwise it cancels), backdrop/Esc always cancel. Tokens are never
+// logged; the confirmation input is cleared on every close/submit.
+let forgetChallenge = null;
+function normPhrase(value) {
+  try {
+    return (value ?? "").normalize("NFC");
+  } catch {
+    return String(value ?? "");
+  }
+}
+function forgetExpected() {
+  return forgetChallenge?.phrase ?? T("ANAHTARI SİL");
+}
+function syncForgetConfirm() {
+  const input = $("forget-confirm-input");
+  const btn = $("forget-confirm");
+  if (!input || !btn) return;
+  btn.disabled = normPhrase(input.value) !== normPhrase(forgetExpected());
+}
+function openForgetModal(challenge) {
+  forgetChallenge = challenge;
+  const backdrop = $("forget-modal-backdrop");
+  if (!backdrop) return;
+  const expected = $("forget-expected");
+  if (expected) expected.textContent = forgetExpected();
+  const input = $("forget-confirm-input");
+  if (input) {
+    input.value = "";
+    input.disabled = false;
+  }
+  const error = $("forget-error");
+  if (error) {
+    error.textContent = "";
+    error.hidden = true;
+  }
+  syncForgetConfirm();
+  backdrop.hidden = false;
+  if (input && typeof input.focus === "function") {
+    try {
+      input.focus();
+    } catch {
+      /* focus is best-effort */
+    }
+  }
+}
+function closeForgetModal() {
+  forgetChallenge = null;
+  const backdrop = $("forget-modal-backdrop");
+  const input = $("forget-confirm-input");
+  if (input) input.value = "";
+  const error = $("forget-error");
+  if (error) {
+    error.textContent = "";
+    error.hidden = true;
+  }
+  if (backdrop) backdrop.hidden = true;
+}
+async function openForgetFlow() {
+  if (busy || !state?.credentialStored) return;
+  if (["running", "starting"].includes(state.transport ?? "")) {
+    toast(T("Bağlantı yalnızca açık onay ile başlatılır."), "error");
+    return;
+  }
+  setBusy(true);
+  try {
+    const challenge = await action({
+      op: "forget-credential-challenge",
+      language: state.language,
+    });
+    if (!challenge || typeof challenge.challengeId !== "string" || typeof challenge.phrase !== "string") {
+      throw new Error(T("Yerel işlem başarısız"));
+    }
+    openForgetModal(challenge);
+  } catch (error) {
+    toast(error.message, "error");
+  } finally {
+    setBusy(false);
+  }
+}
+async function confirmForgetFlow() {
+  const btn = $("forget-confirm");
+  if (!btn || btn.disabled || busy || !forgetChallenge) return;
+  const input = $("forget-confirm-input");
+  const confirmation = input ? input.value : "";
+  const challengeId = forgetChallenge.challengeId;
+  if (input) input.value = "";
+  setBusy(true);
+  try {
+    await action({ op: "forget-credential", challengeId, confirmation });
+    const next = await requestState();
+    state = next;
+    render();
+    // Success is verified before toasting: the follow-up state must show no
+    // stored credential, otherwise the success path never runs.
+    if (next && next.credentialStored) throw new Error(T("Yerel işlem başarısız"));
+    closeForgetModal();
+    toast(T("Ayarlar kaydedildi."), "success");
+    lastPollError = "";
+  } catch (error) {
+    const message = error.message || T("Yerel işlem başarısız");
+    const box = $("forget-error");
+    if (box) {
+      box.textContent = message;
+      box.hidden = false;
+    }
+    closeForgetModal();
+    toast(message, "error");
+  } finally {
+    setBusy(false);
+  }
+}
+try {
+  const forgetInput = $("forget-confirm-input");
+  if (forgetInput) {
+    forgetInput.addEventListener("input", () => {
+      const box = $("forget-error");
+      if (box) {
+        box.textContent = "";
+        box.hidden = true;
+      }
+      syncForgetConfirm();
+    });
+    forgetInput.addEventListener("keydown", (event) => {
+      if (event?.key === "Enter") {
+        if ($("forget-confirm") && !$("forget-confirm").disabled) void confirmForgetFlow();
+        else closeForgetModal();
+      } else if (event?.key === "Escape") closeForgetModal();
+    });
+  }
+  const forgetOk = $("forget-confirm");
+  if (forgetOk) forgetOk.addEventListener("click", () => void confirmForgetFlow());
+  const forgetCancel = $("forget-cancel");
+  if (forgetCancel) forgetCancel.addEventListener("click", () => closeForgetModal());
+  const forgetBackdrop = $("forget-modal-backdrop");
+  if (forgetBackdrop) {
+    forgetBackdrop.addEventListener("click", (event) => {
+      if (event?.target === forgetBackdrop) closeForgetModal();
+    });
+  }
+  if (typeof document !== "undefined" && document.addEventListener) {
+    document.addEventListener("keydown", (event) => {
+      const backdrop = typeof $ === "function" ? $("forget-modal-backdrop") : null;
+      if (event?.key === "Escape" && backdrop && !backdrop.hidden) closeForgetModal();
+    });
+  }
+} catch {
+  /* modal wiring is best-effort in unit-test sandboxes */
+}
 $("tunnel-root").addEventListener("change", () => {
   $("tunnel-cwd").value = $("tunnel-root").value;
   void patch({ tunnelProfile: profileValue() });
@@ -1068,6 +1283,337 @@ $("pu-rollback").addEventListener("click", () => {
   if (window.confirm(`${T("Önceki sürüme dön")}\n\n${state.productUpdate.previousSlot}`))
     void run({ op: "product-rollback" });
 });
+// Phase-2 logs/audit views + clear (task-5; the credential-delete modal owns
+// the forget-button section — keep this block separate). Bounded 100/page
+// tail reads with search/filters, manual refresh, follow toggle,
+// visible-tab-only polling with per-tab error-guard cleanup, textContent-only
+// rows with expandable details, and per-source clear with typed confirmation
+// + backend challenge. UTC instants render via fmtTime (local timezone).
+const LOGS_PAGE_SIZE = 100;
+const logsUi = { entries: [], page: 1, loading: false, corrupt: 0, truncated: false };
+const auditUi = { entries: [], page: 1, loading: false, corrupt: 0, truncated: false };
+let lastLogsError = "";
+let lastLogsErrorPage = "";
+let clearCtx = null;
+function logsNote(message, tab) {
+  // One toast per failure per tab visit; leaving the tab resets the guard.
+  if (lastLogsError === message && lastLogsErrorPage === tab) return;
+  lastLogsError = message;
+  lastLogsErrorPage = tab;
+  toast(message, "error");
+}
+function logsForget(tab) {
+  if (lastLogsErrorPage === tab || lastLogsErrorPage === "") {
+    lastLogsError = "";
+    lastLogsErrorPage = "";
+  }
+}
+function normalizeClearPhrase(value) {
+  try {
+    return String(value).normalize("NFC");
+  } catch {
+    return String(value);
+  }
+}
+function dateInputToUtc(value, endOfDay) {
+  const raw = String(value || "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return undefined;
+  const time = Date.parse(`${raw}T${endOfDay ? "23:59:59" : "00:00:00"}`);
+  if (!Number.isSafeInteger(time)) return undefined;
+  return new Date(time).toISOString();
+}
+function entryDetailText(entry) {
+  return [
+    `utc: ${entry.utc || "—"}`,
+    `level: ${entry.level || "—"}`,
+    `source: ${entry.source || "—"}`,
+    `event: ${entry.event || "—"}`,
+    ...(entry.outcome ? [`outcome: ${entry.outcome}`] : []),
+    "",
+    entry.message || "",
+  ]
+    .join("\n")
+    .slice(0, 4000);
+}
+function entryRow(entry) {
+  // textContent only — log/audit content never becomes markup.
+  const row = node("button", undefined, "row log-row");
+  row.type = "button";
+  const level = node("span", entry.level || "info", "tag");
+  level.dataset.level = entry.level || "info";
+  row.append(level, node("span", entry.source || "—", "tag"));
+  row.append(node("span", entry.message || entry.event || "—", "log-summary"));
+  row.append(node("span", entry.utc ? fmtTime(entry.utc) : "—", "log-time"));
+  const detail = node("pre", entryDetailText(entry), "log detail");
+  detail.hidden = true;
+  row.append(detail);
+  row.setAttribute("aria-expanded", "false");
+  row.setAttribute("aria-label", `${T("Ayrıntı")}: ${entry.event || entry.source || ""}`);
+  row.addEventListener("click", () => {
+    detail.hidden = !detail.hidden;
+    row.setAttribute("aria-expanded", String(!detail.hidden));
+  });
+  return row;
+}
+function renderPageInto(box, listId, prevId, nextId, pageId, stateId, pillId, followId) {
+  const list = $(listId);
+  list.replaceChildren();
+  const total = box.entries.length;
+  const pages = Math.max(1, Math.ceil(total / LOGS_PAGE_SIZE));
+  if (box.page > pages) box.page = pages;
+  if (box.page < 1) box.page = 1;
+  for (const entry of box.entries.slice(
+    (box.page - 1) * LOGS_PAGE_SIZE,
+    box.page * LOGS_PAGE_SIZE,
+  )) {
+    list.append(entryRow(entry));
+  }
+  $(prevId).disabled = busy || box.page <= 1;
+  $(nextId).disabled = busy || box.page >= pages;
+  $(pageId).textContent = `${T("Sayfa")} ${box.page}/${pages} · ${total}`;
+  if (total === 0 && !box.loading) $(stateId).textContent = T("Kayıt bulunamadı.");
+  else if (total > 0) {
+    const parts = [];
+    if (box.truncated) parts.push("…");
+    if (box.corrupt > 0) parts.push(`${box.corrupt} × ${T("Bozuk satır")}`);
+    $(stateId).textContent = parts.join(" · ");
+  }
+  const follow = $(followId);
+  if (follow) $(pillId).textContent = follow.checked ? T("Otomatik izle") : T("Yenile");
+  renderClearedLine();
+}
+function renderLogList() {
+  renderPageInto(
+    logsUi,
+    "log-list",
+    "logs-prev",
+    "logs-next",
+    "logs-page",
+    "logs-state",
+    "logs-follow-pill",
+    "logs-follow",
+  );
+}
+function renderAuditList() {
+  renderPageInto(
+    auditUi,
+    "audit-list",
+    "audit-prev",
+    "audit-next",
+    "audit-page",
+    "audit-state",
+    "audit-follow-pill",
+    "audit-follow",
+  );
+}
+function renderClearedLine() {
+  const last = state ? state.lastCleared : null;
+  const text = last?.utc
+    ? `${T("Son temizleme")}: ${fmtTime(last.utc)} (${last.source || "—"})`
+    : "";
+  const logs = $("logs-cleared");
+  const audit = $("audit-cleared");
+  if (logs) logs.textContent = text;
+  if (audit) audit.textContent = text;
+}
+async function fetchLogs(manual) {
+  if (logsUi.loading || busy) return;
+  logsUi.loading = true;
+  if (manual) $("logs-state").textContent = T("Yükleniyor…");
+  try {
+    const res = await action({
+      op: "logs-read",
+      limit: LOGS_PAGE_SIZE,
+      level: $("logs-level").value || undefined,
+      source: $("logs-source").value || undefined,
+      event: $("logs-event").value.trim() || undefined,
+      text: $("logs-text").value.trim() || undefined,
+      from: dateInputToUtc($("logs-from").value, false),
+      to: dateInputToUtc($("logs-to").value, true),
+    });
+    logsUi.entries = Array.isArray(res.entries) ? res.entries : [];
+    logsUi.corrupt = typeof res.corrupt === "number" ? res.corrupt : 0;
+    logsUi.truncated = res.truncated === true;
+    renderLogList();
+    logsForget("logs");
+  } catch (error) {
+    const message = `${T("Kayıt okuma başarısız")}: ${error.message}`;
+    $("logs-state").textContent = message;
+    logsNote(message, "logs");
+  } finally {
+    logsUi.loading = false;
+  }
+}
+async function fetchAudit(manual) {
+  if (auditUi.loading || busy) return;
+  auditUi.loading = true;
+  if (manual) $("audit-state").textContent = T("Yükleniyor…");
+  try {
+    const res = await action({
+      op: "audit-read",
+      limit: LOGS_PAGE_SIZE,
+      outcome: $("audit-outcome").value || undefined,
+      event: $("audit-event").value.trim() || undefined,
+      text: $("audit-text").value.trim() || undefined,
+      from: dateInputToUtc($("audit-from").value, false),
+      to: dateInputToUtc($("audit-to").value, true),
+    });
+    auditUi.entries = Array.isArray(res.entries) ? res.entries : [];
+    auditUi.corrupt = typeof res.corrupt === "number" ? res.corrupt : 0;
+    auditUi.truncated = res.truncated === true;
+    renderAuditList();
+    logsForget("audit");
+  } catch (error) {
+    const message = `${T("Kayıt okuma başarısız")}: ${error.message}`;
+    $("audit-state").textContent = message;
+    logsNote(message, "audit");
+  } finally {
+    auditUi.loading = false;
+  }
+}
+async function refreshVisibleLogsQuiet() {
+  // Visible-tab-only polling: the Logs/Audit tabs refresh their bounded
+  // tail only while open, visible, and following. No extra timers are
+  // created, so there is nothing to leak; leaving the tab stops the reads
+  // and the next visit resets the error guard via the nav wiring below.
+  if (busy || $("content").hidden) return;
+  if (page === "logs" && $("logs-follow") && $("logs-follow").checked) await fetchLogs(false);
+  else if (page === "audit" && $("audit-follow") && $("audit-follow").checked)
+    await fetchAudit(false);
+}
+function closeClearModal() {
+  $("clear-modal").hidden = true;
+  $("clear-error").textContent = "";
+  $("clear-phrase").value = "";
+  clearCtx = null;
+}
+async function openClearModal(source) {
+  if (busy || !$("clear-modal").hidden) return;
+  if (source === "all" && !window.confirm(T("Tüm kayıtları temizle"))) return;
+  $("clear-scope").textContent = `${T("Kayıtları temizle")}: ${source}`;
+  $("clear-error").textContent = "";
+  const needPhrase = source !== "resident";
+  $("clear-phrase-row").hidden = !needPhrase;
+  if (needPhrase) {
+    $("clear-phrase-label").textContent =
+      `${T("Onay için ifadeyi yazın")}: ${T("KAYITLARI TEMİZLE")}`;
+    $("clear-phrase").value = "";
+    $("clear-confirm").disabled = true;
+  } else {
+    $("clear-confirm").disabled = false;
+  }
+  $("clear-modal").hidden = false;
+  clearCtx = { source, challenge: "" };
+  try {
+    const res = await action({ op: "logs-clear-challenge", source });
+    if (!clearCtx || clearCtx.source !== source) return;
+    clearCtx.challenge = res.challenge;
+  } catch (error) {
+    $("clear-error").textContent = `${T("Temizleme başlatılamadı")}: ${error.message}`;
+  }
+}
+async function confirmClear() {
+  if (!clearCtx?.challenge || busy) return;
+  $("clear-confirm").disabled = true;
+  try {
+    await action({
+      op: "logs-clear",
+      source: clearCtx.source,
+      challenge: clearCtx.challenge,
+      ...(clearCtx.source === "resident" ? {} : { phrase: $("clear-phrase").value }),
+    });
+    const clearedSource = clearCtx.source;
+    closeClearModal();
+    // Cursor reset: back to the first page on the affected views.
+    if (clearedSource === "audit") auditUi.page = 1;
+    else if (clearedSource === "resident") logsUi.page = 1;
+    else {
+      logsUi.page = 1;
+      auditUi.page = 1;
+    }
+    toast(T("Kayıtlar temizlendi."), "success");
+    state = await requestState();
+    render();
+    renderClearedLine();
+    if (page === "logs" || clearedSource !== "audit") void fetchLogs(true);
+    if (page === "audit" || clearedSource !== "resident") void fetchAudit(true);
+  } catch (error) {
+    $("clear-error").textContent = `${T("Temizleme başarısız")}: ${error.message}`;
+    // Strict single-use challenges are consumed by every attempt, so fetch
+    // a fresh one transparently and require the phrase again.
+    try {
+      const res = await action({ op: "logs-clear-challenge", source: clearCtx.source });
+      clearCtx.challenge = res.challenge;
+      if (clearCtx.source !== "resident") {
+        $("clear-phrase").value = "";
+        $("clear-confirm").disabled = true;
+      } else {
+        $("clear-confirm").disabled = false;
+      }
+    } catch {
+      $("clear-confirm").disabled = false;
+    }
+  }
+}
+$("logs-refresh").addEventListener("click", () => void fetchLogs(true));
+$("audit-refresh").addEventListener("click", () => void fetchAudit(true));
+$("logs-prev").addEventListener("click", () => {
+  logsUi.page -= 1;
+  renderLogList();
+});
+$("logs-next").addEventListener("click", () => {
+  logsUi.page += 1;
+  renderLogList();
+});
+$("audit-prev").addEventListener("click", () => {
+  auditUi.page -= 1;
+  renderAuditList();
+});
+$("audit-next").addEventListener("click", () => {
+  auditUi.page += 1;
+  renderAuditList();
+});
+for (const id of ["logs-level", "logs-source", "logs-event", "logs-text", "logs-from", "logs-to"]) {
+  $(id).addEventListener("change", () => {
+    logsUi.page = 1;
+    void fetchLogs(true);
+  });
+}
+for (const id of ["audit-outcome", "audit-event", "audit-text", "audit-from", "audit-to"]) {
+  $(id).addEventListener("change", () => {
+    auditUi.page = 1;
+    void fetchAudit(true);
+  });
+}
+$("logs-clear").addEventListener("click", () => void openClearModal("resident"));
+$("logs-clear-all").addEventListener("click", () => void openClearModal("all"));
+$("audit-clear").addEventListener("click", () => void openClearModal("audit"));
+$("clear-cancel").addEventListener("click", () => closeClearModal());
+$("clear-modal").addEventListener("click", (event) => {
+  if (event?.target && event.target.id === "clear-modal") closeClearModal();
+});
+$("clear-phrase").addEventListener("input", () => {
+  if (!clearCtx || clearCtx.source === "resident") return;
+  // Unicode-normalized exact match; the button stays disabled until it matches.
+  $("clear-confirm").disabled =
+    normalizeClearPhrase($("clear-phrase").value) !== normalizeClearPhrase(T("KAYITLARI TEMİZLE"));
+});
+$("clear-confirm").addEventListener("click", () => void confirmClear());
+document.addEventListener("keydown", (event) => {
+  if (event && event.key === "Escape" && !$("clear-modal").hidden) closeClearModal();
+});
+for (const b of all(".nav")) {
+  const target = b.dataset ? b.dataset.page : "";
+  if (target === "logs" || target === "audit") {
+    b.addEventListener("click", () => {
+      // Fresh tab visit: reset the error guard, repaint metadata, fetch.
+      logsForget(target);
+      renderClearedLine();
+      if (target === "logs") void fetchLogs(true);
+      else void fetchAudit(true);
+    });
+  }
+}
 void init().catch((error) => {
   $("loading").hidden = true;
   toast(error.message, "error");
@@ -1092,6 +1638,47 @@ try {
       },
       get lastPoll() {
         return lastPollError;
+      },
+    };
+    // Live-UI-only coverage for the guarded delete (modal open/close +
+    // disabled-until-match); real deletes never run in live UI tests.
+    globalThis.__ackitCredentialModal = {
+      open: openForgetModal,
+      close: closeForgetModal,
+      sync: syncForgetConfirm,
+      norm: normPhrase,
+      expected: forgetExpected,
+      isOpen: () => {
+        try {
+          return $("forget-modal-backdrop") ? !!$("forget-modal-backdrop").hidden === false : false;
+        } catch {
+          return false;
+        }
+      },
+      isConfirmEnabled: () => {
+        try {
+          return $("forget-confirm") ? !$("forget-confirm").disabled : false;
+        } catch {
+          return false;
+        }
+      },
+    };
+  }
+} catch {
+  /* test hook only */
+}
+// Phase-2 test hook (task-5): exposes the logs/audit page contract for unit
+// coverage without a real browser (page size, phrase normalization,
+// date-range conversion, detail rendering).
+try {
+  if (typeof globalThis !== "undefined") {
+    globalThis.__ackitPanelLogs = {
+      LOGS_PAGE_SIZE,
+      normalizeClearPhrase,
+      dateInputToUtc,
+      entryDetailText,
+      get lastError() {
+        return lastLogsError;
       },
     };
   }

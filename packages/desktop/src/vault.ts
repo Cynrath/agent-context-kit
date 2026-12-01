@@ -188,3 +188,28 @@ export async function hasSealed(
   const st = await statMaybe(file);
   return !!st && st.isFile() && st.nlink === 1 && st.size <= MAX_SEALED;
 }
+
+/**
+ * Phase-2 guarded credential delete: owned vault file identity without
+ * decryption (no secret material touched, never logged).
+ *
+ * Returns `null` when no vault file exists; otherwise a `size:mtimeMs:ino`
+ * binding string. Rejects unsafe links/hardlinks like the other vault APIs.
+ * Used to bind a delete challenge to the exact file observed at issuance so
+ * a stale (externally deleted/recreated) vault rejects at confirm time.
+ */
+export async function sealedIdentity(
+  name: string,
+  env: NodeJS.ProcessEnv = process.env,
+  stateDir?: string,
+): Promise<string | null> {
+  const file = vaultFile(stateDir, env, name);
+  await noLinks(path.dirname(file));
+  await noLinks(file);
+  const st = await statMaybe(file);
+  if (!st) return null;
+  if (!st.isFile() || st.nlink !== 1) throw new Error("Unsafe encrypted vault");
+  const ino = (st as unknown as { ino?: unknown }).ino;
+  const inoNum = typeof ino === "number" && Number.isSafeInteger(ino) ? ino : 0;
+  return `${st.size}:${Math.round(st.mtimeMs)}:${inoNum}`;
+}

@@ -15,6 +15,7 @@
         <button type="button" data-page="workspaces" class="nav" data-t="Çalışma alanları">Workspaces</button>
         <button type="button" data-page="permissions" class="nav" data-t="İzinler">Permissions</button>
         <button type="button" data-page="approvals" class="nav" data-t="Bekleyen onaylar">Approvals</button>
+        <button type="button" data-page="logs" class="nav" data-t="Kayıtlar">Logs</button>
         <button type="button" data-page="audit" class="nav" data-t="Denetim kayıtları">Audit log</button>
         <button type="button" data-page="preferences" class="nav" data-t="Ayarlar">Settings</button>
       </nav>
@@ -68,7 +69,41 @@
           <article class="card"><h2 data-t="Komut kuralları">Command rules</h2><div id="rule-list" class="rows"></div><div class="input-row editor"><input id="new-pattern" autocomplete="off" placeholder="git status *"><select id="new-decision"><option value="ask">Ask</option><option value="deny">Deny</option><option value="allow">Allow</option></select><button type="button" id="add-rule" class="primary" data-t="Kural ekle">Add rule</button></div></article>
         </section>
         <section id="page-approvals" class="page" hidden><article class="card"><h2 data-t="Bekleyen onaylar">Pending approvals</h2><p class="muted" data-t="Onaylar yerel güvenlik penceresinde verilir.">Approve in the native security window.</p><div id="approval-list" class="rows"></div></article></section>
-        <section id="page-audit" class="page" hidden><article class="card"><h2 data-t="Denetim kayıtları">Audit log</h2><pre id="audit-log" class="log"></pre></article></section>
+        <section id="page-logs" class="page" hidden>
+          <article class="card">
+            <div class="card-head"><div><h2 data-t="Kayıtlar">Logs</h2><p data-t="Sistem ve yaşam döngüsü kayıtları. UTC saklanır, yerel saatle gösterilir.">System and lifecycle diagnostics. Stored as UTC, shown in local time.</p></div><span id="logs-follow-pill" class="pill">—</span></div>
+            <div class="log-filters">
+              <label><span data-t="Şiddet">Severity</span><select id="logs-level"><option value="">—</option><option value="debug">debug</option><option value="info">info</option><option value="warn">warn</option><option value="error">error</option></select></label>
+              <label><span data-t="Kaynak">Source</span><select id="logs-source"><option value="">—</option><option value="resident">resident</option><option value="desktop">desktop</option><option value="updater">updater</option><option value="tunnel">tunnel</option><option value="native">native</option><option value="mcp">mcp</option><option value="broker">broker</option></select></label>
+              <label><span data-t="Olay">Event</span><input id="logs-event" autocomplete="off" maxlength="160"></label>
+              <label><span data-t="Arama">Search</span><input id="logs-text" autocomplete="off" maxlength="500"></label>
+              <label><span data-t="Başlangıç tarihi">From date</span><input id="logs-from" type="date"></label>
+              <label><span data-t="Bitiş tarihi">To date</span><input id="logs-to" type="date"></label>
+            </div>
+            <div class="actions"><button type="button" id="logs-refresh" class="secondary" data-t="Yenile">Refresh</button><label class="check"><input id="logs-follow" type="checkbox" checked><span data-t="Otomatik izle">Follow</span></label><button type="button" id="logs-clear" class="danger" data-t="Kayıtları temizle">Clear records</button><button type="button" id="logs-clear-all" class="danger" data-t="Tüm kayıtları temizle">Clear all records</button></div>
+            <div id="logs-state" class="muted" role="status"></div>
+            <div id="log-list" class="rows"></div>
+            <div class="pagination"><button type="button" id="logs-prev" class="secondary" data-t="Önceki">Previous</button><span id="logs-page" class="muted"></span><button type="button" id="logs-next" class="secondary" data-t="Sonraki">Next</button></div>
+            <p id="logs-cleared" class="muted"></p>
+          </article>
+        </section>
+        <section id="page-audit" class="page" hidden>
+          <article class="card">
+            <div class="card-head"><div><h2 data-t="Denetim kayıtları">Audit log</h2><p data-t="İzin ve onay sonuçları ile kapsam değişiklikleri. Bekleyen onaylar ayrı listededir.">Permission and approval outcomes with scope changes. Pending approvals are listed separately.</p></div><span id="audit-follow-pill" class="pill">—</span></div>
+            <div class="log-filters">
+              <label><span data-t="Sonuç">Outcome</span><select id="audit-outcome"><option value="">—</option><option value="opened">opened</option><option value="requested">requested</option><option value="decided">decided</option><option value="canceled">canceled</option><option value="closed">closed</option></select></label>
+              <label><span data-t="Olay">Event</span><input id="audit-event" autocomplete="off" maxlength="160"></label>
+              <label><span data-t="Arama">Search</span><input id="audit-text" autocomplete="off" maxlength="500"></label>
+              <label><span data-t="Başlangıç tarihi">From date</span><input id="audit-from" type="date"></label>
+              <label><span data-t="Bitiş tarihi">To date</span><input id="audit-to" type="date"></label>
+            </div>
+            <div class="actions"><button type="button" id="audit-refresh" class="secondary" data-t="Yenile">Refresh</button><label class="check"><input id="audit-follow" type="checkbox" checked><span data-t="Otomatik izle">Follow</span></label><button type="button" id="audit-clear" class="danger" data-t="Kayıtları temizle">Clear records</button></div>
+            <div id="audit-state" class="muted" role="status"></div>
+            <div id="audit-list" class="rows"></div>
+            <div class="pagination"><button type="button" id="audit-prev" class="secondary" data-t="Önceki">Previous</button><span id="audit-page" class="muted"></span><button type="button" id="audit-next" class="secondary" data-t="Sonraki">Next</button></div>
+            <p id="audit-cleared" class="muted"></p>
+          </article>
+        </section>
         <section id="page-preferences" class="page" hidden>
           <article class="card"><h2 data-t="Görünüm">Appearance</h2><div class="form-grid"><label><span data-t="Dil">Language</span><select id="language"></select></label><label><span data-t="Tema">Theme</span><select id="theme"><option value="System" data-t="system">System</option><option value="Light" data-t="Açık tema">Light</option><option value="Dark" data-t="Koyu tema">Dark</option></select></label><label><span data-t="Saat biçimi">Time format</span><select id="time-format"><option value="system" data-t="Sistem (dil varsayılanı)">System default</option><option value="12h" data-t="12 saat">12-hour</option><option value="24h" data-t="24 saat">24-hour</option></select></label></div></article>
           <article class="card"><h2 data-t="Bildirimler">Notifications</h2><label><span data-t="Onay sesi">Approval sound</span><select id="approvalSound"><option value="chime" data-t="Varsayılan zil">Default chime</option><option value="soft" data-t="Yumuşak zil">Soft chime</option><option value="single" data-t="Tek ton">Single tone</option><option value="off" data-t="Kapalı">Off</option><option value="custom" data-t="Özel URL">Custom URL</option></select></label><label><span data-t="Ses dosyası URL">Sound file URL</span><span class="input-row"><input id="sound-url" type="url" maxlength="2048" placeholder="https://example.com/chime.wav" autocomplete="off"><button type="button" id="import-sound" class="secondary" data-t="Sesi yükle">Import sound</button></span><small data-t="HTTPS WAV, en fazla 5 saniye / 512 KiB. Yerelde saklanır.">HTTPS WAV, maximum 5 seconds / 512 KiB. Cached locally.</small></label></article>
@@ -76,6 +111,31 @@
           <article class="card"><h2 data-t="Bakım">Maintenance</h2><p class="muted" data-t="Yeniden başlatma ve çıkış ikincil bakım işlemleridir. Tünel bağlantısını kesmek broker sürecini durdurmaz.">Restart and quit are secondary maintenance actions. Disconnecting the tunnel does not stop the broker process.</p><div class="actions"><button type="button" id="restart" class="secondary" data-t="Yeniden başlat">Restart</button><button type="button" id="quit" class="secondary" data-t="Tamamen çık">Quit</button></div></article>
           <article class="card"><h2 data-t="Sistem bilgileri">System information</h2><dl id="system-info"></dl></article>
         </section>
+      </div>
+      <div id="forget-modal-backdrop" class="modal-backdrop" hidden>
+        <div id="forget-modal" role="dialog" aria-modal="true" aria-labelledby="forget-title">
+          <h3 id="forget-title" data-t="Kayıtlı bağlantı anahtarı silinsin mi?">Delete the stored connection credential?</h3>
+          <ul class="scope">
+            <li data-t="Yalnızca bu cihazdaki Windows kasasındaki kayıt silinir.">Only the record in the Windows vault on this device is deleted.</li>
+            <li data-t="Silme sonrası bağlanmak için anahtarı yeniden girmen gerekir.">After deletion you must re-enter the key to connect.</li>
+            <li data-t="Uzak tarafta hiçbir şey iptal edilmez.">Nothing is revoked on the remote side.</li>
+            <li data-t="Çalışma alanları ve izin dosyaları aynen kalır.">Workspace and permission files stay untouched.</li>
+          </ul>
+          <p class="muted"><span data-t="Onay cümlesini aynen yazın:">Type the confirmation phrase exactly:</span> <code id="forget-expected"></code></p>
+          <label class="wide"><span data-t="Onay cümlesi">Confirmation phrase</span><input id="forget-confirm-input" autocomplete="off" spellcheck="false" maxlength="80"></label>
+          <p id="forget-error" class="error" role="alert" hidden></p>
+          <div class="actions"><button type="button" id="forget-confirm" class="danger" disabled data-t="Kayıtlı anahtarı sil">Forget saved credential</button><button type="button" id="forget-cancel" class="secondary" data-t="Vazgeç">Cancel</button></div>
+        </div>
+      </div>
+      <div id="clear-modal" class="modal-backdrop" hidden>
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="clear-title">
+          <h2 id="clear-title" data-t="Kayıtları temizle">Clear records</h2>
+          <p id="clear-scope" class="muted"></p>
+          <p data-t="Bu işlem geri alınamaz. Denetim kanıtı gerekiyorsa önce dışa aktarın.">This cannot be undone. Export audit evidence first if you need it.</p>
+          <label id="clear-phrase-row" for="clear-phrase"><span id="clear-phrase-label" data-t="Onay için ifadeyi yazın">Type the phrase to confirm</span><input id="clear-phrase" autocomplete="off" maxlength="64" spellcheck="false"></label>
+          <p id="clear-error" class="modal-error" role="alert"></p>
+          <div class="actions"><button type="button" id="clear-confirm" class="danger" data-t="Sil">Delete</button><button type="button" id="clear-cancel" class="secondary" data-t="Vazgeç">Cancel</button></div>
+        </div>
       </div>
     </main>
   </body>

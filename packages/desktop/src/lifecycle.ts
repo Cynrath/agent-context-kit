@@ -40,13 +40,14 @@ import {
   isBrokerAvailable,
   openBroker,
   pending,
+  readAuditEntries,
   readRequest,
   sweepExpired,
   touchActive,
 } from "./broker.js";
 import { pickWorkspaceFolder } from "./folder-picker.js";
 import { startLegacyProducer } from "./legacy-producer.js";
-import { refreshSystemUi, t } from "./locale.js";
+import { catalogLanguages, refreshSystemUi, systemUi, t, uiFor } from "./locale.js";
 import type { ApprovalChoice, ApprovalItem } from "./native-approval.js";
 import { createApprovalNotifier } from "./native-approval.js";
 import {
@@ -69,7 +70,18 @@ import {
   ProductScheduler,
   restartIntoSlot,
 } from "./product-update/index.js";
-import { closeResidentLog, openResidentLog } from "./resident-log.js";
+import {
+  clearLogs,
+  closeResidentLog,
+  consumeLogClearChallenge,
+  issueLogClearChallenge,
+  LOG_CLEAR_SOURCES,
+  type LogClearSource,
+  LogFault,
+  openResidentLog,
+  readLastCleared,
+  readResidentLogs,
+} from "./resident-log.js";
 import {
   applySettingsResult,
   connectStoredProfile,
@@ -103,7 +115,7 @@ import {
   recordUpdate,
   recoverUpdateLock,
 } from "./update-state.js";
-import { deleteSealed, hasSealed, loadSealed, saveSealed } from "./vault.js";
+import { deleteSealed, hasSealed, loadSealed, saveSealed, sealedIdentity } from "./vault.js";
 import { createWebPanel, PanelFault, type WebPanel } from "./web-panel.js";
 import { canonicalWorkspaceDir, insideRoots } from "./workspace-prefs.js";
 
@@ -263,6 +275,167 @@ async function writeSession(paths: DesktopPaths, value: SessionValue): Promise<v
     await rename(tmp, paths.sessionFile);
   } finally {
     await unlink(tmp).catch(() => {});
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Phase-2 guarded credential delete (task-4 owned section; task-5 must not
+// edit inside this block — add log/audit actions in a separate section).
+//
+// Typed locale phrase from the same catalog (`ANAHTARI SİL` → TR/EN/DE +
+// others, Unicode NFC exact match) + server single-use short-lived challenge
+// bound to session/process + exact phrase + action + vault identity.
+// Rejects replay/expired/wrong-lang/wrong-action/stale-vault/active-tunnel;
+// invalid-origin is enforced by web-panel.ts (exact Host/Origin, 403).
+// Deletes only the owned vault file via the vault API; success verified
+// before the panel toasts. Challenge ids and confirmations are auth-adjacent
+// tokens: never logged, never included in error details or snapshots.
+// ---------------------------------------------------------------------------
+
+export const CREDENTIAL_VAULT_NAME = "tunnel-credential";
+export const CREDENTIAL_DELETE_ACTION = "forget-credential";
+export const CREDENTIAL_DELETE_PHRASE_KEY = "ANAHTARI SİL";
+export const CREDENTIAL_CHALLENGE_TTL_MS = 120000;
+export const CREDENTIAL_CHALLENGE_MAX = 8;
+
+export type CredentialDeleteChallenge = {
+  id: string;
+  expiresAt: number;
+  action: string;
+  vault: string;
+  expected: string;
+  language: string;
+  vaultIdentity: string | null;
+  sessionPid: number | null;
+  sessionStartedAt: string | null;
+  processPid: number;
+};
+
+/** Unicode-normalized exact-match helper (NFC, no trim/case folding). */
+export function normalizeCredentialPhrase(value: unknown): string {
+  return typeof value === "string" ? value.normalize("NFC") : "";
+}
+
+/** Locale phrase for the delete confirmation from the same catalog. */
+export function credentialDeletePhrase(language: string): string {
+  return t(CREDENTIAL_DELETE_PHRASE_KEY, uiFor(language)).normalize("NFC");
+}
+
+/** All catalog languages that have a real delete-phrase translation. */
+export function credentialDeleteLanguages(): string[] {
+  return catalogLanguages();
+}
+
+function pruneCredentialChallenges(
+  store: Map<string, CredentialDeleteChallenge>,
+  now: number = Date.now(),
+): void {
+  for (const [id, challenge] of store) {
+    if (challenge.expiresAt <= now) store.delete(id);
+  }
+  while (store.size >= CREDENTIAL_CHALLENGE_MAX) {
+    const first = store.keys().next().value;
+    if (first === undefined) break;
+    store.delete(first);
+  }
+}
+
+/**
+ * Issue a single-use short-lived delete challenge bound to the exact phrase,
+ * action, vault identity and resident session/process identity. The caller
+ * must have already verified disconnected state and a stored credential.
+ * Never logs the challenge id or expected phrase.
+ */
+export function issueCredentialDeleteChallenge(
+  store: Map<string, CredentialDeleteChallenge>,
+  fields: {
+    language: string;
+    expected: string;
+    vaultIdentity: string | null;
+    sessionPid: number | null;
+    sessionStartedAt: string | null;
+  },
+  now: number = Date.now(),
+): CredentialDeleteChallenge {
+  pruneCredentialChallenges(store, now);
+  const id = randomBytes(32).toString("hex");
+  const challenge: CredentialDeleteChallenge = {
+    id,
+    expiresAt: now + CREDENTIAL_CHALLENGE_TTL_MS,
+    action: CREDENTIAL_DELETE_ACTION,
+    vault: CREDENTIAL_VAULT_NAME,
+    expected: fields.expected.normalize("NFC"),
+    language: fields.language,
+    vaultIdentity: fields.vaultIdentity,
+    sessionPid: fields.sessionPid,
+    sessionStartedAt: fields.sessionStartedAt,
+    processPid: process.pid,
+  };
+  store.set(id, challenge);
+  return challenge;
+}
+
+/**
+ * Single-use consume: the challenge is deleted before validation so any
+ * replay of the same id rejects as unknown. Throws PanelFault on
+ * missing/expired entries without echoing token material.
+ */
+export function takeCredentialDeleteChallenge(
+  store: Map<string, CredentialDeleteChallenge>,
+  id: unknown,
+  now: number = Date.now(),
+): CredentialDeleteChallenge {
+  const key = typeof id === "string" && /^[a-f0-9]{64}$/.test(id) ? id : "";
+  const challenge = key !== "" ? store.get(key) : undefined;
+  if (key !== "") store.delete(key);
+  if (!challenge) throw new PanelFault("Invalid or expired credential challenge");
+  if (challenge.expiresAt <= now) throw new PanelFault("Credential challenge expired");
+  return challenge;
+}
+
+/**
+ * Validate a consumed challenge against live binding state (pure, no I/O):
+ * wrong-action, stale session/process, active tunnel, stale vault identity
+ * and wrong-lang/confirmation mismatches all reject with generic messages
+ * that never echo token material. Success means the caller may proceed to
+ * the owned vault delete + verified re-check.
+ */
+export function checkCredentialDeleteChallenge(
+  challenge: CredentialDeleteChallenge,
+  opts: {
+    confirmation: unknown;
+    sessionPid: number | null;
+    sessionStartedAt: string | null;
+    processPid?: number;
+    vaultIdentity: string | null;
+    tunnelActive: boolean;
+  },
+): void {
+  if (challenge.action !== CREDENTIAL_DELETE_ACTION || challenge.vault !== CREDENTIAL_VAULT_NAME) {
+    throw new PanelFault("Credential challenge is not valid for this action");
+  }
+  if ((opts.processPid ?? process.pid) !== challenge.processPid) {
+    throw new PanelFault("Credential challenge expired; request a new one");
+  }
+  if (
+    (challenge.sessionPid ?? null) !== (opts.sessionPid ?? null) ||
+    (challenge.sessionStartedAt ?? null) !== (opts.sessionStartedAt ?? null)
+  ) {
+    throw new PanelFault("Session changed; request a new credential challenge");
+  }
+  if (opts.tunnelActive) {
+    throw new PanelFault("Disconnect the tunnel before deleting the stored credential");
+  }
+  if (
+    opts.vaultIdentity === null ||
+    challenge.vaultIdentity === null ||
+    opts.vaultIdentity !== challenge.vaultIdentity
+  ) {
+    throw new PanelFault("Stored credential changed; request a new credential challenge");
+  }
+  const confirmation = normalizeCredentialPhrase(opts.confirmation);
+  if (confirmation === "" || confirmation !== challenge.expected.normalize("NFC")) {
+    throw new PanelFault("Confirmation phrase does not match");
   }
 }
 
@@ -828,6 +1001,12 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
     };
   };
 
+  // Phase-2 credential-delete challenges live in the resident only (never
+  // persisted, never logged): single-use ids bound to session/process +
+  // exact phrase + action + vault identity. Task-5 log actions use a
+  // separate store below; do not reuse this map for other actions.
+  const credentialChallenges = new Map<string, CredentialDeleteChallenge>();
+
   const panelPending = async () => {
     const items = await pending(handle);
     return items.map((item) => ({
@@ -850,6 +1029,10 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
       credentialStored: await hasSealed("tunnel-credential", env, p.stateDir).catch(() => false),
       statusMessage: trayMessage?.text ?? "",
       customSoundUrl: loadCustomSound(p.stateDir)?.url ?? "",
+      // Phase-2 logs/audit (task-5): last clear metadata only (instant +
+      // scope + result). Entries themselves arrive via the `logs-read` /
+      // `audit-read` ops so global polling never pulls full files.
+      lastCleared: await readLastCleared(p.stateDir).catch(() => null),
       productUpdate: await buildProductSnapshot(
         productController,
         productCtx.lastCandidate,
@@ -992,10 +1175,76 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
       case "disconnect":
         await ctrl.tunnelDisconnect();
         return { ok: true };
-      case "forget-credential":
+      // --- Phase-2 guarded credential delete (task-4 owned; task-5: keep log
+      // --- clear actions separate). Challenge + typed-phrase confirm only;
+      // --- direct deletes are rejected. Tokens are never logged.
+      case "forget-credential-challenge": {
+        if (tunnelHandle || tunnelConnecting) {
+          throw new PanelFault("Disconnect the tunnel before deleting the stored credential");
+        }
+        const requested = input["language"];
+        const language =
+          typeof requested === "string" && requested !== ""
+            ? requested.trim().toLowerCase().split(/[-_.@]/)[0] ?? ""
+            : systemUi().language;
+        if (!credentialDeleteLanguages().includes(language)) {
+          throw new PanelFault("Unsupported language for credential confirmation");
+        }
+        const stored = await hasSealed(CREDENTIAL_VAULT_NAME, env, p.stateDir).catch(() => false);
+        if (!stored) throw new PanelFault("No stored credential to delete");
+        const vaultIdentity = await sealedIdentity(CREDENTIAL_VAULT_NAME, env, p.stateDir).catch(
+          () => null,
+        );
+        if (vaultIdentity === null) throw new PanelFault("No stored credential to delete");
+        const session = await readSession(p).catch(() => null);
+        const expected = credentialDeletePhrase(language);
+        const challenge = issueCredentialDeleteChallenge(
+          credentialChallenges,
+          {
+            language,
+            expected,
+            vaultIdentity,
+            sessionPid: session?.pid ?? null,
+            sessionStartedAt: session?.startedAt ?? null,
+          },
+          Date.now(),
+        );
+        return {
+          challengeId: challenge.id,
+          phrase: challenge.expected,
+          language: challenge.language,
+          expiresInSec: Math.max(
+            1,
+            Math.round((challenge.expiresAt - Date.now()) / 1000),
+          ),
+        };
+      }
+      case "forget-credential": {
+        const challenge = takeCredentialDeleteChallenge(
+          credentialChallenges,
+          input["challengeId"],
+          Date.now(),
+        );
+        const session = await readSession(p).catch(() => null);
+        const currentIdentity = await sealedIdentity(CREDENTIAL_VAULT_NAME, env, p.stateDir).catch(
+          () => null,
+        );
+        checkCredentialDeleteChallenge(challenge, {
+          confirmation: input["confirmation"],
+          sessionPid: session?.pid ?? null,
+          sessionStartedAt: session?.startedAt ?? null,
+          processPid: process.pid,
+          vaultIdentity: currentIdentity,
+          tunnelActive: Boolean(tunnelHandle || tunnelConnecting),
+        });
         await ctrl.tunnelDisconnect();
-        await deleteSealed("tunnel-credential", env, p.stateDir);
-        return { ok: true };
+        await deleteSealed(CREDENTIAL_VAULT_NAME, env, p.stateDir);
+        const stillStored = await hasSealed(CREDENTIAL_VAULT_NAME, env, p.stateDir).catch(
+          () => true,
+        );
+        if (stillStored) throw new PanelFault("Credential delete failed; review local state");
+        return { ok: true, deleted: true };
+      }
       case "deny-approval": {
         const id = input["id"];
         if (typeof id !== "string" || !/^[a-f0-9]{48}$/.test(id)) {
@@ -1024,6 +1273,105 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
             error instanceof Error ? error.message.slice(0, 300) : "Product update failed",
           );
         }
+      // --- Phase-2 logs/audit view + clear (task-5 owned; task-4 owns the
+      // --- credential-delete block above — keep these sections separate).
+      // --- Bounded tail reads with search/filters; visible-tab-only polling
+      // --- on the panel side. Clear uses enum-only owned sources, a
+      // --- single-use short-lived challenge bound to process + state dir +
+      // --- scope, and typed confirmation for audit/all. Tokens and phrases
+      // --- are never logged.
+      case "logs-read": {
+        try {
+          const result = await readResidentLogs(p.stateDir, {
+            limit: input["limit"] as number | undefined,
+            level: input["level"] as string | undefined,
+            source: input["source"] as string | undefined,
+            event: input["event"] as string | undefined,
+            text: input["text"] as string | undefined,
+            from: input["from"] as string | undefined,
+            to: input["to"] as string | undefined,
+          });
+          return { ok: true, ...result };
+        } catch (error) {
+          if (error instanceof LogFault) throw new PanelFault(error.message.slice(0, 300));
+          throw new PanelFault("Log read failed; review local state");
+        }
+      }
+      case "audit-read": {
+        try {
+          const result = await readAuditEntries(p.brokerDir, {
+            limit: input["limit"] as number | undefined,
+            event: input["event"] as string | undefined,
+            outcome: input["outcome"] as string | undefined,
+            text: input["text"] as string | undefined,
+            from: input["from"] as string | undefined,
+            to: input["to"] as string | undefined,
+          });
+          return { ok: true, ...result };
+        } catch (error) {
+          if (error instanceof LogFault) throw new PanelFault(error.message.slice(0, 300));
+          if (error instanceof Error && /BROKER_/.test(error.message)) {
+            throw new PanelFault(error.message.slice(0, 300));
+          }
+          throw new PanelFault("Audit read failed; review local state");
+        }
+      }
+      case "logs-clear-challenge": {
+        const source = input["source"];
+        if (source !== "resident" && source !== "audit" && source !== "all") {
+          throw new PanelFault("Unknown log source");
+        }
+        // The expected typed phrase is resolved server-side from the current
+        // UI language so a phrase from another language rejects at confirm.
+        const expected =
+          source === "resident" ? undefined : t("KAYITLARI TEMİZLE").normalize("NFC");
+        try {
+          const issued = issueLogClearChallenge(p.stateDir, source as LogClearSource, {
+            ...(expected === undefined ? {} : { expectedPhrase: expected }),
+          });
+          return {
+            ok: true,
+            challenge: issued.challenge,
+            expiresInSec: Math.max(1, Math.round((issued.expiresAt - Date.now()) / 1000)),
+          };
+        } catch (error) {
+          if (error instanceof LogFault) throw new PanelFault(error.message.slice(0, 300));
+          throw new PanelFault("Unable to start log clear; review local state");
+        }
+      }
+      case "logs-clear": {
+        const source = input["source"];
+        if (
+          source !== "resident" &&
+          source !== "audit" &&
+          source !== "all" &&
+          !(LOG_CLEAR_SOURCES as readonly string[]).includes(source as string)
+        ) {
+          throw new PanelFault("Unknown log source");
+        }
+        try {
+          consumeLogClearChallenge(
+            p.stateDir,
+            source as LogClearSource,
+            input["challenge"],
+            input["phrase"],
+          );
+        } catch (error) {
+          if (error instanceof LogFault) throw new PanelFault(error.message.slice(0, 300));
+          throw new PanelFault("Log clear confirmation failed");
+        }
+        try {
+          const cleared = await clearLogs({
+            stateDir: p.stateDir,
+            brokerDir: p.brokerDir,
+            source: source as LogClearSource,
+          });
+          return { ok: true, cleared: cleared.cleared, clearedAt: cleared.utc };
+        } catch (error) {
+          if (error instanceof LogFault) throw new PanelFault(error.message.slice(0, 300));
+          throw new PanelFault("Log clear failed; review local state");
+        }
+      }
       case "quit":
         // Respond before closing the HTTP listener and its owned connections.
         setTimeout(() => void ctrl.stop().catch(() => {}), 100).unref();

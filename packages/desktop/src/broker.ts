@@ -20,6 +20,16 @@ import type { Stats } from "node:fs";
 import { lstat, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { ApprovalChoice } from "./native-approval.js";
+import {
+  AUDIT_LOCK_NAME,
+  AUDIT_LOG_NAME,
+  AUDIT_LOG_PREV_NAME,
+  LOG_READ_LINE_MAX,
+  type LogEntry,
+  type LogFilter,
+  type LogReadResult,
+  withLogLock,
+} from "./resident-log.js";
 
 export type DesktopPlatform = "win32" | "darwin" | "linux";
 
@@ -98,7 +108,11 @@ function activePath(dir: string): string {
 }
 
 function auditPath(dir: string): string {
-  return path.join(dir, "audit.jsonl");
+  return path.join(dir, AUDIT_LOG_NAME);
+}
+
+function auditPrevPath(dir: string): string {
+  return path.join(dir, AUDIT_LOG_PREV_NAME);
 }
 
 async function assertOwnedFile(file: string, maxBytes: number): Promise<boolean> {
@@ -150,7 +164,18 @@ async function audit(
     }
     if (st && (!st.isFile() || st.isSymbolicLink())) return;
     if (st && st.size > AUDIT_MAX_BYTES) {
-      await rename(file, `${file}.1`).catch(() => {});
+      // Retention rotation shares the audit mutation lock with clear, so a
+      // concurrent clear cannot interleave a rename between the size check
+      // and the rotation. Best-effort: a busy lock skips this generation.
+      await withLogLock(
+        handle.dir,
+        async () => {
+          const current = await lstat(file).catch(() => null);
+          if (!current || current.size <= AUDIT_MAX_BYTES) return;
+          await rename(file, auditPrevPath(handle.dir)).catch(() => {});
+        },
+        { lockName: AUDIT_LOCK_NAME },
+      ).catch(() => {});
     }
     await writeFile(file, line, { flag: "a", mode: 0o600 });
   } catch {
@@ -514,9 +539,8 @@ export async function sweepExpired(handle: BrokerHandle): Promise<number> {
   return count;
 }
 
-/** Read the bounded audit tail of a broker directory without opening it. */
-export async function readAuditFile(dir: string, limit = 100): Promise<string[]> {
-  const file = auditPath(dir);
+/** Read the bounded tail of one audit file (newest last). */
+async function readAuditTailFile(file: string, limit = 100): Promise<string[]> {
   if (!(await assertOwnedFile(file, AUDIT_MAX_BYTES + 8192))) return [];
   const { open } = await import("node:fs/promises");
   const fd = await open(file, "r");
@@ -534,9 +558,138 @@ export async function readAuditFile(dir: string, limit = 100): Promise<string[]>
   }
 }
 
+/** Read the bounded audit tail of a broker directory without opening it. */
+export async function readAuditFile(dir: string, limit = 100): Promise<string[]> {
+  return readAuditTailFile(auditPath(dir), limit);
+}
+
 /** Read the bounded audit tail (newest last). */
 export async function readAudit(handle: BrokerHandle, limit = 100): Promise<string[]> {
   return readAuditFile(handle.dir, limit);
+}
+
+/**
+ * Phase-2 structured audit read (TASK-0132, team task-5).
+ *
+ * Parses the bounded tail window into tagged entries (`broker` source,
+ * `info` level, `event` = recorded action, `outcome` = recorded outcome).
+ * Corrupt lines (invalid JSON, missing utc/outcome, NUL/overlong) are
+ * skipped and counted — they never throw. Summaries are redacted by
+ * construction: only outcome + action + choice + short id reach the message
+ * (never full previews/targets), sliced to a bounded length for the panel's
+ * `textContent`-only rendering. UTC instants stay stored as UTC; the panel
+ * renders them in the local timezone.
+ */
+export function parseAuditLine(line: string): LogEntry | null {
+  if (line.length === 0 || line.length > LOG_READ_LINE_MAX || line.includes("\0")) return null;
+  let v: Record<string, unknown>;
+  try {
+    const parsed: unknown = JSON.parse(line);
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    v = parsed as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  const utc = typeof v["utc"] === "string" ? v["utc"] : "";
+  if (utc === "" || !Number.isSafeInteger(Date.parse(utc))) return null;
+  const outcome = typeof v["outcome"] === "string" ? v["outcome"].slice(0, 64) : "";
+  if (outcome === "") return null;
+  const action = typeof v["action"] === "string" ? v["action"].slice(0, 120) : "";
+  const choice = typeof v["choice"] === "string" ? v["choice"].slice(0, 32) : "";
+  const id = typeof v["id"] === "string" ? v["id"].slice(0, 12) : "";
+  const event = action !== "" ? action.toLowerCase().slice(0, 160) : outcome.toLowerCase();
+  const message = [outcome, action, choice, id]
+    .filter((part) => part !== "")
+    .join(" · ")
+    .slice(0, 500);
+  return { utc, level: "info", source: "broker", event, message, outcome: outcome.toLowerCase() };
+}
+
+function auditFilterLimit(value: unknown): number {
+  if (value === undefined || value === null) return 100;
+  if (typeof value !== "number" || !Number.isSafeInteger(value)) {
+    fail("BROKER_INVALID_FILTER", "Invalid audit limit");
+  }
+  return Math.min(Math.max(value as number, 1), 100);
+}
+
+/**
+ * Bounded structured audit read with search/filters over the tail window.
+ * Same bounded window as `readAuditFile` (last 128 KiB, max 100 entries,
+ * newest last). Throws `BrokerError` on invalid filters or unsafe files
+ * (fail-closed); missing files read as empty.
+ */
+export async function readAuditEntries(
+  dir: string,
+  filter: LogFilter = {},
+): Promise<LogReadResult> {
+  const limit = auditFilterLimit(filter.limit);
+  const event =
+    typeof filter.event === "string" ? filter.event.trim().toLowerCase().slice(0, 160) : "";
+  const outcome =
+    typeof filter.outcome === "string" ? filter.outcome.trim().toLowerCase().slice(0, 64) : "";
+  const text =
+    typeof filter.text === "string" ? filter.text.trim().toLowerCase().slice(0, 500) : "";
+  let from: number | null = null;
+  let to: number | null = null;
+  if (filter.from !== undefined && filter.from !== null && filter.from !== "") {
+    if (typeof filter.from !== "string") fail("BROKER_INVALID_FILTER", "Invalid audit date range");
+    const time = Date.parse(filter.from as string);
+    if (!Number.isSafeInteger(time)) fail("BROKER_INVALID_FILTER", "Invalid audit date range");
+    from = time;
+  }
+  if (filter.to !== undefined && filter.to !== null && filter.to !== "") {
+    if (typeof filter.to !== "string") fail("BROKER_INVALID_FILTER", "Invalid audit date range");
+    const time = Date.parse(filter.to as string);
+    if (!Number.isSafeInteger(time)) fail("BROKER_INVALID_FILTER", "Invalid audit date range");
+    to = time;
+  }
+  if (from !== null && to !== null && from > to) {
+    fail("BROKER_INVALID_FILTER", "Invalid audit date range");
+  }
+  // Fail-closed identity check: a present-but-unsafe audit file is an error
+  // (the panel shows an error state), never a false empty. Missing files
+  // read as empty history.
+  try {
+    const st = await lstat(auditPath(dir));
+    if (!st.isFile() || st.isSymbolicLink() || st.nlink !== 1) {
+      fail("BROKER_UNSAFE_FILE", "Unsafe audit file");
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    if (error instanceof BrokerError) throw error;
+    return { entries: [], corrupt: 0, truncated: false };
+  }
+  // Current + previous rotation (bounded tails each): rotation must never
+  // hide recent history from the view.
+  const current = await readAuditTailFile(auditPath(dir), 100000).catch(() => [] as string[]);
+  const previous = await readAuditTailFile(auditPrevPath(dir), 100000).catch(() => [] as string[]);
+  const lines = [...previous, ...current];
+  // `readAuditTailFile` already bounds each window; cap the parse pass too.
+  const windowed = lines.slice(-2000);
+  const out: LogEntry[] = [];
+  let corrupt = 0;
+  for (const line of windowed) {
+    const entry = parseAuditLine(line);
+    if (!entry) {
+      if (line.length > 0) corrupt++;
+      continue;
+    }
+    if (event !== "" && !entry.event.includes(event)) continue;
+    if (outcome !== "" && (entry.outcome ?? "") !== outcome) continue;
+    if (text !== "") {
+      const hay = `${entry.event} ${entry.message} ${entry.outcome ?? ""}`.toLowerCase();
+      if (!hay.includes(text)) continue;
+    }
+    if (from !== null || to !== null) {
+      const time = Date.parse(entry.utc);
+      if (!Number.isSafeInteger(time)) continue;
+      if (from !== null && time < from) continue;
+      if (to !== null && time > to) continue;
+    }
+    out.push(entry);
+  }
+  return { entries: out.slice(-limit), corrupt, truncated: out.length > limit };
 }
 
 /** Close the broker: fail pending work closed, remove marker, release lock, keep audit. */
