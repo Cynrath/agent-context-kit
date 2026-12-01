@@ -89,7 +89,7 @@ export function showNativeApproval(
   let output = "";
   let diagnostic = "";
   let shown = false;
-  let hotkeyReported = false;
+  let hotkeyReported: boolean | undefined;
   child.stderr.setEncoding("utf8");
   child.stderr.on("data", (chunk: string) => {
     // Only the fixed protocol marker is exposed. Never log raw PowerShell errors or previews.
@@ -98,10 +98,11 @@ export function showNativeApproval(
       shown = true;
       onShown();
     }
-    const hotkey = diagnostic.match(/(?:^|\r?\n)NATIVE_HOTKEY_(READY|UNAVAILABLE)\r?\n/);
-    if (!hotkeyReported && hotkey) {
-      hotkeyReported = true;
-      onHotkey(hotkey[1] === "READY");
+    const hotkeys = [...diagnostic.matchAll(/(?:^|\r?\n)NATIVE_HOTKEY_(READY|UNAVAILABLE)(?=\r?\n)/g)];
+    const hotkey = hotkeys.at(-1);
+    if (hotkey && hotkeyReported !== (hotkey[1] === "READY")) {
+      hotkeyReported = hotkey[1] === "READY";
+      onHotkey(hotkeyReported);
     }
   });
   const result = new Promise<ApprovalChoice>((resolve, reject) => {
@@ -134,17 +135,22 @@ export function showNativeApproval(
       action: item.action,
       preview: item.preview ?? "",
     };
-    child.stdin.end(
-      JSON.stringify({
-        ...item,
-        sound,
-        ...(sound === "custom" && soundData ? { soundData } : {}),
-        preview: localizePreview(previewItem, ui),
-        ui: { brand: ui.brand, language: ui.language, strings: approvalUiStrings(ui) },
-        displayAction: item.displayAction ?? localizeAction(item.action, ui),
-      }).replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`),
-      "ascii",
-    );
+    const strings = approvalUiStrings(ui);
+    if (item.preview?.startsWith("Connected MCP:")) {
+      strings["ackitApprovalNotice"] =
+        ui.strings["ackitConnectedApprovalNotice"] ?? "Approved results may reach the connected MCP client.";
+    }
+    const encode = (value: unknown): string =>
+      JSON.stringify(value).replace(/[\u007f-\uffff]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
+    const payload = {
+      ...item,
+      sound,
+      preview: localizePreview(previewItem, ui),
+      ui: { brand: ui.brand, language: ui.language, strings },
+      displayAction: item.displayAction ?? localizeAction(item.action, ui),
+    };
+    const custom = sound === "custom" && soundData ? encode({ ...payload, soundData }) : null;
+    child.stdin.end(custom && custom.length <= 1048576 ? custom : encode(payload), "ascii");
   });
   const timeout = setTimeout(
     () => {

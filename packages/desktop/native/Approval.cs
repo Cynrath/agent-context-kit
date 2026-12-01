@@ -196,7 +196,7 @@ internal sealed class ApprovalForm : Form {
         area=Screen.FromPoint(Cursor.Position).WorkingArea;
         var main=new[]{"deny","once"}.Where(x=>r.choices.Contains(x)).ToArray();
         var extra=new[]{"ask","always","block"}.Where(x=>r.choices.Contains(x)).ToArray();
-        string full=(r.target??"")+"\r\n\r\n"+(r.displayPreview??r.preview??"");
+        string full=((r.target??"")+"\n\n"+(r.displayPreview??r.preview??"")).Replace("\r\n","\n").Replace("\n","\r\n");
         // Compact for ordinary reads; scroll, never truncate the approved content.
         int detailHeight=Math.Min(150,Math.Max(76, (full.Split('\n').Length + full.Length/72)*17));
         int height=14+30+detailHeight+27+22+32+14+(extra.Length>0?38:0);
