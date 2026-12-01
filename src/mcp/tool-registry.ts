@@ -17,32 +17,35 @@ export function createToolRegistry(server: McpServer, workspace: Workspace) {
       args: z.output<z.ZodObject<Shape>>,
       request: ToolRequest,
     ) => CallToolResult | Promise<CallToolResult>,
+    aliases: readonly string[] = [],
   ) {
     const inputSchema = z.strictObject(shape);
-    server.registerTool<z.ZodRawShape, typeof inputSchema>(
-      name,
-      { description, inputSchema },
-      async (args, request) => {
-        try {
-          const signal = AbortSignal.any([request.signal, workspace.signal]);
-          signal.throwIfAborted();
-          await workspace.assertCurrent();
-          const result = await handler(args, { ...request, signal });
-          signal.throwIfAborted();
-          await workspace.assertCurrent();
-          return result;
-        } catch (error) {
-          if (!(error instanceof McpWorkspaceError)) throw error;
-          return {
-            isError: true,
-            content: [
-              { type: "text", text: JSON.stringify({ code: error.code, message: error.message }) },
-            ],
-          };
-        }
-      },
-    );
-    names.add(name);
+    for (const registeredName of [name, ...aliases]) {
+      server.registerTool<z.ZodRawShape, typeof inputSchema>(
+        registeredName,
+        { description, inputSchema },
+        async (args, request) => {
+          try {
+            const signal = AbortSignal.any([request.signal, workspace.signal]);
+            signal.throwIfAborted();
+            await workspace.assertCurrent();
+            const result = await handler(args, { ...request, signal });
+            signal.throwIfAborted();
+            await workspace.assertCurrent();
+            return result;
+          } catch (error) {
+            if (!(error instanceof McpWorkspaceError)) throw error;
+            return {
+              isError: true,
+              content: [
+                { type: "text", text: JSON.stringify({ code: error.code, message: error.message }) },
+              ],
+            };
+          }
+        },
+      );
+      names.add(registeredName);
+    }
   }
 
   return {

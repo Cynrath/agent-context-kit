@@ -183,3 +183,16 @@ Compatibility aliases for the connected profile: `ackit_version`,
 `run_command`, `list_directory`, `read_text_file`. They reuse the version
 metadata and managed local policy; remaining legacy tools require inventory
 comparison or migration to their canonical ACKit equivalents.
+
+### File and search capabilities
+
+The local panel has independent write and search opt-ins, disabled in old
+profiles by default. Connect explicitly to apply the chosen settings. Every
+file mutation still uses the current policy, digest and native approval.
+Connected compatibility names support bounded UTF-8 writes, edits, directory
+creation, same-extension moves, completed literal search and owned-process
+operations. The canonical typed tools remain the supported surface for rich
+documents, task operations and additional capabilities. Generic CLI execution,
+regex compatibility and legacy streaming search sessions are not restored.
+The checkout's protected-write policy permits only flat example documents;
+`examples/mcp-live-test.md` is a harmless seed for live connector acceptance.

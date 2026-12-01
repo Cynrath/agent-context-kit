@@ -109,6 +109,7 @@ describe("managed file/search tools over real SDK transport (isolated, fictional
       "ACKIT_LOCAL_APPROVAL_DIR",
       "ACKIT_LOCAL_STATE_DIR",
       "ACKIT_LOCAL_MANAGED",
+      "ACKIT_LOCAL_TUNNEL_SESSION",
     ]) {
       saved.set(k, process.env[k]);
     }
@@ -207,6 +208,52 @@ describe("managed file/search tools over real SDK transport (isolated, fictional
       );
       expect(found.error).toBeUndefined();
       expect(JSON.stringify(found.data)).toContain("field-note-archived.txt");
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("exposes connected aliases with the same approvals and write opt-in", async () => {
+    const { saveAccess } = await import("@cynrath/ackit-local-tools");
+    await saveAccess(process.env, {
+      version: 1,
+      unknown: "ask",
+      workspaces: [repo],
+      external_approval: true,
+    });
+    process.env["ACKIT_LOCAL_TUNNEL_SESSION"] = "1";
+    const { server } = await createAckitMcpServer(repo);
+    const [clientT, serverT] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "t", version: "0" }, { capabilities: {} });
+    await Promise.all([server.connect(serverT), client.connect(clientT)]);
+    try {
+      const names = (await client.listTools()).tools.map((tool) => tool.name);
+      for (const name of ["create_directory", "write_text_file", "edit_block", "move_file", "start_search", "start_process", "read_process_output", "interact_with_process", "force_terminate", "list_sessions"]) {
+        expect(names).toContain(name);
+      }
+      const call = async (name: string, args: Record<string, unknown>) =>
+        parse((await client.callTool({ name, arguments: args })) as TextResult);
+      delete process.env["ACKIT_LOCAL_ENABLE_WRITE"];
+      expect((await call("create_directory", { path: "fixture" })).error).toBe("POLICY_DENIED");
+      process.env["ACKIT_LOCAL_ENABLE_WRITE"] = "1";
+      expect((await call("create_directory", { path: "fixture" })).error).toBeUndefined();
+      expect((await call("write_text_file", {
+        path: "fixture/note.txt", content: "fictional marker\n", expected_sha256: null,
+      })).error).toBeUndefined();
+      expect((await call("write_text_file", {
+        path: "fixture/note.txt", content: "overwrite\n", expected_sha256: null,
+      })).error).toBeDefined();
+      expect((await call("edit_block", {
+        file_path: "fixture/note.txt", old_string: "fictional", new_string: "sample",
+      })).error).toBeUndefined();
+      expect((await call("move_file", {
+        source: "fixture/note.txt", destination: "fixture/moved.txt",
+      })).error).toBeUndefined();
+      expect(await readFile(path.join(repo, "fixture", "moved.txt"), "utf8")).toBe("sample marker\n");
+      expect(JSON.stringify((await call("start_search", {
+        path: "fixture", pattern: "sample", searchType: "content", literalSearch: true,
+      })).data)).toContain("moved.txt");
+      expect((await call("read_text_file", { path: "../outside.txt" })).error).toBeDefined();
     } finally {
       await client.close();
     }

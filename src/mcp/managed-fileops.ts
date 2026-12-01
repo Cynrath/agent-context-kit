@@ -61,6 +61,137 @@ export async function registerManagedFileTools(
   const root = workspace.root.canonicalPath;
 
   if (env["ACKIT_LOCAL_TUNNEL_SESSION"] === "1") {
+    // The connected compatibility surface delegates to the same guarded
+    // filePolicy methods. No alternate file writer or root selection.
+    registry.tool(
+      "write_text_file",
+      "Create or replace UTF-8 text with a digest and local approval",
+      {
+        path: z.string().max(1024),
+        content: z.string().max(100_000),
+        expected_sha256: z.string().regex(/^[a-f0-9]{64}$/).nullable(),
+      },
+      async (args) => {
+        try {
+          const core = await coreFor(tools, root, env);
+          return ok(await core.writeText(args.path, args.content, args.expected_sha256));
+        } catch (error) {
+          return fail((error as { code?: string }).code ?? "WRITE_FAILED", (error as Error).message);
+        }
+      },
+    );
+    registry.tool(
+      "create_directory",
+      "Create one authorized directory after local approval",
+      { path: z.string().max(1024) },
+      async (args) => {
+        try {
+          return ok(
+            await tools.filePolicy(await coreFor(tools, root, env), {
+              op: "file-operation",
+              name: "create_directory",
+              arguments: args,
+            }),
+          );
+        } catch (error) {
+          return fail((error as { code?: string }).code ?? "MKDIR_FAILED", (error as Error).message);
+        }
+      },
+    );
+    registry.tool(
+      "move_file",
+      "Move an authorized file, without replacement or extension change",
+      { source: z.string().max(1024), destination: z.string().max(1024) },
+      async (args) => {
+        try {
+          return ok(
+            await tools.filePolicy(await coreFor(tools, root, env), {
+              op: "file-operation",
+              name: "move_file",
+              arguments: args,
+            }),
+          );
+        } catch (error) {
+          return fail((error as { code?: string }).code ?? "MOVE_FAILED", (error as Error).message);
+        }
+      },
+    );
+    registry.tool(
+      "write_file",
+      "Write or append bounded UTF-8 text; use typed ACKit tools for documents",
+      {
+        path: z.string().max(1024),
+        content: z.string().max(100_000),
+        mode: z.enum(["rewrite", "append"]).default("rewrite"),
+        origin: z.literal("llm").optional(),
+      },
+      async ({ origin: _origin, ...args }) => {
+        try {
+          return ok(
+            await tools.filePolicy(await coreFor(tools, root, env), {
+              op: "file-operation",
+              name: "write_file",
+              arguments: args,
+            }),
+          );
+        } catch (error) {
+          return fail((error as { code?: string }).code ?? "WRITE_FAILED", (error as Error).message);
+        }
+      },
+    );
+    registry.tool(
+      "edit_block",
+      "Replace an exact number of UTF-8 text matches with local approval",
+      {
+        file_path: z.string().max(1024),
+        old_string: z.string().min(1).max(100_000),
+        new_string: z.string().max(100_000),
+        expected_replacements: z.number().int().min(1).max(1000).optional(),
+        origin: z.literal("llm").optional(),
+      },
+      async ({ origin: _origin, ...args }) => {
+        try {
+          return ok(
+            await tools.filePolicy(await coreFor(tools, root, env), {
+              op: "file-operation",
+              name: "edit_block",
+              arguments: args,
+            }),
+          );
+        } catch (error) {
+          return fail((error as { code?: string }).code ?? "EDIT_FAILED", (error as Error).message);
+        }
+      },
+    );
+    registry.tool(
+      "start_search",
+      "Run a bounded completed literal search; returns results directly",
+      {
+        path: z.string().max(1024),
+        pattern: z.string().min(1).max(200),
+        searchType: z.enum(["files", "content"]).optional(),
+        filePattern: z.string().max(200).optional(),
+        ignoreCase: z.boolean().optional(),
+        maxResults: z.number().int().min(1).max(500).optional(),
+        includeHidden: z.literal(false).optional(),
+        timeout_ms: z.number().int().min(1).max(15000).optional(),
+        literalSearch: z.literal(true).optional(),
+        origin: z.literal("llm").optional(),
+      },
+      async (args) => {
+        try {
+          return ok(
+            await tools.filePolicy(await coreFor(tools, root, env), {
+              op: "file-operation",
+              name: "start_search",
+              arguments: args,
+            }),
+          );
+        } catch (error) {
+          return fail((error as { code?: string }).code ?? "SEARCH_FAILED", (error as Error).message);
+        }
+      },
+    );
     registry.tool(
       "list_directory",
       "List visible directory entries after local authorization",

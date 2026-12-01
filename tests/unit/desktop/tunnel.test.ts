@@ -102,6 +102,8 @@ describe("ackit desktop secure tunnel adapter (explicit opt-in)", () => {
       root: "C:\\work\\proj",
       approvalDir: path.join(dir, "approval"),
       localStateDir: path.join(dir, "policy"),
+      enableWrite: true,
+      enableSearch: false,
       env: { LOCAL_MCP_TUNNEL_CLIENT: exe, PATH: "C:\\Windows\\System32", SECRET_KEEP: "x" },
       spawnFn: ((runExe: string, args: string[], options: Record<string, unknown>) => {
         seen.push({ exe: runExe, args, options });
@@ -129,6 +131,8 @@ describe("ackit desktop secure tunnel adapter (explicit opt-in)", () => {
     expect(childEnv["ACKIT_LOCAL_ENABLE_MANAGED"]).toBe("1");
     expect(childEnv["ACKIT_LOCAL_MANAGED"]).toBe("1");
     expect(childEnv["ACKIT_LOCAL_TUNNEL_SESSION"]).toBe("1");
+    expect(childEnv["ACKIT_LOCAL_ENABLE_WRITE"]).toBe("1");
+    expect(childEnv["ACKIT_LOCAL_ENABLE_SEARCH"]).toBeUndefined();
     expect(childEnv["SECRET_KEEP"]).toBeUndefined();
     expect(childEnv["CONTROL_PLANE_API_KEY"]).toBeUndefined();
     expect(reports).toEqual(["Tunnel started"]);

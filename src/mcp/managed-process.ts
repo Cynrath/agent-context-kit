@@ -124,6 +124,7 @@ export async function registerManagedProcessTools(
     );
   }
 
+  const connected = env["ACKIT_LOCAL_TUNNEL_SESSION"] === "1";
   registry.tool(
     "ackit_process_start",
     "Start an approved local process with exact argv tokens (no shell)",
@@ -149,6 +150,7 @@ export async function registerManagedProcessTools(
         return fail((error as { code?: string }).code ?? "START_FAILED", (error as Error).message);
       }
     },
+    connected ? ["start_process"] : [],
   );
 
   registry.tool(
@@ -206,6 +208,7 @@ export async function registerManagedProcessTools(
         );
       }
     },
+    connected ? ["force_terminate"] : [],
   );
 
   registry.tool(
@@ -223,15 +226,63 @@ export async function registerManagedProcessTools(
     },
   );
 
-  registry.tool("ackit_process_list", "List owned process sessions", {}, async () => {
-    try {
-      const c = await core();
-      await tools.sessionPolicy(c, { name: "list_sessions", arguments: {} });
-      return ok({ sessions: manager.list() });
-    } catch (error) {
-      return fail((error as { code?: string }).code ?? "LIST_FAILED", (error as Error).message);
-    }
-  });
+  registry.tool(
+    "ackit_process_list",
+    "List owned process sessions",
+    {},
+    async () => {
+      try {
+        const c = await core();
+        await tools.sessionPolicy(c, { name: "list_sessions", arguments: {} });
+        return ok({ sessions: manager.list() });
+      } catch (error) {
+        return fail((error as { code?: string }).code ?? "LIST_FAILED", (error as Error).message);
+      }
+    },
+    connected ? ["list_sessions"] : [],
+  );
+
+  if (connected) {
+    registry.tool(
+      "read_process_output",
+      "Read bounded retained process output (absolute offset or negative tail)",
+      {
+        pid: z.number().int().positive(),
+        offset: z.number().int().optional(),
+        length: z.number().int().min(1).max(1000).optional(),
+      },
+      async (args) => {
+        try {
+          const c = await core();
+          await checkSession(tools, c, manager, args.pid, "read_process_output");
+          const offset = args.offset ?? 0;
+          const start = offset < 0 ? Math.max(0, manager.read(args.pid, 0, 1).totalLines + offset) : offset;
+          return ok(manager.read(args.pid, start, args.length ?? 100));
+        } catch (error) {
+          return fail((error as { code?: string }).code ?? "READ_FAILED", (error as Error).message);
+        }
+      },
+    );
+    registry.tool(
+      "interact_with_process",
+      "Send bounded input to an owned process after policy revalidation",
+      { pid: z.number().int().positive(), input: z.string().max(1200) },
+      async (args) => {
+        try {
+          const c = await core();
+          await checkSession(tools, c, manager, args.pid, "interact_with_process", {
+            input: args.input,
+          });
+          return ok(await manager.interact(args.pid, args.input));
+        } catch (error) {
+          return fail(
+            (error as { code?: string }).code ?? "INTERACT_FAILED",
+            (error as Error).message,
+          );
+        }
+      },
+    );
+  }
 
   return {
     registered: [

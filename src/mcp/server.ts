@@ -117,6 +117,7 @@ export async function createAckitMcpServer(
         }),
       );
     },
+    process.env["ACKIT_LOCAL_TUNNEL_SESSION"] === "1" ? ["ackit_project_doctor"] : [],
   );
 
   registry.tool(
