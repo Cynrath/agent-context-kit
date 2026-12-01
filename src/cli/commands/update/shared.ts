@@ -137,6 +137,7 @@ export interface ProductUpdateEngine {
   }) => ControllerLike;
   createGitHubTransport(options?: { timeoutMs?: number }): unknown;
   isProductChannel(value: unknown): value is "stable" | "preview" | "development";
+  npmUpdateGuidance(packageName: string, version: string): string[];
   MAX_MANIFEST_BYTES: number;
   ProductUpdateFault: new (code: string, message: string) => Error;
 }
@@ -151,7 +152,8 @@ export async function loadProductUpdate(): Promise<ProductUpdateEngine | null> {
       typeof module.isResidentLive !== "function" ||
       typeof module.ProductController !== "function" ||
       typeof module.createGitHubTransport !== "function" ||
-      typeof module.parseManifestBytes !== "function"
+      typeof module.parseManifestBytes !== "function" ||
+      typeof module.npmUpdateGuidance !== "function"
     ) {
       return null;
     }

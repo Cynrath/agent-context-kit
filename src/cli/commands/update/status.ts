@@ -50,10 +50,15 @@ export async function runStatus(base: UpdateBase): Promise<ExitCodeValue> {
     version,
     env: process.env,
   }).status();
+  const guidance =
+    report.installationKind === "npm-consumer"
+      ? engine.npmUpdateGuidance("@cynrath/agent-context-kit", report.version)
+      : null;
   const payload = {
     command: "status",
     ok: true,
     engine: "ready",
+    guidance,
     version: report.version,
     channel: report.state.channel,
     developmentBranch: report.state.channel === "development" ? report.state.developmentBranch : "",
@@ -78,6 +83,20 @@ export async function runStatus(base: UpdateBase): Promise<ExitCodeValue> {
       `  channel: ${report.state.channel}${report.state.channel === "development" ? ` (branch ${report.state.developmentBranch})` : ""}`,
     );
     emitLine(base, `  installation: ${report.installationKind}`);
+    if (report.installationKind === "npm-consumer") {
+      for (const line of engine.npmUpdateGuidance("@cynrath/agent-context-kit", report.version)) {
+        emitLine(base, `  ${line}`);
+      }
+    } else if (report.installationKind === "vscode") {
+      emitLine(base, "  update through VS Code or the Marketplace (native mechanism).");
+    } else if (report.installationKind === "action") {
+      emitLine(
+        base,
+        "  pin the GitHub Action to a released tag or commit SHA in the consumer workflow.",
+      );
+    } else if (report.installationKind === "sdk") {
+      emitLine(base, "  update the SDK through the consumer package manager.");
+    }
     emitLine(
       base,
       `  automatic checks: ${report.state.autoUpdate ? `on (every ${String(report.state.autoIntervalHours)}h)` : "off (manual)"}`,
