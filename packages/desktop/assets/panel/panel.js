@@ -11,6 +11,7 @@ const extra = {
   "Genel bakış": ["Overview", "Übersicht"],
   "Yalnızca yerel erişim": ["Local access only", "Nur lokaler Zugriff"],
   "Tünel": ["Tunnel", "Tunnel"],
+  "Süreç çalışıyor": ["Process running", "Prozess läuft"],
   "Süreç durumu, canlı MCP doğrulaması değildir.": ["Process state is not live MCP verification.", "Prozessstatus ist kein Live-MCP-Nachweis."],
   "Onaylar yerel güvenlik penceresinde verilir.": ["Approve in the native security window.", "Im nativen Sicherheitsfenster genehmigen."],
   "Yerel işlem yönetimi": ["Manage the local broker", "Lokalen Broker verwalten"],
@@ -117,7 +118,7 @@ function go(next) {
 }
 function statusView(current) {
   const transport = current.transport ?? "stopped";
-  const text = transport === "running" ? T("Bağlı") : transport === "starting" ? T("Bağlanıyor") : transport === "failed" ? T("Yerel işlem başarısız") : T("Kapalı");
+  const text = transport === "running" ? T("Süreç çalışıyor") : transport === "starting" ? T("Bağlanıyor") : transport === "failed" ? T("Yerel işlem başarısız") : T("Kapalı");
   $("broker-state").textContent = current.running ? T("Hazır") : T("Kapalı");
   $("broker-detail").textContent = current.ready ? T("Hazır") : T("Kapalı");
   $("transport-state").textContent = text;

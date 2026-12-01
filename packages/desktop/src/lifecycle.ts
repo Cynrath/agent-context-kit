@@ -33,6 +33,7 @@ import {
   sweepExpired,
   touchActive,
 } from "./broker.js";
+import { pickWorkspaceFolder } from "./folder-picker.js";
 import { startLegacyProducer } from "./legacy-producer.js";
 import { refreshSystemUi, t } from "./locale.js";
 import type { ApprovalChoice, ApprovalItem } from "./native-approval.js";
@@ -47,10 +48,13 @@ import {
 } from "./native-build.js";
 import { closeResidentLog, openResidentLog } from "./resident-log.js";
 import {
+  applySettingsResult,
   connectStoredProfile,
   launchSettingsForm,
   type SettingsActive,
+  type SettingsResult,
   type SettingsTab,
+  settingsSnapshot,
 } from "./settings-ui.js";
 import {
   startTray,
@@ -66,8 +70,10 @@ import {
   type TunnelState,
   validTunnelCredential,
 } from "./tunnel.js";
+import { saveTunnelProfile } from "./tunnel-profile.js";
 import { loadUiPrefs } from "./ui-prefs.js";
-import { loadSealed } from "./vault.js";
+import { deleteSealed, hasSealed, loadSealed, saveSealed } from "./vault.js";
+import { createWebPanel, PanelFault, type WebPanel } from "./web-panel.js";
 import { canonicalWorkspaceDir, insideRoots } from "./workspace-prefs.js";
 import {
   acquireUpdateLock,
@@ -463,6 +469,8 @@ export type LaunchOptions = {
   show?: typeof import("./native-approval.js").showNativeApproval;
   report?: (message: string) => void;
   launchSettings?: typeof launchSettingsForm;
+  /** Explicit browser launch on resident startup; otherwise lazy via tray. */
+  openPanel?: boolean;
   /**
    * Override for the ACKit MCP stdio entry the tunnel child runs. Defaults
    * to the installed layout via defaultMcpEntry(); a missing entry fails
@@ -562,6 +570,8 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
   // record is handed to every open request so stop()/quit can never orphan
   // a live window that would otherwise keep editing against a dead broker.
   const settingsActive: SettingsActive = { current: null };
+  let webPanel: WebPanel | null = null;
+  let panelOpening: Promise<WebPanel> | null = null;
   const tell = (text: string) => {
     trayMessage = { id: randomBytes(8).toString("hex"), text: text.slice(0, 120) };
     report(text);
@@ -653,7 +663,12 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
   const createTunnelSession = async (root: string) => {
     const dir = await mkdtemp(path.join(p.stateDir, "tunnel-approval-"));
     const marker = path.join(dir, "active");
-    await writeFile(marker, "active", { flag: "wx", mode: 0o600 });
+    try {
+      await writeFile(marker, "active", { flag: "wx", mode: 0o600 });
+    } catch (error) {
+      await rm(dir, { recursive: true, force: true }).catch(() => {});
+      throw error;
+    }
     const bridge = startLegacyProducer({ dir, handle, show, report: tell });
     let ended = false;
     let checking = false;
@@ -663,6 +678,7 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
       void (async () => {
         try {
           const access = await loadAccess(env);
+          if (ended) return;
           if (!producerRunning || closed || !insideRoots(root, access.workspaces)) {
             await ctrl.tunnelDisconnect();
             return;
@@ -690,6 +706,196 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
         await rm(dir, { recursive: true, force: true }).catch(() => {});
       },
     };
+  };
+
+  const panelPending = async () => {
+    const items = await pending(handle);
+    return items.map((item) => ({
+      id: item.id,
+      action: item.action,
+      target: item.target,
+      preview: item.preview,
+      expires: item.expires,
+    }));
+  };
+  const panelSnapshot = async () => {
+    const snapshot = await settingsSnapshot(p, env, {
+      initialTab: "settings",
+      pending: panelPending,
+    });
+    return {
+      ...snapshot,
+      platform: process.platform,
+      folderPicker: process.platform === "win32" && isGuiExecutable(settingsExecutable()),
+      credentialStored: await hasSealed("tunnel-credential", env, p.stateDir).catch(() => false),
+      statusMessage: trayMessage?.text ?? "",
+    };
+  };
+  const panelAction = async (input: Record<string, unknown>): Promise<unknown> => {
+    if (closed) throw new PanelFault("Local resident is closed");
+    switch (input["op"]) {
+      case "settings": {
+        const raw = input["patch"];
+        if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+          throw new PanelFault("Invalid settings patch");
+        }
+        const patch = raw as Record<string, unknown>;
+        const fields = new Set([
+          "autostart",
+          "autoUpdate",
+          "language",
+          "theme",
+          "workspaces",
+          "expectedWorkspaces",
+          "newRootsConfirmed",
+          "defaultCwd",
+          "tunnelProfile",
+          "rules",
+          "expectedRules",
+          "categories",
+          "unknownDecision",
+          "externalApproval",
+        ]);
+        if (Object.keys(patch).some((field) => !fields.has(field))) {
+          throw new PanelFault("Unsupported settings field");
+        }
+        if (patch["workspaces"] !== undefined && !Array.isArray(patch["expectedWorkspaces"])) {
+          throw new PanelFault("Refresh the workspace list before editing");
+        }
+        if (patch["rules"] !== undefined && !Array.isArray(patch["expectedRules"])) {
+          throw new PanelFault("Refresh the command rule list before editing");
+        }
+        if (patch["workspaces"] !== undefined && (tunnelHandle || tunnelConnecting)) {
+          await ctrl.tunnelDisconnect();
+        }
+        if (patch["tunnelProfile"] !== undefined && (tunnelHandle || tunnelConnecting)) {
+          throw new PanelFault("Disconnect before changing the tunnel profile");
+        }
+        const result = { ...patch, action: "save" } as SettingsResult;
+        const problems = await applySettingsResult(p, env, result, { decide: decideById });
+        if (problems.length > 0) throw new PanelFault(problems[0] ?? "Settings rejected");
+        return { ok: true };
+      }
+      case "pick-folder": {
+        const raw = input["start"];
+        if (
+          raw !== null &&
+          raw !== undefined &&
+          (typeof raw !== "string" || raw.length > 8192 || !path.isAbsolute(raw) || /^[\\/]{2}/.test(raw))
+        ) {
+          throw new PanelFault("Enter a complete local folder path");
+        }
+        try {
+          return { path: await pickWorkspaceFolder(typeof raw === "string" ? raw : null) };
+        } catch {
+          throw new PanelFault("Folder picker unavailable; enter the absolute folder path");
+        }
+      }
+      case "connect": {
+        if (tunnelHandle || tunnelConnecting) throw new PanelFault("Tunnel is already active");
+        if (!producerRunning) throw new PanelFault("Start the local broker first");
+        const supplied = input["credential"];
+        if (supplied !== undefined && supplied !== "" && !validTunnelCredential(supplied)) {
+          throw new PanelFault("Invalid runtime credential");
+        }
+        if (typeof input["remember"] !== "boolean") {
+          throw new PanelFault("Invalid credential storage preference");
+        }
+        try {
+          await saveTunnelProfile(p.stateDir, env, await loadAccess(env), input["profile"]);
+        } catch {
+          throw new PanelFault("Select an authorized project root and a working directory inside it");
+        }
+        if (input["remember"] && typeof supplied === "string" && supplied !== "") {
+          if (process.platform !== "win32") {
+            throw new PanelFault("Encrypted credential storage is unavailable on this platform");
+          }
+          const bytes = Buffer.from(supplied, "utf8");
+          try {
+            await saveSealed("tunnel-credential", bytes, env, p.stateDir);
+          } catch {
+            throw new PanelFault("Unable to save the credential in the Windows vault");
+          } finally {
+            bytes.fill(0);
+          }
+        }
+        try {
+          await connectStoredProfile({
+            stateDir: p.stateDir,
+            env,
+            connect: (opts) => {
+              const connection: Parameters<DesktopController["tunnelConnect"]>[0] = { ...opts };
+              if (typeof supplied === "string" && supplied !== "") {
+                connection["apiKey"] = supplied;
+              }
+              return ctrl.tunnelConnect(connection);
+            },
+          });
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "";
+          if (/Runtime credential required/.test(message)) {
+            throw new PanelFault("Enter the runtime credential in the local panel");
+          }
+          if (/Official tunnel-client not found/.test(message)) {
+            throw new PanelFault("Official tunnel-client not found; install or locate it first");
+          }
+          if (/MCP entry unresolved/.test(message)) {
+            throw new PanelFault("MCP build entry unavailable; build ACKit first");
+          }
+          throw new PanelFault("Tunnel connection failed; review the local connection status");
+        }
+        return { ok: true };
+      }
+      case "disconnect":
+        await ctrl.tunnelDisconnect();
+        return { ok: true };
+      case "forget-credential":
+        await ctrl.tunnelDisconnect();
+        await deleteSealed("tunnel-credential", env, p.stateDir);
+        return { ok: true };
+      case "deny-approval": {
+        const id = input["id"];
+        if (typeof id !== "string" || !/^[a-f0-9]{48}$/.test(id)) {
+          throw new PanelFault("Invalid approval request");
+        }
+        // Positive consent remains in the native approval window.
+        await decideById(id, "deny");
+        return { ok: true };
+      }
+      case "start":
+      case "stop":
+      case "restart":
+      case "update":
+        await ctrl.action(input["op"]);
+        return { ok: true };
+      case "quit":
+        // Respond before closing the HTTP listener and its owned connections.
+        setTimeout(() => void ctrl.stop().catch(() => {}), 100).unref();
+        return { ok: true };
+      default:
+        throw new PanelFault("Unknown local action");
+    }
+  };
+  const openBrowserPanel = async (tab: SettingsTab): Promise<void> => {
+    if (!webPanel) {
+      panelOpening ??= createWebPanel({
+        snapshot: panelSnapshot,
+        action: panelAction,
+        report: tell,
+        env,
+      });
+      try {
+        webPanel = await panelOpening;
+      } finally {
+        panelOpening = null;
+      }
+    }
+    if (closed) {
+      await webPanel.close();
+      webPanel = null;
+      return;
+    }
+    webPanel.open(tab);
   };
 
   const ctrl: DesktopController = {
@@ -810,6 +1016,10 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
                   ? "Denetim kayıtları"
                   : "Bekleyen onaylar";
           trayMessage = { id: randomBytes(8).toString("hex"), text: t(tabLabel) };
+          if (options.launchSettings === undefined) {
+            await openBrowserPanel(settingsTab).catch(() => tell("Local management panel failed"));
+            return;
+          }
           openSettings({
             paths: p,
             env,
@@ -1006,6 +1216,10 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
       closed = true;
       // Owned tunnel first: never orphan the provider child on quit.
       await ctrl.tunnelDisconnect();
+      const opening = panelOpening;
+      if (opening) await opening.catch(() => null);
+      await webPanel?.close().catch(() => {});
+      webPanel = null;
       producerRunning = false;
       stopHeartbeat();
       notifier.stop();
@@ -1076,6 +1290,7 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
     startedAt: new Date().toISOString(),
   });
   await touch();
+  if (options.openPanel) await ctrl.action("open");
   return ctrl;
 }
 
@@ -1112,6 +1327,7 @@ export type LaunchDetachedOptions = {
   stateDir?: string;
   env?: NodeJS.ProcessEnv;
   noTray?: boolean;
+  openPanel?: boolean;
   timeoutMs?: number;
   pollMs?: number;
   cliEntry?: string;
@@ -1164,7 +1380,12 @@ export async function launchDetached(
     throw new Error("ACKit Desktop is already running for this state directory");
   }
   const childEnv: NodeJS.ProcessEnv = { ...env, ACKIT_DESKTOP_STATE_DIR: p.stateDir };
-  const args = [cliEntry, "launch", ...(options.noTray ? ["--no-tray"] : [])];
+  const args = [
+    cliEntry,
+    "launch",
+    ...(options.noTray ? ["--no-tray"] : []),
+    ...(options.openPanel ? ["--panel"] : []),
+  ];
   // The detached child has no terminal: its console output (tray readiness
   // and failures, action errors) is appended to a bounded owner-only log
   // instead of vanishing into ignored stdio. The parent fd is closed right

@@ -29,6 +29,9 @@ const AUDIT_GLOBS = [
 const ALLOWED_HTTP_MODULES = new Set([
   "src/core/dashboard/server.ts",
   "src/core/reporting/serve.ts",
+  // ADR-0036: authenticated management server only, no outbound client.
+  "packages/desktop/src/web-panel.ts",
+  "packages/desktop/dist/web-panel.js",
 ]);
 
 const FORBIDDEN = [

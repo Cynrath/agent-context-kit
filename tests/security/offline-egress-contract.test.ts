@@ -26,7 +26,12 @@ describe("offline-egress contract — static", () => {
       () => [],
     );
     const allFiles = [...srcFiles, ...localToolsFiles, ...desktopFiles];
-    const allowlisted = new Set(["src/core/dashboard/server.ts", "src/core/reporting/serve.ts"]);
+    const allowlisted = new Set([
+      "src/core/dashboard/server.ts",
+      "src/core/reporting/serve.ts",
+      "packages/desktop/src/web-panel.ts",
+      "packages/desktop/dist/web-panel.js",
+    ]);
     let violations: string[] = [];
 
     for (const full of allFiles) {

@@ -47,7 +47,10 @@ async function approvalActive(env: NodeJS.ProcessEnv): Promise<boolean> {
     const mark = await lstat(join(folder, "active"));
     if (!mark.isFile() || mark.isSymbolicLink()) return false;
     const age = Date.now() - mark.mtimeMs;
-    if (envOf(env, "ACKIT_LOCAL_MANAGED") === "1") return true;
+    if (
+      envOf(env, "ACKIT_LOCAL_MANAGED") === "1" &&
+      envOf(env, "ACKIT_LOCAL_TUNNEL_SESSION") !== "1"
+    ) return true;
     return age >= -2000 && age <= 12_000;
   } catch {
     return false;

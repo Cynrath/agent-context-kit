@@ -189,6 +189,7 @@ export async function connectTunnel(options: TunnelConnectOptions): Promise<Tunn
     if (!options.root || !options.localStateDir) throw new Error("Missing managed tunnel scope");
     childEnv["ACKIT_LOCAL_ENABLE_MANAGED"] = "1";
     childEnv["ACKIT_LOCAL_MANAGED"] = "1";
+    childEnv["ACKIT_LOCAL_TUNNEL_SESSION"] = "1";
     childEnv["ACKIT_LOCAL_APPROVAL_DIR"] = options.approvalDir;
     childEnv["ACKIT_LOCAL_STATE_DIR"] = options.localStateDir;
   }

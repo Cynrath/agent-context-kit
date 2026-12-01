@@ -360,7 +360,11 @@ export class LocalCore {
       const mark = await fs.lstat(path.join(folder, "active"));
       if (!mark.isFile() || mark.isSymbolicLink()) return false;
       const age = Date.now() - mark.mtimeMs;
-      return envOf(this.env, "ACKIT_LOCAL_MANAGED") === "1" || (age >= -2000 && age <= 12000);
+      return (
+        (envOf(this.env, "ACKIT_LOCAL_MANAGED") === "1" &&
+          envOf(this.env, "ACKIT_LOCAL_TUNNEL_SESSION") !== "1") ||
+        (age >= -2000 && age <= 12000)
+      );
     } catch {
       return false;
     }

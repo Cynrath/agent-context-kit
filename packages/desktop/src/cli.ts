@@ -54,7 +54,7 @@ function usage(out: (line: string) => void): number {
       "Commands:",
       "  status [--json]      broker, native helper and state report",
       "  prepare              build the digest-pinned native helper",
-      "  start [--no-tray]    start the detached resident (no console, verified ready)",
+      "  start [--no-tray] [--panel] start the detached resident and optionally open local management",
       "  launch [--detach] [--no-tray] run the resident approval producer",
       "                       (default foreground for debug; --detach = verified ready, no console)",
       "  stop                 signal a resident launch to stop",
@@ -73,8 +73,8 @@ function usage(out: (line: string) => void): number {
       "                       (dry-run; read-only source, redacted preview)",
       "",
       "Notes:",
-      "  Native app only: tray Settings opens a WinForms window; there is",
-      "  no web port by design (see packages/desktop/README.md).",
+      "  Tray Settings opens an authenticated, loopback-only browser panel.",
+      "  Native tray and approval windows remain separate.",
     ].join("\n"),
   );
   return 0;
@@ -138,7 +138,7 @@ export async function runDesktopCli(
       }
       case "start": {
         const noTray = rest.includes("--no-tray");
-        const resident = await launchDetached({ stateDir: paths.stateDir, env, noTray });
+        const resident = await launchDetached({ stateDir: paths.stateDir, env, noTray, openPanel: rest.includes("--panel") });
         const tray = await status(paths, env)
           .then((s) => s.ui.tray)
           .catch(() => "unavailable" as const);
@@ -151,7 +151,7 @@ export async function runDesktopCli(
         const noTray = rest.includes("--no-tray");
         const detach = rest.includes("--detach");
         if (detach) {
-          const resident = await launchDetached({ stateDir: paths.stateDir, env, noTray });
+          const resident = await launchDetached({ stateDir: paths.stateDir, env, noTray, openPanel: rest.includes("--panel") });
           const tray = await status(paths, env)
             .then((s) => s.ui.tray)
             .catch(() => "unavailable" as const);
@@ -160,7 +160,13 @@ export async function runDesktopCli(
           );
           return 0;
         }
-        const ctrl = await launch({ stateDir: paths.stateDir, env, noTray, report: out });
+        const ctrl = await launch({
+          stateDir: paths.stateDir,
+          env,
+          noTray,
+          openPanel: rest.includes("--panel"),
+          report: out,
+        });
         out(`ACKit Desktop running (broker: ${ctrl.brokerDir}). Press Ctrl+C to stop.`);
         await new Promise<void>((resolve) => {
           const shutdown = () => {
@@ -181,7 +187,7 @@ export async function runDesktopCli(
       case "restart": {
         const noTray = rest.includes("--no-tray");
         if (!(await stopResident(paths, out, err))) return 1;
-        const resident = await launchDetached({ stateDir: paths.stateDir, env, noTray });
+        const resident = await launchDetached({ stateDir: paths.stateDir, env, noTray, openPanel: rest.includes("--panel") });
         const tray = await status(paths, env)
           .then((s) => s.ui.tray)
           .catch(() => "unavailable" as const);

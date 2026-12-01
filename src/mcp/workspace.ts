@@ -192,6 +192,27 @@ export async function bindMcpWorkspace(
 
   async function assertCurrent() {
     lifecycle.signal.throwIfAborted();
+    // Explicit connected profile: even direct read-only tools stop after
+    // root revocation or loss of the connection-owned approval heartbeat.
+    if (process.env["ACKIT_LOCAL_TUNNEL_SESSION"] === "1") {
+      try {
+        const folder = process.env["ACKIT_LOCAL_APPROVAL_DIR"];
+        if (!folder || !path.isAbsolute(folder)) throw new Error();
+        const dir = await lstat(folder);
+        const marker = await lstat(path.join(folder, "active"));
+        const age = Date.now() - marker.mtimeMs;
+        const { loadAccess } = await import("@cynrath/ackit-local-tools");
+        const access = await loadAccess(process.env);
+        if (
+          !dir.isDirectory() || dir.isSymbolicLink() || !marker.isFile() || marker.isSymbolicLink() ||
+          age < -2000 || age > 12000 ||
+          !access.workspaces.some((allowed) => isInsideRoot(allowed, root.canonicalPath))
+        ) revoke();
+      } catch {
+        revoke();
+      }
+      lifecycle.signal.throwIfAborted();
+    }
     const current = await lstat(root.canonicalPath, { bigint: true }).catch(() => null);
     if (
       !current?.isDirectory() ||
@@ -254,5 +275,6 @@ export async function bindMcpWorkspace(
     return { id, source, clientRoots, matchingRoots, revoked: lifecycle.signal.aborted };
   }
 
+  if (process.env["ACKIT_LOCAL_TUNNEL_SESSION"] === "1") await assertCurrent();
   return { root, id, assertCurrent, connectRoots, describe, signal: lifecycle.signal };
 }
