@@ -46,6 +46,13 @@ Build the single shared product-update engine: durable versioned state + journal
 - `tests/unit/desktop/product-update-*.test.ts` (new: resolver, verify, store/migration, lock/concurrency, recovery)
 - `docs/evidence/TASK-0128-*.md` (redacted results)
 
+## Implementation checklist
+
+- [x] Engine: types/semver/resolver/verify/store + desktop exports (36 unit tests green)
+- [x] Root CLI `ackit update` group: status/channel/auto/check/apply/rollback/import (6 contract tests green, isolated-state CLI verification)
+- [x] Offline-egress PASS with no new allowlist; biome clean; root `tsc -p tsconfig.build.json` exit 0
+- [~] Evidence + focused commit for TASK-0128 scope; full-suite remainder stays in TASK-0131
+
 ## Acceptance criteria
 
 - [ ] AC-001 Shared store + journal + lock pass concurrency/crash/stale-owner tests; native-prepare lock conflict prevented.
@@ -81,4 +88,11 @@ Focused `git revert` of TASK-0128 commits (newest-first); delete owned fixture s
 
 ## Completion notes
 
-(pending — focused test counts, gate outputs, HEAD recorded here on completion.)
+Round-01 engine slice (status: pending — AC-004/AC-005 need TASK-0129/0130; not completed):
+`packages/desktop/src/product-update/` (types/semver/resolver/verify/store/index) + desktop
+exports + root `src/cli/commands/update.ts` (`ackit update status/channel/auto/check/apply/rollback/import`)
++ 36 engine unit tests + 6 CLI contract tests, all green. `check/apply/rollback` report honest
+NO-GO in this build (distribution/staging land in TASK-0129/0130); `import` validates manifests
+offline without activating; legacy local-prepare flag never converts to remote consent (tested).
+Pre-existing failures (proven on pristine HEAD via stash): desktop `ui-prefs.ts` TS2322 x2,
+`workspace-settings.test.ts` x1. Full evidence: `docs/evidence/TASK-0128-engine.md`.
