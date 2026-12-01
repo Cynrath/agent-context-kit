@@ -100,3 +100,7 @@ Keep the original service available and leave user configurations unchanged
 by default. Disable or unregister the opt-in profile using owned state.
 If necessary, revert the focused local commits through a future authorized
 change. Preserve immutable published artifacts.
+
+## 2026-12-01 management-surface amendment (user-authorized)
+
+The native settings-only restriction is superseded for the optional Desktop resident. An explicitly opened, loopback-only browser management panel may reuse the same validated settings stores and controller. It is not an MCP HTTP transport or relay. Bind only to 127.0.0.1 with an ephemeral port; exact Host and Origin checks, short-lived one-time bootstrap, per-resident capability authentication, bounded JSON, no CORS, strict CSP, no remote assets, no generic command endpoint. Serve packaged local assets, retain native tray and native approval UI; web approval lists do not grant consent. Core/direct MCP remains offline and stdio-only. The local HTTP createServer allowlist must name only this exact implementation (source and compiled desktop counterpart); outbound restrictions stay unchanged. No claim of cross-platform native-picker/approval availability without testing.

@@ -65,3 +65,7 @@ Focused revert of the TASK-0125 commits; disposable fixture state removed; no ma
 - ADR-0036 (baseline, remains in force except for the tunnel-scope supplement recorded here).
 - TASK-0124 parity matrix (`docs/evidence/TASK-0124-parity-matrix.md`).
 - TASK-0125 (transport integration) and TASK-0126 (migration/retirement proof).
+
+## 2026-12-01 corrective connection slice
+
+Observed user runtime: authorized project and rules persisted, child starts then exits 1; hosted probe returns 429. Reference controller requires an explicit runtime credential and passes approval/session env to the spawned MCP. Restore explicit credential entry, optional current-user DPAPI storage (otherwise memory-only), exact authorized root, current permission-store path, and a connection-owned approval session. Keep credential out of argv/logs/URLs; old credentials are not imported. Child alive is only process health, not verified hosted connection. Preserve fixed redacted failure classes and no automatic retry/rate-limit bypass. User authorizes feature-branch updates and a local browser management surface only; no release/master/delete authorization.
