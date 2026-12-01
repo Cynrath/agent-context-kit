@@ -69,3 +69,7 @@ Focused revert of the TASK-0125 commits; disposable fixture state removed; no ma
 ## 2026-12-01 corrective connection slice
 
 Observed user runtime: authorized project and rules persisted, child starts then exits 1; hosted probe returns 429. Reference controller requires an explicit runtime credential and passes approval/session env to the spawned MCP. Restore explicit credential entry, optional current-user DPAPI storage (otherwise memory-only), exact authorized root, current permission-store path, and a connection-owned approval session. Keep credential out of argv/logs/URLs; old credentials are not imported. Child alive is only process health, not verified hosted connection. Preserve fixed redacted failure classes and no automatic retry/rate-limit bypass. User authorizes feature-branch updates and a local browser management surface only; no release/master/delete authorization.
+
+### Explicit file/search capability selection
+
+The managed profile alone does not opt into mutations or search. Persist optional boolean write/search switches in the connection profile; default false, visible in the local browser, only applied on an explicit Connect. Forward existing ACKIT_LOCAL_ENABLE_WRITE/SEARCH flags; no silent permission grant or new filesystem scope. Compatibility aliases only for existing policy-bound operations; canonical typed tools remain preferred and excluded capabilities remain excluded. Existing profile documents are backward readable. No automatic reconnect.

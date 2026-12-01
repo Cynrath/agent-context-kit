@@ -81,3 +81,5 @@ Round-06 migration engine (status active): `packages/desktop/src/migrate.ts` + `
 Dependencies: TASK-0124
 
 2026-12-01: live user report demonstrates saved access rules, transport child exit 1 and ChatGPT probe 429. The corrective web/auth code is an implementation candidate; do not mark retirement GO until actual connector calls, native consent, packed artifact and old runtime independence pass. No old checkout or remote deletion performed.
+
+Live connector acceptance slice at 657d1d1: version 0.5.5, authorized git status, directory listing, harmless text read successful; traversal rejected. Legacy mkdir/write names missing, so fixture writes remain blocked. User authorizes test fixtures under examples and corrective feature-branch development. Add only fictional disposable fixtures through gated API after explicit user opt-in, not via a different command to bypass file policy. Reconnect and native approve/deny, write/search/process and old-runtime independence still required. No completion claim or old repo deletion.
