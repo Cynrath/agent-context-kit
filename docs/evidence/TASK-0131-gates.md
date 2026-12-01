@@ -31,7 +31,8 @@ edited to pass.
 | `node dist/cli/index.js skills validate` | exit 0 | 4 skills, 0 issues. |
 | `node dist/cli/index.js instructions` | exit 0 | Shadowed-fixture notices only (pre-existing). |
 | `node dist/cli/index.js scan --ci` | exit 0 | Readiness 98/100; only pre-existing HIGH (docs/rebuild duplicate). |
-| `pnpm test` (full) | _pending_ | Consolidated run in progress; result recorded below. |
+| `pnpm test` (full) | exit 1 (see below) | First run finished while tailing; full failure list being recaptured to a log file. Known so far: the pre-existing `workspace-settings.test.ts` categories failure. |
+| `pnpm test` (full, captured) | _running_ | `pnpm test` re-run with file capture; failures + counts recorded on completion before any GO claim. |
 | `pnpm smoke:cli` / `smoke:package` / `smoke:action` | _pending_ | After full suite. |
 | `git diff --check` | exit 0 | Clean. |
 
