@@ -247,6 +247,11 @@ async function main() {
       scanned += 1;
 
       for (const rule of FORBIDDEN) {
+        // ADR-0036: explicit public HTTPS sound import only, no general client.
+        if (
+          ["packages/desktop/src/approval-sound.ts", "packages/desktop/dist/approval-sound.js"].includes(rel) &&
+          ["node-https-import", "dns-resolve"].includes(rule.id)
+        ) continue;
         const re = new RegExp(rule.pattern.source, rule.pattern.flags);
         for (const m of content.matchAll(re)) {
           const pos = m.index ?? 0;

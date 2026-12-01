@@ -33,6 +33,7 @@ import {
   sweepExpired,
   touchActive,
 } from "./broker.js";
+import { importCustomSound, loadCustomSound } from "./approval-sound.js";
 import { pickWorkspaceFolder } from "./folder-picker.js";
 import { startLegacyProducer } from "./legacy-producer.js";
 import { refreshSystemUi, t } from "./locale.js";
@@ -71,7 +72,7 @@ import {
   validTunnelCredential,
 } from "./tunnel.js";
 import { saveTunnelProfile } from "./tunnel-profile.js";
-import { loadUiPrefs } from "./ui-prefs.js";
+import { loadUiPrefs, saveUiPrefs } from "./ui-prefs.js";
 import { deleteSealed, hasSealed, loadSealed, saveSealed } from "./vault.js";
 import { createWebPanel, PanelFault, type WebPanel } from "./web-panel.js";
 import { canonicalWorkspaceDir, insideRoots } from "./workspace-prefs.js";
@@ -569,7 +570,13 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
   const nativeShow = options.show ?? (await import("./native-approval.js")).showNativeApproval;
   const show: typeof nativeShow = (item, opts) => {
     const prefs = loadUiPrefs(p.stateDir);
-    return nativeShow(item, { ...opts, theme: prefs.theme, sound: prefs.approvalSound ?? "chime" });
+    const custom = prefs.approvalSound === "custom" ? loadCustomSound(p.stateDir) : null;
+    return nativeShow(item, {
+      ...opts,
+      theme: prefs.theme,
+      sound: prefs.approvalSound === "custom" && !custom ? "chime" : prefs.approvalSound ?? "chime",
+      ...(custom ? { soundData: custom.wave.toString("base64") } : {}),
+    });
   };
   const openSettings = options.launchSettings ?? launchSettingsForm;
   // The single native settings form is owned by this resident: the same
@@ -734,11 +741,21 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
       folderPicker: process.platform === "win32" && isGuiExecutable(settingsExecutable()),
       credentialStored: await hasSealed("tunnel-credential", env, p.stateDir).catch(() => false),
       statusMessage: trayMessage?.text ?? "",
+      customSoundUrl: loadCustomSound(p.stateDir)?.url ?? "",
     };
   };
   const panelAction = async (input: Record<string, unknown>): Promise<unknown> => {
     if (closed) throw new PanelFault("Local resident is closed");
     switch (input["op"]) {
+      case "import-sound": {
+        try {
+          await importCustomSound(p.stateDir, input["url"]);
+          await saveUiPrefs(p.stateDir, { ...loadUiPrefs(p.stateDir), approvalSound: "custom" });
+        } catch {
+          throw new PanelFault("Sound import failed: use a direct public HTTPS PCM WAV URL (maximum 5 seconds / 512 KiB)");
+        }
+        return { ok: true };
+      }
       case "settings": {
         const raw = input["patch"];
         if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {

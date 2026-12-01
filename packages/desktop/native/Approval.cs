@@ -49,6 +49,7 @@ public sealed class ApprovalRequest {
     public string displayAction { get; set; }
     public string displayPreview { get; set; }
     public string sound { get; set; }
+    public string soundData { get; set; }
 }
 
 internal static class Native {
@@ -110,7 +111,7 @@ internal sealed class ApprovalForm : Form {
     readonly Label clock, shortcut;
     const int HotkeyId=0x4351, HotkeyMessage=0x0312;
     const uint HotkeyModifiers=0x4003, HotkeyKey=0x0d; // Ctrl+Alt+Enter, MOD_NOREPEAT
-    bool hotkeyRegistered,hotkeyWaiting,confirming,closing;
+    bool hotkeyRegistered,hotkeyWaiting,confirming,closing,hotkeyFailureReported;
     MemoryStream chimeStream;
     SoundPlayer chime;
     readonly Timer timer;
@@ -252,7 +253,10 @@ internal sealed class ApprovalForm : Form {
         hotkeyRegistered=Native.RegisterHotKey(Handle,HotkeyId,HotkeyModifiers,HotkeyKey);
         shortcut.Text=T(hotkeyRegistered?"Ctrl + Alt + Enter: Bir kez izin ver":"Kısayol kullanılamıyor; düğmeleri kullanın.");
         if(!hotkeyRegistered)hotkeyWaiting=true;
-        Console.Error.WriteLine(hotkeyRegistered?"NATIVE_HOTKEY_READY":"NATIVE_HOTKEY_UNAVAILABLE");Console.Error.Flush();
+        if(hotkeyRegistered||!hotkeyFailureReported){
+            hotkeyFailureReported=!hotkeyRegistered;
+            Console.Error.WriteLine(hotkeyRegistered?"NATIVE_HOTKEY_READY":"NATIVE_HOTKEY_UNAVAILABLE");Console.Error.Flush();
+        }
     }
     static bool CanApproveShortcut(bool registered,bool shown,bool visible,bool enabled,bool modal,bool ending,bool test,long now,long expires,string[] choices) {
         return registered&&shown&&visible&&enabled&&!modal&&!ending&&!test&&now<expires&&choices.Contains("once");
@@ -293,7 +297,22 @@ internal sealed class ApprovalForm : Form {
         if(CancelButton!=null)((Control)CancelButton).Select();
         if(Now()>=request.expires){Close();return;}
         if(request.choices.Contains("once"))TryRegisterShortcut();
-        if(!validateShown&&request.sound!="off")try{chimeStream=ApprovalChime.Create(request.sound);chime=new SoundPlayer(chimeStream);chime.Load();chime.Play();}catch{}
+        if(!validateShown&&request.sound!="off") {
+            try {
+                if(request.sound=="custom"&&!String.IsNullOrEmpty(request.soundData)) {
+                    byte[] bytes=Convert.FromBase64String(request.soundData);
+                    if(bytes.Length<44||bytes.Length>524288)throw new InvalidDataException();
+                    chimeStream=new MemoryStream(bytes,false);
+                } else chimeStream=ApprovalChime.Create(request.sound);
+                chime=new SoundPlayer(chimeStream);chime.Load();chime.Play();
+            } catch {
+                try {
+                    if(chime!=null)chime.Dispose();
+                    if(chimeStream!=null)chimeStream.Dispose();
+                    chimeStream=ApprovalChime.Create();chime=new SoundPlayer(chimeStream);chime.Load();chime.Play();
+                } catch {}
+            }
+        }
         UpdateClock();if(!closing)timer.Start();
         if(validateShown)BeginInvoke(new Action(()=>{Choice="deny";Close();}));
     }
@@ -353,7 +372,7 @@ internal static class Program {
             }
             if(!new[]{"System","Light","Dark"}.Contains(theme)||validate&&show)return 2;
             string raw=Console.In.ReadToEnd();
-            if(raw.Length>262144)return 2;
+            if(raw.Length>1048576)return 2;
             var r=new JavaScriptSerializer().Deserialize<ApprovalRequest>(raw);
             if(r==null||!Regex.IsMatch(r.id??"","^[a-f0-9]{48}$")||r.choices==null||!r.choices.Contains("deny")||
                r.choices.Distinct().Count()!=r.choices.Length||r.choices.Any(x=>!new[]{"deny","once","ask","always","block"}.Contains(x)))return 2;

@@ -28,6 +28,14 @@ describe("ackit desktop owned UI preferences", () => {
     expect(loadUiPrefs(dir)).toEqual({ language: "tr", theme: "Dark" });
   });
 
+  it("preserves custom and muted notification preferences", async () => {
+    for (const approvalSound of ["custom", "off", "single", "soft"] as const) {
+      await saveUiPrefs(dir, { language: "tr", theme: "Dark", approvalSound });
+      expect(loadUiPrefs(dir).approvalSound).toBe(approvalSound);
+    }
+    expect(normalizeUiPrefs({ language: "tr", theme: "Dark", approvalSound: "bad" })).toBeNull();
+  });
+
   it("normalizes region and case forms on save", async () => {
     await saveUiPrefs(dir, { language: "TR", theme: "Light" });
     expect(loadUiPrefs(dir)).toEqual({ language: "tr", theme: "Light" });

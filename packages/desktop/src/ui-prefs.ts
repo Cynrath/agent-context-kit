@@ -16,7 +16,7 @@ import path from "node:path";
 import { normalizeLocale } from "./locale.js";
 
 export type UiTheme = "System" | "Light" | "Dark";
-export type ApprovalSound = "chime" | "soft" | "single" | "off";
+export type ApprovalSound = "chime" | "soft" | "single" | "off" | "custom";
 
 export type UiPrefs = {
   /** `"system"` follows the OS; otherwise a catalog language code (`tr`). */
@@ -38,7 +38,7 @@ export function normalizeUiPrefs(value: unknown): UiPrefs | null {
   const theme = v["theme"];
   if (theme !== "System" && theme !== "Light" && theme !== "Dark") return null;
   const sound = v["approvalSound"];
-  if (sound !== undefined && sound !== "chime" && sound !== "soft" && sound !== "single" && sound !== "off") {
+  if (sound !== undefined && sound !== "chime" && sound !== "soft" && sound !== "single" && sound !== "off" && sound !== "custom") {
     return null;
   }
   const soundPreference = sound === undefined || sound === "chime" ? {} : { approvalSound: sound };

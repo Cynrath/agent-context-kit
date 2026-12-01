@@ -59,6 +59,10 @@ describe("offline-egress contract — static", () => {
       ];
 
       for (const [re, msg] of checks) {
+        if (
+          ["packages/desktop/src/approval-sound.ts", "packages/desktop/dist/approval-sound.js"].includes(rel) &&
+          msg === "node:https import"
+        ) continue;
         // Skip if content contains only comment? We flag anyway.
         // But filter out $schema https:// lines for https check? Our regex for http.request already filters, not for axios.
         // For axios we need to ensure it's not just comment

@@ -63,6 +63,7 @@ export function showNativeApproval(
     validateShown?: boolean;
     theme?: string;
     sound?: import("./ui-prefs.js").ApprovalSound;
+    soundData?: string;
     ui?: ApprovalUi;
   } = {},
 ) {
@@ -72,6 +73,7 @@ export function showNativeApproval(
     validateShown = false,
     theme = "System",
     sound = "chime",
+    soundData,
     ui = systemUi(),
   } = options;
   const exe = approvalExecutable();
@@ -136,6 +138,7 @@ export function showNativeApproval(
       JSON.stringify({
         ...item,
         sound,
+        ...(sound === "custom" && soundData ? { soundData } : {}),
         preview: localizePreview(previewItem, ui),
         ui: { brand: ui.brand, language: ui.language, strings: approvalUiStrings(ui) },
         displayAction: item.displayAction ?? localizeAction(item.action, ui),
