@@ -157,3 +157,30 @@ Status contrast slice implemented: isolated actual statusView test passed for re
 
 ### Final stabilization preflight
 Connected local HEAD 5bdd81f matches the remote feature branch; four untracked acceptance fixtures preserved. Local Doctor and Task Doctor passed. Live CI scan reports one HIGH ACKIT003 diagnostic in TASK-0132-final-gates.md line 24, ordinary test-success prose, not a credential. Rephrase only the prose without changing the reported result or suppressing rules; re-scan required. Local command execution for node --version returned APPROVAL_DENIED; no escalation or alternative execution attempted. Updater dependency-complete packaging, independent restart supervision, exact-identity rollback and scoped persistent grants remain unverified/open. Use existing TASK-0127–0132 work and local Windows verification to close the blockers; do not merge or publish prematurely.
+
+### Round-04 panel-adjacent results (2026-12-02, no panel behavior change)
+- Lint fully green repo-wide (`pnpm lint`/`format:check` exit 0): the
+  previously intentional a11y `!important` rules were reworked without behavior
+  loss (`[hidden][hidden]` wins the cascade; reduced-motion uses the
+  duration-based pattern), `noDescendingSpecificity` fixed by ordering, and
+  the remaining template/import/test-harness hits fixed via the real
+  formatter. No suppressions. `panel-toast` Escape test now dispatches all
+  keydown handlers (a newer audio-unlock listener had taken index 0);
+  `credential-delete` stale assertion updated to the current follow-up-state
+  check. Panel suites re-verified green (toast 12/12, credential-delete
+  10/10, locale/locale-time/tray 34/34).
+- Visual smoke (isolated, no user popups): real resident + real panel assets
+  over loopback with ticket auth — home 200 + CSP + no-store, 401 without
+  ticket, single-use 60 s ticket expiry honored, authenticated snapshot
+  `running=true ready=true transport=stopped pending=0 version=0.5.5
+  lang=tr`, card contract broker=ok / transport=neutral / pending=ok (tunnel
+  honestly reads stopped, never fake-connected), unknown action rejected.
+  Evidence: `docs/evidence/TASK-0132-visual-smoke.md`. Pixel rendering still
+  needs one real browser pass (chrome-devtools MCP is broken in this
+  environment); that is the single remaining visual check.
+- Explicitly NOT done here (open decisions, no silent scope): full framework
+  migration (needs explicit user framework choice), session/duration-grant
+  variants beyond the preserved 30-minute read grant, and Development apply
+  guard removal (pending TASK-0133). The legacy-producer/commands/lock fixes
+  that unblock persistent `ask`/`always` grants are recorded under
+  TASK-0125/TASK-0131, not claimed as panel UX here.
