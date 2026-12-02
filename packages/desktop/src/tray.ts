@@ -222,8 +222,12 @@ export async function startTray(options: {
     let op = "write";
     try {
       const payload = JSON.stringify(trayStatus(await status()));
-      // Bounded single retry for transient Windows sharing/AV races; the
-      // PowerShell reader may hold the file while we rename over it.
+      // Bounded retries for transient Windows sharing/AV/indexer races; the
+      // PowerShell reader may hold the file while we rename over it. CI
+      // windows-latest failed the soak with a single 50ms retry (expected
+      // 'failed' to be 'ready'); 4 attempts with 25→100ms backoff keeps the
+      // writer fail-closed but tolerant of loaded-runner contention. Same
+      // atomic tmp+rename, same 0o600, same bounded messages.
       for (let attempt = 0; ; attempt += 1) {
         try {
           op = "write";
@@ -237,9 +241,9 @@ export async function startTray(options: {
           const code = (error as NodeJS.ErrnoException).code ?? "";
           const transient =
             code === "EPERM" || code === "EBUSY" || code === "EACCES" || code === "EMFILE";
-          if (transient && attempt === 0 && !closed) {
+          if (transient && attempt < 4 && !closed) {
             op = "retry-write";
-            await new Promise((r) => setTimeout(r, 50));
+            await new Promise((r) => setTimeout(r, 25 * (attempt + 1)));
             continue;
           }
           (error as { publishOp?: string }).publishOp = op;

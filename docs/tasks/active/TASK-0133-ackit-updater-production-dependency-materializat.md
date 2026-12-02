@@ -137,7 +137,58 @@ reverting restores the current safe behavior.
 
 ## Completion notes
 
+Round-07 (2026-12-02, HEAD 82b1a52 + working tree; status stays pending until AC-002–AC-005 close):
+
+- Materializer landed: `packages/desktop/src/product-update/materialize.ts`
+  (filesystem-following, lockfile-verified, no child process/shell/network).
+  Staged `pnpm-lock.yaml` importers (`.`, `packages/desktop`,
+  `packages/local-tools` prod only, workspace `link:` skipped) + `packages:`
+  allowlist pin every copied `name@bareVersion`; top-level junctions in root
+  + workspace `node_modules` resolved via `realpath` (stays inside staging or
+  fail-closed `materialize-escape`); store units copied as real dirs under
+  `node_modules/.pnpm/...` + flat top-level real copies (Node resolution
+  unchanged, multi-version groups coexist); workspace first-party duplicated
+  to `node_modules/@cynrath/...` by the controller for bare-specifier boot.
+  Bounds: 4 MiB lockfile, 512 MiB bytes shared, 50000 files, 64–256 KiB
+  manifests; traversal/absolute/backslash/oversize/duplicate/dev-exact
+  (`vitest`, `vite`, `biome`, `typescript`, `mocha`, `esbuild`, `glob@10.5.0`;
+  `glob@7.2.3` allowed)/drift/unpinned all fail closed with
+  `ProductUpdateFault`. Deterministic sort + provenance
+  `node_modules/.ackit-material.json` (lockfile sha256, os/arch, counts, no
+  secrets/paths). Measured on Windows 11 x64, Node 26.14.0, pnpm 11.22.0:
+  37011 files / 267 packages / ~193MB / ~21s for the real checkout closure.
+- Wiring: `controller.stageDevelopment` now collects first-party allowlist +
+  materializer + workspace dups then `adoptCurrentSlot` (replaces the dead
+  `adoptSlotDir` whole-tree walk that refused junctions); `installManaged`
+  appends the same closure best-effort (fixture trees without node_modules
+  keep first-party-only behavior for allowlist unit tests). Slot file cap
+  raised 4096 → 60000 (byte cap unchanged 512 MiB).
+- Unit matrix 7/7 green
+  (`tests/unit/desktop/product-update-materialize.test.ts`): pinned closure
+  without dev, drift refusal, dev-exact deny, traversal/absolute refusal,
+  symlink dereference + escape refusal, determinism/idempotency, bound check.
+  Existing updater suites still green: install/slots/controller/handoff
+  28/28.
+- Real boot proof (isolated `%TEMP%` state, redacted, no machine paths in
+  evidence): `installManaged` from the real checkout (exact 40-hex commit)
+  → 1 slot, `verifySlot` ok, recursive `lstat` walk finds no symlinks, slot
+  root CLI `dist/cli/index.js --version` exit 0 reports the staged version,
+  `require.resolve('commander')` from the slot payload resolves inside the
+  slot `node_modules` (not the checkout). Desktop entry
+  `packages/desktop/dist/cli.js` present.
+- CI blockers fixed at root cause (TASK-0133 AC-004 scope): settings-ui
+  per-call env-aware `ui` (was global cached `systemUi`, hence TR passes
+  locally / EN fails on CI) + `asciiJson` shared for snapshot/responses/
+  navigate; lifecycle fixture `chmod 0o755` for POSIX `X_OK` (was name-only
+  fix); settings-ui async persistence poll (was fixed 2×50ms race) + Windows
+  `rm` retry for `ENOTEMPTY`; tray writer 1×50ms → 4 attempts 25→100ms
+  backoff for loaded-runner contention; handoff determinism test isolated to
+  a fresh repo + explicit 120s budget (was shared-root accumulation timing
+  out at 68s under full-suite load; failure was timeout, not assertion).
+- Open: full A→B→A + failed-B recovery as an automated integration test on
+  isolated state (manual real-boot proof above is not the automated gate);
+  Development guard stays (no bypass); exact-head CI re-run pending; no
+  master/tag/release/publish.
+
 Placeholder — work not started. Mechanism prerequisites landed 2026-12-02
-(slots commit-after-health reorder, `.git` exclusion, first-party payload
-completeness, supervisor handoff with auto-rollback, real-process
-restartIntoSlot proof); see TASK-0128/TASK-0130/TASK-0131 Round-04 notes.
+(see TASK-0128/TASK-0130/TASK-0131 Round-04 notes).

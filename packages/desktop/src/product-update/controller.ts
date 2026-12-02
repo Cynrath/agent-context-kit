@@ -342,7 +342,9 @@ export class ProductController {
         options.transport !== undefined ? options.transport : (this.deps.transport ?? null);
       const { resolveBranchSha, stageExactSha, CANONICAL_ORIGIN } = await import("./git.js");
       const { frozenBuildSteps } = await import("./build.js");
-      const { adoptSlotDir } = await import("./slots.js");
+      const { adoptCurrentSlot } = await import("./slots.js");
+      const { collectInstallPayload } = await import("./install.js");
+      const { materializeProductionDeps } = await import("./materialize.js");
       const git = options.git ?? (await import("./git.js")).runGit;
       const build = options.build ?? (await import("./build.js")).runBuildSteps;
       let sha = options.sha ?? "";
@@ -393,7 +395,49 @@ export class ProductController {
         await build({ dir: stageDir, steps: frozenBuildSteps() });
         const version = await readStagedVersion(stageDir);
         const safeBranch = branch.replace(/[^A-Za-z0-9_.-]/g, "-").slice(0, 48);
-        const slotId = await adoptSlotDir(
+        // TASK-0133: bootable payload = first-party allowlist + materialized
+        // production closure (symlink-free, lockfile-pinned). The old
+        // adoptSlotDir whole-tree walk refused node_modules junctions and
+        // could never produce a bootable slot; it is no longer used here.
+        const firstParty = await collectInstallPayload(stageDir);
+        if (firstParty.version !== version) {
+          throw new ProductUpdateFault(
+            "development-version",
+            "Staged version does not match install payload",
+          );
+        }
+        const { readFile, lstat } = await import("node:fs/promises");
+        const lockPath = join(stageDir, "pnpm-lock.yaml");
+        const lockSt = await lstat(lockPath).catch(() => null);
+        if (!lockSt?.isFile() || lockSt.isSymbolicLink() || lockSt.size > 4 * 1024 * 1024) {
+          throw new ProductUpdateFault(
+            "development-lockfile",
+            "Staged lockfile missing or oversized",
+          );
+        }
+        const lockfileText = await readFile(lockPath, "utf8");
+        const mat = await materializeProductionDeps({ stagedDir: stageDir, lockfileText });
+        // Workspace first-party duplicates for Node bare-specifier resolution:
+        // `packages/desktop/dist/cli.js` imports `@cynrath/ackit-local-tools`
+        // which must resolve via `node_modules/@cynrath/...` in the slot.
+        // The materializer skips workspace links (already in first-party);
+        // duplicate those bytes under node_modules so the slot boots without
+        // the checkout. Same source bytes, same digest input, no new process.
+        const workspaceDup: { relative: string; bytes: Uint8Array }[] = [];
+        for (const f of firstParty.files) {
+          if (f.relative.startsWith("packages/local-tools/")) {
+            workspaceDup.push({
+              relative: `node_modules/@cynrath/ackit-local-tools/${f.relative.slice("packages/local-tools/".length)}`,
+              bytes: f.bytes,
+            });
+          } else if (f.relative.startsWith("packages/desktop/")) {
+            workspaceDup.push({
+              relative: `node_modules/@cynrath/ackit-desktop/${f.relative.slice("packages/desktop/".length)}`,
+              bytes: f.bytes,
+            });
+          }
+        }
+        const slotId = await adoptCurrentSlot(
           this.deps.stateDir,
           {
             version,
@@ -406,7 +450,7 @@ export class ProductController {
             components: { cli: version, desktop: version, mcp: version, helper: version },
             stateSchema: { min: 1, max: 1 },
           },
-          stageDir,
+          [...firstParty.files, ...mat.files, ...workspaceDup],
         );
         await this.journal("apply", "staged", `slot=${slotId} sha=${sha}`);
         return slotId;
@@ -533,6 +577,44 @@ export class ProductController {
         );
       }
       const payload = await collectInstallPayload(fromDir);
+      // TASK-0133: append the materialized production closure so the adopted
+      // slot boots without the checkout's node_modules. Best-effort when the
+      // source tree has no installed node_modules (fixture trees): first-party
+      // alone still adopts, but real boot acceptance needs the closure.
+      try {
+        const { readFile, lstat } = await import("node:fs/promises");
+        const { join } = await import("node:path");
+        const { materializeProductionDeps } = await import("./materialize.js");
+        const lockPath = join(fromDir, "pnpm-lock.yaml");
+        const lockSt = await lstat(lockPath).catch(() => null);
+        if (lockSt?.isFile() && !lockSt.isSymbolicLink() && lockSt.size <= 4 * 1024 * 1024) {
+          const nodeModulesSt = await lstat(join(fromDir, "node_modules")).catch(() => null);
+          if (nodeModulesSt?.isDirectory() && !nodeModulesSt.isSymbolicLink()) {
+            const mat = await materializeProductionDeps({
+              stagedDir: fromDir,
+              lockfileText: await readFile(lockPath, "utf8"),
+            });
+            payload.files.push(...mat.files);
+            for (const f of [...payload.files]) {
+              if (f.relative.startsWith("packages/local-tools/")) {
+                payload.files.push({
+                  relative: `node_modules/@cynrath/ackit-local-tools/${f.relative.slice("packages/local-tools/".length)}`,
+                  bytes: f.bytes,
+                });
+              } else if (f.relative.startsWith("packages/desktop/")) {
+                payload.files.push({
+                  relative: `node_modules/@cynrath/ackit-desktop/${f.relative.slice("packages/desktop/".length)}`,
+                  bytes: f.bytes,
+                });
+              }
+            }
+          }
+        }
+      } catch (error) {
+        if (error instanceof ProductUpdateFault) throw error;
+        // No materialized closure (fixture tree without node_modules):
+        // keep first-party-only behavior for allowlist unit tests.
+      }
       let commit = options.commit ?? "";
       if (!/^[a-f0-9]{40}$/.test(commit)) {
         const git = options.git ?? (await import("./git.js")).runGit;

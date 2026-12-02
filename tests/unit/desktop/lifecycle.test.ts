@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { lstat, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -22,6 +22,15 @@ import { currentNativeDigest } from "../../../packages/desktop/src/native-build.
 // honestly reports it absent on non-Windows hosts.
 function fixtureTunnelClient(dir: string): string {
   return path.join(dir, process.platform === "win32" ? "tunnel-client.exe" : "tunnel-client");
+}
+
+// Unix locateTunnelClient probes X_OK: the fixture must be executable.
+// Windows ignores the bit; chmod is a no-op there but keeps the test
+// host-independent (CI ubuntu/macos failed with "Official tunnel-client
+// not found" because the fixture was a non-executable text file).
+async function writeExecutableFixture(exe: string): Promise<void> {
+  await writeFile(exe, "fixture");
+  await chmod(exe, 0o755).catch(() => {});
 }
 
 describe("ackit desktop lifecycle (isolated state, owned processes only)", () => {
@@ -479,7 +488,7 @@ describe("ackit desktop lifecycle (isolated state, owned processes only)", () =>
       }
     }
     const exe = fixtureTunnelClient(dir);
-    await writeFile(exe, "fixture");
+    await writeExecutableFixture(exe);
     const fakeEnv = {
       ...process.env,
       LOCAL_MCP_TUNNEL_CLIENT: exe,
@@ -552,7 +561,7 @@ describe("ackit desktop lifecycle (isolated state, owned processes only)", () =>
       }
     }
     const exe = fixtureTunnelClient(dir);
-    await writeFile(exe, "fixture");
+    await writeExecutableFixture(exe);
     const fakeEnv = {
       ...process.env,
       LOCAL_MCP_TUNNEL_CLIENT: exe,
@@ -614,7 +623,7 @@ describe("ackit desktop lifecycle (isolated state, owned processes only)", () =>
       }
     }
     const exe = fixtureTunnelClient(dir);
-    await writeFile(exe, "fixture");
+    await writeExecutableFixture(exe);
     const fakeEnv = {
       ...process.env,
       LOCAL_MCP_TUNNEL_CLIENT: exe,

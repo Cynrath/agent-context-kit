@@ -652,10 +652,12 @@ function defaultFocus(child: ChildProcess): boolean {
   }
 }
 
-function asciiJson(value: unknown): string {
+export function asciiJson(value: unknown): string {
   // ASCII JSON keeps the redirected GUI process protocol independent of console encoding.
+  // Shared by the snapshot, responses, and navigate lines: tab names are ASCII
+  // today, but a single escaper prevents future non-ASCII regressions.
   return JSON.stringify(value).replace(
-    /[\u007f-\uffff]/g,
+    /[^\u0020-\u007E]/g,
     (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
   );
 }
@@ -669,6 +671,13 @@ export function launchSettingsForm(options: LaunchSettingsOptions): { opened: bo
   const env = options.env ?? process.env;
   const platform = options.platform ?? process.platform;
   const active = options.active ?? sharedActive;
+  // Env-aware UI for all reports from this call (never the process-global
+  // cached systemUi): tests pin ACKIT_DESKTOP_UI_LANGUAGE=tr while CI hosts
+  // run en-US, and the cached global would make the same assertion pass on
+  // TR hosts and fail on EN hosts. Stored prefs still win over OS detection
+  // unless the explicit env override names a catalog language.
+  const storedPrefs = loadUiPrefs(options.paths.stateDir);
+  const ui = uiFor(detectLocale(env, storedPrefs.language === "system" ? undefined : storedPrefs));
   if (
     active.current !== null &&
     active.current.exitCode === null &&
@@ -684,27 +693,27 @@ export function launchSettingsForm(options: LaunchSettingsOptions): { opened: bo
       focused = false;
     }
     if (focused) {
-      options.report(t("Ayarlar zaten açık."));
+      options.report(t("Ayarlar zaten açık.", ui));
     } else {
-      options.report(`${t("Ayarlar zaten açık.")}: ${t("Yerel işlem başarısız")}`);
+      options.report(`${t("Ayarlar zaten açık.", ui)}: ${t("Yerel işlem başarısız", ui)}`);
     }
     // Route the open form to the requested tab without touching its unsaved
     // content (same dialog, tab switch only). Old helpers ignore the line.
     try {
-      active.current.stdin?.write(`${JSON.stringify({ navigate: { tab: options.tab } })}\n`);
+      active.current.stdin?.write(`${asciiJson({ navigate: { tab: options.tab } })}\n`);
     } catch {
       // Best-effort; focus already succeeded or failed loudly above.
     }
     return { opened: false };
   }
   if (platform !== "win32") {
-    options.report(t("Yalnızca Windows."));
+    options.report(t("Yalnızca Windows.", ui));
     return { opened: false };
   }
   const exe = options.exe ?? settingsExecutable();
   const guiCheck = options.isGuiExecutable ?? isGuiExecutable;
   if (!guiCheck(exe)) {
-    options.report(t("Yerel işlem başarısız"));
+    options.report(t("Yerel işlem başarısız", ui));
     return { opened: false };
   }
   const spawnFn =
@@ -724,7 +733,7 @@ export function launchSettingsForm(options: LaunchSettingsOptions): { opened: bo
       stdio: ["pipe", "pipe", "pipe"],
     });
   } catch {
-    options.report(t("Yerel işlem başarısız"));
+    options.report(t("Yerel işlem başarısız", ui));
     return { opened: false };
   }
   active.current = child;
@@ -785,7 +794,7 @@ export function launchSettingsForm(options: LaunchSettingsOptions): { opened: bo
           const result = { ...patch, action: "save" } as SettingsResult;
           const problems = await applySettingsResult(paths, env, result, { decide });
           if (problems.length > 0) {
-            report(`${t("Yerel işlem başarısız")}: ${problems[0]}`);
+            report(`${t("Yerel işlem başarısız", ui)}: ${problems[0]}`);
             bad(problems.join("; ").slice(0, 500), id);
             return;
           }
@@ -793,9 +802,9 @@ export function launchSettingsForm(options: LaunchSettingsOptions): { opened: bo
             initialTab: active.tab ?? options.tab,
             pending: options.pending,
           });
-          report(t("Ayarlar kaydedildi."));
+          report(t("Ayarlar kaydedildi.", ui));
           respond({
-            response: { id, ok: true, message: t("Ayarlar kaydedildi."), snapshot: fresh },
+            response: { id, ok: true, message: t("Ayarlar kaydedildi.", ui), snapshot: fresh },
           });
         } catch (error) {
           bad(((error as Error).message ?? "settings save failed").slice(0, 180), id);
@@ -951,7 +960,7 @@ export function launchSettingsForm(options: LaunchSettingsOptions): { opened: bo
       delete active.tab;
     }
     const msg = ((error as Error).message ?? "").replace(/\s+/g, " ").slice(0, 160);
-    report(msg ? `${t("Yerel işlem başarısız")}: ${msg}` : t("Yerel işlem başarısız"));
+    report(msg ? `${t("Yerel işlem başarısız", ui)}: ${msg}` : t("Yerel işlem başarısız", ui));
   });
   child.on("close", () => {
     if (startupTimer !== null) {
@@ -977,19 +986,19 @@ export function launchSettingsForm(options: LaunchSettingsOptions): { opened: bo
       : "settings window never became visible";
     void (async () => {
       if (snapshotError) {
-        report(`${t("Yerel işlem başarısız")}: ${snapshotError}`.slice(0, 200));
+        report(`${t("Yerel işlem başarısız", ui)}: ${snapshotError}`.slice(0, 200));
         return;
       }
       if (stdinError) {
-        report(`${t("Yerel işlem başarısız")}: ${stdinError}`.slice(0, 200));
+        report(`${t("Yerel işlem başarısız", ui)}: ${stdinError}`.slice(0, 200));
         return;
       }
       if (outputTooLarge) {
-        report(`${t("Yerel işlem başarısız")}${detailSuffix()}`.slice(0, 200));
+        report(`${t("Yerel işlem başarısız", ui)}${detailSuffix()}`.slice(0, 200));
         return;
       }
       if (startupTimedOut && output.trim() === "") {
-        report(`${t("Yerel işlem başarısız")}: settings window did not appear`.slice(0, 200));
+        report(`${t("Yerel işlem başarısız", ui)}: settings window did not appear`.slice(0, 200));
         return;
       }
       let result: SettingsResult;
@@ -997,7 +1006,7 @@ export function launchSettingsForm(options: LaunchSettingsOptions): { opened: bo
         result = JSON.parse(output.trim()) as SettingsResult;
       } catch {
         const suffix = detailSuffix() || `: ${shownFallback}`;
-        report(`${t("Yerel işlem başarısız")}${suffix}`.slice(0, 200));
+        report(`${t("Yerel işlem başarısız", ui)}${suffix}`.slice(0, 200));
         return;
       }
       if (
@@ -1006,7 +1015,7 @@ export function launchSettingsForm(options: LaunchSettingsOptions): { opened: bo
         (result.action !== "save" && result.action !== "cancel")
       ) {
         const suffix = detailSuffix() || `: ${shownFallback}`;
-        report(`${t("Yerel işlem başarısız")}${suffix}`.slice(0, 200));
+        report(`${t("Yerel işlem başarısız", ui)}${suffix}`.slice(0, 200));
         return;
       }
       if (result.action === "cancel") return;
@@ -1014,10 +1023,10 @@ export function launchSettingsForm(options: LaunchSettingsOptions): { opened: bo
         (error: unknown) => [`save: ${(error as Error).message}`.slice(0, 180)],
       );
       if (problems.length > 0) {
-        report(`${t("Yerel işlem başarısız")}: ${problems[0]}`);
+        report(`${t("Yerel işlem başarısız", ui)}: ${problems[0]}`);
         return;
       }
-      report(t("Ayarlar kaydedildi."));
+      report(t("Ayarlar kaydedildi.", ui));
     })();
   });
   return { opened: true };

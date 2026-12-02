@@ -56,11 +56,11 @@ afterAll(async () => {
   await rm(rootPath, { recursive: true, force: true });
 });
 
-async function blockOthers(): Promise<void> {
-  const store = new TaskStore(rootPath);
+async function blockOthers(repoPath: string = rootPath): Promise<void> {
+  const store = new TaskStore(repoPath);
   for (const doc of await store.list(false)) {
     if (doc.meta.status === "active") {
-      const abs = path.join(rootPath, "docs", "tasks", "active", path.basename(doc.relativePath));
+      const abs = path.join(repoPath, "docs", "tasks", "active", path.basename(doc.relativePath));
       const raw = await readFile(abs, "utf8");
       await writeFile(abs, raw.replace(/^status:\s*.*$/m, "status: blocked"), "utf8");
     }
@@ -73,16 +73,20 @@ interface HandoffFixture {
 }
 
 /** Verified standard task with a checkpoint (objective optionally customized). */
-async function makeHandoffTask(objective = "run the next step"): Promise<HandoffFixture> {
-  await blockOthers();
-  const store = new TaskStore(rootPath);
+async function makeHandoffTask(
+  objective = "run the next step",
+  repoPath: string = rootPath,
+  repoRoot = root,
+): Promise<HandoffFixture> {
+  await blockOthers(repoPath);
+  const store = new TaskStore(repoPath);
   const created = await store.create("handoff fixture");
   const taskId = created.meta.id;
   const num = taskId.slice("TASK-".length);
   const found = await store.find(taskId);
   if (found === null) throw new Error("task missing");
   const docAbs = path.join(
-    rootPath,
+    repoPath,
     "docs",
     "tasks",
     "active",
@@ -99,8 +103,8 @@ async function makeHandoffTask(objective = "run the next step"): Promise<Handoff
     "Handoff things implemented; evidence recorded below.",
   ].join("\n");
   const { mkdir } = await import("node:fs/promises");
-  await mkdir(path.join(rootPath, "docs", "plans"), { recursive: true });
-  await writeFile(path.join(rootPath, "docs", "plans", `handoff-${num}.md`), "# plan\n", "utf8");
+  await mkdir(path.join(repoPath, "docs", "plans"), { recursive: true });
+  await writeFile(path.join(repoPath, "docs", "plans", `handoff-${num}.md`), "# plan\n", "utf8");
   await writeFile(
     docAbs,
     serialize({ ...found.doc.meta, planRef: `docs/plans/handoff-${num}.md` }, body),
@@ -109,21 +113,21 @@ async function makeHandoffTask(objective = "run the next step"): Promise<Handoff
   await store.start(taskId);
   const doc = await store.find(taskId);
   if (doc === null) throw new Error("task missing after authoring");
-  const evidenceStore = new EvidenceStore(root);
+  const evidenceStore = new EvidenceStore(repoRoot);
   const registry = syncRegistry(doc.doc, null, DATE);
   for (const criterion of registry.criteria) {
     criterion.status = "verified";
     criterion.evidence = [{ type: "test", ref: "pnpm vitest run (green)", recordedAt: DATE }];
   }
   await evidenceStore.save(taskId, registry);
-  const workflowStore = new WorkflowStore(root);
+  const workflowStore = new WorkflowStore(repoRoot);
   await workflowStore.setProfile(taskId, "standard");
   await workflowStore.advanceTo(taskId, "plan");
   await workflowStore.advanceTo(taskId, "tasks");
   await workflowStore.advanceTo(taskId, "implement");
   await workflowStore.advanceTo(taskId, "verify");
-  const binding = await computeStateBinding(rootPath, taskId);
-  await new VerdictStore(rootPath).register(
+  const binding = await computeStateBinding(repoPath, taskId);
+  await new VerdictStore(repoPath).register(
     taskId,
     {
       schemaId: "ackit.verdict.v1",
@@ -135,7 +139,7 @@ async function makeHandoffTask(objective = "run the next step"): Promise<Handoff
     },
     { evidenceRegistry: registry, binding, reviewedBundleDigest: binding.bundleDigest },
   );
-  const checkpoint = await new CheckpointStore(root, rootPath).create(
+  const checkpoint = await new CheckpointStore(repoRoot, repoPath).create(
     taskId,
     (await store.find(taskId))?.doc ?? doc.doc,
     { profile: "standard", stage: "verify" },
@@ -292,15 +296,38 @@ describe("handoff round-trip (TASK-0082)", () => {
     );
   });
 
-  it("determinism: same state exports byte-identical handoffs", async () => {
-    const { taskId } = await makeHandoffTask();
-    const first = await buildHandoff(rootPath, taskId);
-    const second = await buildHandoff(rootPath, taskId);
-    expect(first.ok).toBe(true);
-    expect(second.ok).toBe(true);
-    if (!first.ok || !second.ok) return;
-    expect(second.handoff.json).toBe(first.handoff.json);
-    expect(second.handoff.markdown).toBe(first.handoff.markdown);
+  it("determinism: same state exports byte-identical handoffs", { timeout: 120000 }, async () => {
+    // Isolated repo: the shared rootPath accumulates every prior test's
+    // tasks/checkpoints/evidence/verdicts, so source-state binding work grows
+    // O(n) and this 7th test timed out at 68s under full-suite parallel load
+    // (60s vitest budget; 12s isolated). A fresh repo bounds the work to one
+    // task and proves determinism independent of history accumulation.
+    // Full-suite failure was ackit-full-final2.log: "Test timed out in
+    // 60000ms" at handoff.test.ts:295, not an assertion mismatch.
+    const freshPath = await mkdtemp(path.join(tmpdir(), "ackit-handoff-det-"));
+    try {
+      execFileSync("git", ["-C", freshPath, "init", "-q"], { stdio: "ignore" });
+      execFileSync("git", ["-C", freshPath, "config", "user.email", "t@example.com"], {
+        stdio: "ignore",
+      });
+      execFileSync("git", ["-C", freshPath, "config", "user.name", "t"], { stdio: "ignore" });
+      await writeFile(path.join(freshPath, "README.md"), "# handoff fixture\n", "utf8");
+      execFileSync("git", ["-C", freshPath, "add", "."], { stdio: "ignore" });
+      execFileSync("git", ["-C", freshPath, "commit", "-q", "-m", "init"], { stdio: "ignore" });
+      const resolved = await resolveRepositoryRoot(freshPath);
+      if (!resolved.ok) throw new Error(resolved.diagnostic.message);
+      const freshRoot = resolved.root;
+      const { taskId } = await makeHandoffTask("run the next step", freshPath, freshRoot);
+      const first = await buildHandoff(freshPath, taskId);
+      const second = await buildHandoff(freshPath, taskId);
+      expect(first.ok).toBe(true);
+      expect(second.ok).toBe(true);
+      if (!first.ok || !second.ok) return;
+      expect(second.handoff.json).toBe(first.handoff.json);
+      expect(second.handoff.markdown).toBe(first.handoff.markdown);
+    } finally {
+      await rm(freshPath, { recursive: true, force: true });
+    }
   });
 
   it("redaction: absolute paths scrubbed with a manifest count; secrets fail closed", async () => {

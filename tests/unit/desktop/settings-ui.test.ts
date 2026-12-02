@@ -74,7 +74,18 @@ describe("ackit desktop native settings UI", () => {
   });
 
   afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
+    // Windows holds state files briefly after async close handlers persist
+    // (CI ENOTEMPTY on rmdir). Retry with a bound instead of failing the
+    // next test's isolation.
+    for (let i = 0; i < 5; i++) {
+      try {
+        await rm(dir, { recursive: true, force: true });
+        break;
+      } catch (error) {
+        if (i === 4) throw error;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    }
   });
 
   it("builds a snapshot from verified live state without writing", async () => {
@@ -137,9 +148,21 @@ describe("ackit desktop native settings UI", () => {
       decisions: [],
     };
     fake.finish(JSON.stringify(result), 0);
-    await tick();
-    await tick();
-    expect(await autoUpdateEnabled(stateDir)).toBe(true);
+    // The close handler persists async (rules + autoUpdate + report). Two
+    // fixed 50ms ticks are not enough on loaded Windows runners (CI
+    // windows/node-24 failed with autoUpdate still false). Poll with a bound
+    // instead of asserting on a racy fixed delay.
+    let auto = false;
+    for (let i = 0; i < 40; i++) {
+      await tick();
+      try {
+        auto = await autoUpdateEnabled(stateDir);
+      } catch {
+        auto = false;
+      }
+      if (auto === true) break;
+    }
+    expect(auto).toBe(true);
     const reloaded = await loadRules(localEnv);
     expect(reloaded).toHaveLength(1);
     expect(reloaded[0]?.pattern).toBe("git status");

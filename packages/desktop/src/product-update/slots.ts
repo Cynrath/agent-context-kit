@@ -258,7 +258,12 @@ export async function adoptCurrentSlot(
   payloadFiles: { relative: string; bytes: Uint8Array }[],
   slotId?: string,
 ): Promise<string> {
-  if (payloadFiles.length === 0 || payloadFiles.length > 4096) {
+  // TASK-0133: materialized production closure raises the file count well
+  // beyond the original 4096 first-party cap (measured 37011 files / 267
+  // packages / ~193MB on Windows 2026-12-02; isolated .pnpm tree duplicated
+  // as real dirs + top-level copies). Total stays under the shared 512 MiB
+  // byte bound; count cap is materializer-aware (60000) with growth headroom.
+  if (payloadFiles.length === 0 || payloadFiles.length > 60000) {
     fail("slot-payload", "Adopted payload is empty or too large");
   }
   const names = new Set<string>();

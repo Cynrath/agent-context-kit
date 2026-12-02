@@ -38,6 +38,12 @@ export {
 } from "./install.js";
 export type { ManifestInputs } from "./manifest.js";
 export { parseManifestBytes, produceManifest } from "./manifest.js";
+export type { MaterializedFile, MaterializeOptions, MaterializeResult } from "./materialize.js";
+export {
+  MAX_MATERIALIZED_BYTES,
+  MAX_MATERIALIZED_FILES,
+  materializeProductionDeps,
+} from "./materialize.js";
 export type { ProductPanelContext, ProductPanelOp, ProductPanelSnapshot } from "./product-panel.js";
 export { buildProductSnapshot, dispatchProductAction } from "./product-panel.js";
 export type { CurrentIdentity } from "./resolver.js";
