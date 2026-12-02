@@ -268,7 +268,17 @@ export function createApprovalNotifier(options: {
               if (!closed && active === current) onError();
             }
           },
-          () => {
+          async () => {
+            if (closed || active !== current) return;
+            // Presentation failed (no visible session, helper error): fail
+            // closed fast with an explicit deny instead of leaving the broker
+            // request pending until the consent timeout. "deny" is always an
+            // offered choice, so this never widens the grant.
+            try {
+              await decide(item.id, "deny");
+            } catch {
+              // Lost race (expiry/sweep/double-decide): already fail-closed.
+            }
             if (!closed && active === current) onError();
           },
         )

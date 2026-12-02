@@ -69,9 +69,16 @@ describe("ackit desktop native approval channel", () => {
       await notifier.tick();
       shown[2]?.reject(new Error("no desktop"));
       await pause();
+      await pause();
       await notifier.tick();
       expect(shown).toHaveLength(3);
       expect(errors).toBe(1);
+      // A failed presentation fails closed fast with an explicit deny (never
+      // left pending until the consent timeout): the broker records deny.
+      expect(decisions).toEqual([
+        [`${"a".repeat(48)}`, "once"],
+        [`${"c".repeat(48)}`, "deny"],
+      ]);
     } finally {
       notifier.stop();
     }
