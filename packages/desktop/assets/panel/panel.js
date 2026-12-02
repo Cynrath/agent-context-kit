@@ -13,6 +13,37 @@ let branchListLoading = false;
 let branchListRemoteFailed = false;
 let branchOptionsKey = "";
 const extra = {
+  "Erişim ve güvenlik": ["Access and security", "Zugriff und Sicherheit"],
+  "İzleme": ["Monitoring", "Überwachung"],
+  "Menüyü daralt": ["Collapse menu", "Menü einklappen"],
+  "Menüyü genişlet": ["Expand menu", "Menü ausklappen"],
+  "Zaman": ["Time", "Zeit"],
+  "Seviye": ["Severity", "Schweregrad"],
+  "Hata ayıklama": ["Debug", "Debug"],
+  "Bilgi": ["Info", "Info"],
+  "Uyarı": ["Warning", "Warnung"],
+  "Hata": ["Error", "Fehler"],
+  "Yerel işlem": ["Resident", "Lokaler Prozess"],
+  "Masaüstü": ["Desktop", "Desktop"],
+  "Güncelleyici": ["Updater", "Updater"],
+  "Tünel": ["Tunnel", "Tunnel"],
+  "Yerel pencere": ["Native", "Natives Fenster"],
+  "MCP": ["MCP", "MCP"],
+  "Onay aracısı": ["Approval broker", "Freigabevermittler"],
+  "Başlatıldı": ["Opened", "Geöffnet"],
+  "Onay istendi": ["Requested", "Angefordert"],
+  "Karar verildi": ["Decided", "Entschieden"],
+  "İptal edildi": ["Canceled", "Abgebrochen"],
+  "Kapatıldı": ["Closed", "Geschlossen"],
+  "Belge yazma": ["Document write", "Dokument schreiben"],
+  "Dosya yazma": ["Write file", "Datei schreiben"],
+  "Dosya okuma": ["Read file", "Datei lesen"],
+  "Dosya taşıma": ["Move file", "Datei verschieben"],
+  "Oturum işlemi": ["Session operation", "Sitzungsvorgang"],
+  "Oturumları listele": ["List sessions", "Sitzungen auflisten"],
+  "Bir kez izin verildi": ["Allowed once", "Einmal erlaubt"],
+  "Reddedildi": ["Denied", "Abgelehnt"],
+  "Uyarı ve hata bildirim sesi": ["Warning and error sound", "Warn- und Fehlerton"],
   "Kararlı": ["Stable", "Stabil"],
   "Önizleme": ["Preview", "Vorschau"],
   "Geliştirme": ["Development", "Entwicklung"],
@@ -588,16 +619,25 @@ async function action(input) {
 function go(next) {
   const target = $(`page-${next}`);
   if (!target) return;
+  const changed = page !== next;
   page = next;
-  // Transient toasts never survive a tab switch.
-  clearToasts();
-  lastPollError = "";
+  // Refreshing the current view must not dismiss a notification.
+  if (changed) {
+    clearToasts();
+    lastPollError = "";
+  }
   for (const section of all(".page")) section.hidden = section !== target;
   for (const b of all(".nav")) {
     const selected = b.dataset.page === next;
     b.classList.toggle("active", selected);
     b.setAttribute("aria-current", selected ? "page" : "false");
-    if (selected) $("page-title").textContent = b.textContent;
+    if (selected) {
+      $("page-title").textContent = b.textContent;
+      if (changed) {
+        const group = b.closest?.(".nav-group");
+        if (group) group.open = true;
+      }
+    }
   }
 }
 function statusView(current) {
@@ -1020,6 +1060,12 @@ function render() {
   document.documentElement.dataset.theme = state.theme;
   for (const item of all("[data-t]")) item.textContent = T(item.dataset.t);
   $("version").textContent = `v${state.productVersion}`;
+  for (const button of all(".nav")) {
+    button.title = button.textContent;
+    button.setAttribute("aria-label", button.textContent);
+    button.dataset.short = button.textContent.trim().slice(0, 2).toUpperCase();
+  }
+  renderSidebarToggle();
   renderWorkspaces();
   renderProfile();
   renderRules();
@@ -1182,6 +1228,20 @@ async function init() {
   }, 2500);
 }
 for (const b of all(".nav")) b.addEventListener("click", () => go(b.dataset.page));
+function renderSidebarToggle() {
+  const toggle = $("sidebar-toggle");
+  const compact = document.body?.dataset.sidebar === "compact";
+  toggle.textContent = T(compact ? "Menüyü genişlet" : "Menüyü daralt");
+  toggle.setAttribute("aria-expanded", String(!compact));
+  toggle.setAttribute("aria-label", toggle.textContent);
+}
+$("sidebar-toggle").addEventListener("click", () => {
+  if (!document.body) return;
+  const compact = document.body.dataset.sidebar !== "compact";
+  document.body.dataset.sidebar = compact ? "compact" : "expanded";
+  for (const group of all(".nav-group")) group.open = true;
+  renderSidebarToggle();
+});
 $("refresh").addEventListener("click", () => void refresh());
 for (const op of ["start", "stop", "restart"])
   $(op).addEventListener("click", () => void run({ op }));
@@ -1660,38 +1720,67 @@ function entryDetailText(entry) {
     .join("\n")
     .slice(0, 4000);
 }
+const logLabels = {
+  debug: "Hata ayıklama", info: "Bilgi", warn: "Uyarı", error: "Hata",
+  resident: "Yerel işlem", desktop: "Masaüstü", updater: "Güncelleyici",
+  tunnel: "Tünel", native: "Yerel pencere", mcp: "MCP", broker: "Onay aracısı",
+  opened: "Başlatıldı", requested: "Onay istendi", decided: "Karar verildi",
+  canceled: "İptal edildi", closed: "Kapatıldı",
+  "DOCUMENT WRITE": "Belge yazma", "WRITE FILE": "Dosya yazma",
+  "READ FILE": "Dosya okuma", "MOVE FILE": "Dosya taşıma",
+  "SEARCH": "Arama", "ACKIT SESSION": "Oturum işlemi", "LIST SESSIONS": "Oturumları listele",
+  once: "Bir kez izin verildi", deny: "Reddedildi",
+};
+function logLabel(value) {
+  return Object.hasOwn(logLabels, value) ? T(logLabels[value]) : value;
+}
+function entrySummary(entry) {
+  const text = entry.message || entry.event || "—";
+  return entry.source === "broker" ? text.split(" · ").map(logLabel).join(" · ") : text;
+}
 function entryRow(entry) {
   // textContent only — log/audit content never becomes markup.
   const row = node("button", undefined, "row log-row");
   row.type = "button";
-  const level = node("span", entry.level || "info", "tag");
+  const level = node("span", logLabel(entry.outcome || entry.level || "info"), "tag");
   level.dataset.level = entry.level || "info";
-  row.append(level, node("span", entry.source || "—", "tag"));
-  row.append(node("span", entry.message || entry.event || "—", "log-summary"));
   row.append(node("span", entry.utc ? fmtTime(entry.utc) : "—", "log-time"));
+  row.append(level, node("span", logLabel(entry.source || "—"), "log-source"));
+  row.append(node("span", entrySummary(entry), "log-summary"));
+  row.append(node("span", "›", "log-chevron"));
   const detail = node("pre", entryDetailText(entry), "log detail");
-  detail.hidden = true;
+  const key = JSON.stringify([entry.utc, entry.source, entry.event, entry.message]);
+  detail.hidden = !expandedLogRows.has(key);
   row.append(detail);
-  row.setAttribute("aria-expanded", "false");
-  row.setAttribute("aria-label", `${T("Ayrıntı")}: ${entry.event || entry.source || ""}`);
+  row.setAttribute("aria-expanded", String(!detail.hidden));
+  row.setAttribute("aria-label", `${T("Ayrıntı")}: ${entrySummary(entry)}`);
   row.addEventListener("click", () => {
     detail.hidden = !detail.hidden;
+    if (detail.hidden) expandedLogRows.delete(key);
+    else {
+      if (expandedLogRows.size >= 100) expandedLogRows.clear();
+      expandedLogRows.add(key);
+    }
     row.setAttribute("aria-expanded", String(!detail.hidden));
   });
   return row;
 }
+const expandedLogRows = new Set();
+const logRenderKeys = new Map();
 function renderPageInto(box, listId, prevId, nextId, pageId, stateId, pillId, followId) {
   const list = $(listId);
-  list.replaceChildren();
   const total = box.entries.length;
   const pages = Math.max(1, Math.ceil(total / LOGS_PAGE_SIZE));
   if (box.page > pages) box.page = pages;
   if (box.page < 1) box.page = 1;
-  for (const entry of box.entries.slice(
+  const visible = [...box.entries].reverse().slice(
     (box.page - 1) * LOGS_PAGE_SIZE,
     box.page * LOGS_PAGE_SIZE,
-  )) {
-    list.append(entryRow(entry));
+  );
+  const key = JSON.stringify([state?.language, timeFormatPref(), visible]);
+  if (logRenderKeys.get(listId) !== key) {
+    list.replaceChildren(...visible.map(entryRow));
+    logRenderKeys.set(listId, key);
   }
   $(prevId).disabled = busy || box.page <= 1;
   $(nextId).disabled = busy || box.page >= pages;
