@@ -137,3 +137,9 @@ Node 26.14.0, pnpm 11.22.0):
   10/10 in isolation). Status stays pending: single-active-task rule
   (TASK-0126 holds the active slot for user-gated retirement work) — no
   force-complete; transition when the slot frees and exact-head CI is green.
+
+  Re-verified 2026-12-02 on HEAD `0edeecd` (Windows 11 x64, Node 26.14.0,
+  pnpm 11.22.0): `documents.test.ts` + `managed-documents.test.ts` 11/11
+  green (PPTX create/read/edit round-trips, bounds/malformed/sensitive
+  negatives, 45-tool mapping intact). No code changes; task stays pending
+  (TASK-0135 holds the active slot) — no force-complete.
