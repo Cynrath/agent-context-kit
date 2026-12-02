@@ -101,3 +101,23 @@ Implementation candidate: explicit runtime credential plus optional DPAPI, same 
 User-provided live evidence: build and native helper passed at 657d1d1; local browser panel opens; explicit old DPAPI credential migration succeeded sufficiently for live version and authorized git status calls. Live directory list and harmless text read passed. Traversal rejected. Existing connector advertises legacy names; create_directory and write_text_file are missing. The managed write/search policy flags are not set by transport. Plan: persist optional boolean write/search profile switches (off for old profiles); pass only explicitly enabled flags to connection child; keep per-operation native approval and existing optimistic concurrency, no arbitrary CLI or system-wide process access. Register connected-profile compatibility handlers by delegating to existing policy, add tests for opt-in and legacy schema roundtrip; retain canonical rich document tools. Verify focused tests, lint/build and live acceptance after explicit reconnect. Rollback via normal revert. No credentials, actual paths or raw user data in evidence. No GO until required tests and CI.
 
 Corrective implementation candidate: persisted write/search opt-ins; guarded connected aliases for text write/edit, mkdir/move, literal completed search, fixed doctor query and owned-process operations; direct profile unchanged. Regression code added. Actual Windows build and live mutation tests still pending after reconnect. Rich document tools use their canonical schemas, generic CLI and unsupported streaming search compatibility are not restored.
+
+Round-04 consent-path fixes (2026-12-02, HEAD `03ed8d9` + working tree; status stays blocked):
+scope: the approval consent path the tunnel-connected profile relies on, not the tunnel transport itself.
+- `packages/desktop/src/legacy-producer.ts`: broker-validated native choices are now
+carried verbatim (`once`/`ask`/`always`/`block`) instead of collapsing everything except
+`once` to deny. Narrow file requests (`deny`/`once` only) still never resolve to an
+unoffered choice (tested). Persistent `always`/`ask`/`block` answers now reach the
+local-tools consent reader so policy can store the exact rule.
+- `packages/local-tools/src/policy/commands.ts`: removed the `!before.rule` guard that
+made every newly persisted `ask`/`always` rule end in deny; the revalidation now checks
+the persisted rule matches the granted consent (decision + exact pattern), keeping
+explicit-deny precedence and cwd/executable re-resolution.
+- The existing 30-minute tunnel read grant path is untouched (same scope, expiry,
+non-inheritance, deny precedence); new `policy-rules` tests pin its boundaries alongside
+the grant-persistence tests.
+- Covered by `tests/unit/local-tools/policy-rules.test.ts` (9/9: always/ask/deny/block
+persistence + reuse, sibling-argv isolation, lock ownership/stale/unparseable) and
+`tests/unit/desktop/legacy-producer.test.ts` (10/10, incl. 3 new pass-through tests).
+Full gates green (lint/format/typecheck/build). Live connector acceptance still
+user-gated (TASK-0126 A09-A11); no GO claimed.

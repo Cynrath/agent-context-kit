@@ -96,3 +96,20 @@ NO-GO in this build (distribution/staging land in TASK-0129/0130); `import` vali
 offline without activating; legacy local-prepare flag never converts to remote consent (tested).
 Pre-existing failures (proven on pristine HEAD via stash): desktop `ui-prefs.ts` TS2322 x2,
 `workspace-settings.test.ts` x1. Full evidence: `docs/evidence/TASK-0128-engine.md`.
+
+Round-04 slot-mechanism fixes (2026-12-02, HEAD `03ed8d9` + working tree; status stays
+pending until TASK-0133 acceptance):
+- `restartIntoSlot` now commits the active pointer only AFTER `spawnDetached`
+  + `awaitReady` succeed (`packages/desktop/src/product-update/slots.ts`):
+  a slot that never boots never becomes active, and a failed first activation
+  leaves no wrong pointer behind (explicitly tested, incl. a real spawned
+  fixture process with file-based readiness — no mocks in the spawn path).
+- `adoptSlotDir` skips version-control internals (`.git`, at any depth);
+  symlink refusal stays fail-closed. Raw dependency trees are still never
+  silently adopted (pending TASK-0133 materializer).
+- First-party payload completeness is tested; third-party production closure
+  is the explicit pending item, not claimed.
+- Process-note (Rule 9): implementation preceded this task-doc update; the
+  violation is recorded here instead of rewriting history. Task-first is
+  restored from this round forward (TASK-0133 was planned before any of its
+  implementation).

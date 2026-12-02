@@ -5,6 +5,26 @@ wall-clock on the Windows dev host. Pre-existing failures are proven by
 re-running on pristine HEAD via `git stash -u` (Round-01/02) and are never
 edited to pass.
 
+## Round-04 (2026-12-02, HEAD `03ed8d9` + working tree)
+
+Repository gates, all green at the end of the round:
+
+| Gate | Result | Note |
+|---|---|---|
+| `pnpm lint` | exit 0 | 29 biome errors fixed at the root cause (safe `biome check --write --unsafe` on the 9 affected JS/TS files + manual CSS/test-harness fixes). No suppressions, no threshold changes. |
+| `pnpm format:check` | exit 0 | Repo formatter (`pnpm format`) applied to 18 files; diffs reviewed, formatting-only except the intended test-harness edits. |
+| `pnpm typecheck` | exit 0 | All three projects; includes the 3 `dataset.status` → `dataset["status"]` index-signature fixes. |
+| `pnpm build` | exit 0 | All three projects. |
+| new/focused tests | green | policy-rules 9/9 (new), legacy-producer 10/10 (+3 new), handoff 7/7 (new), slots 10/10 (rewritten handoff contract + real-process boot), install 4/4 (+local-tools entries), cli-entry 3/3 (+argv validation), lifecycle 25/25, panel 7/7, controller/distribution/update-state suites green. |
+| pre-existing suite failures | fixed at root cause | panel-toast Escape (new audio-unlock listener had taken keyHandlers[0]; test now dispatches all handlers) and credential-delete stale assertion (updated to the current `next?.credentialStored` follow-up check). Both fail on pristine HEAD too; neither was weakened. |
+
+Changed behavior (mechanism only, no capability claims):
+- Consent path: persistent `ask`/`always`/`block` now flow end-to-end (producer pass-through + rule revalidation fix); `withRuleLock` ownership/stale recovery rewritten with tests.
+- Handoff: supervised protocol (verify → pending → spawn → stop; commit after proven health; owned-pid-only auto-rollback); `restartIntoSlot` commits after readiness; `.git` excluded from adopted payloads; Development apply guard KEPT.
+- Pending (explicit, new TASK-0133): production dependency materialization + real boot/rollback e2e; full suite + smokes + live restart; exact-head CI watch.
+
+Full-suite + smokes + live restart still outstanding; updater scope stays NO-GO.
+
 ## Focused suites (all green)
 
 - product-update engine (resolver/verify/store/archive/distribution/

@@ -84,3 +84,33 @@ focused evidence in `docs/evidence/TASK-0131-gates.md` (gate table with raw
 exits, live-check results, section-7 matrix mapping). Updater scope is
 explicit NO-GO for production until the remaining gates pass; MCP-retirement
 scope stays separate per TASK-0126.
+
+Round-04 (2026-12-02, HEAD `03ed8d9` + working tree; status stays pending):
+- Lint/format/typecheck gates fully green (previously 29 biome errors + 2
+  stale test assertions fixed at the root cause: safe formatter pass over
+  28 files, manual CSS specificity/`!important` rework without behavior loss,
+  `[hidden]` kept winning via doubled attribute selector, reduced-motion kept
+  via duration-based pattern; panel-toast Escape test now dispatches all
+  keydown handlers (a newer audio-unlock listener had taken index 0);
+  credential-delete test updated to the current follow-up-state assertion).
+  `pnpm lint`/`format:check`/`typecheck`/`build` all exit 0.
+- Auto-approve P0 (with TASK-0125): legacy-producer pass-through,
+  commands revalidation, withRuleLock ownership/stale recovery; 12 new tests
+  (policy-rules 9/9, legacy-producer +3). The 30-minute read grant path is
+  preserved and pinned. Broader session/duration-grant UX remains future work
+  (explicitly not claimed).
+- Updater P0 (with TASK-0128/0130): commit-after-health reorder, `.git`
+  exclusion, first-party payload completeness, supervised handoff with
+  auto-rollback; 7 handoff + updated slots/install/CLI tests, all green;
+  lifecycle 25/25, panel 7/7 still green. New pending TASK-0133 owns
+  production dependency materialization + real boot/rollback acceptance; the
+  Development apply guard stays until then.
+- Full-suite + smokes + live restart still outstanding (next: one consolidated
+  `pnpm test`, `smoke:cli`, `smoke:package`, `smoke:action`, doctor/task
+  doctor/scan, exact-head CI watch). Updater scope stays NO-GO; no
+  false-success is reported anywhere (panel `restarting`, lifecycle pending
+  target, supervisor journal outcomes).
+- Process-note (Rule 9): Round-04 implementation preceded these task-doc
+  updates; the violation is recorded here (and in TASK-0128/0130/0125)
+  instead of rewriting history. TASK-0133 was planned before any of its
+  implementation.

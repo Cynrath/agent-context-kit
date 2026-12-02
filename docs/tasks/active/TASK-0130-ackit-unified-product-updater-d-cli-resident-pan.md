@@ -52,6 +52,8 @@ Expose the shared engine through the root CLI (`ackit update ...`), the resident
 
 - [x] product-panel dispatch + snapshot (6 unit tests); lifecycle wiring (scheduler ownership, quiescence, `restartIntoSlot` + `--takeover` handoff); tray update/auto-update mapped to product
 - [x] Panel assets (Updates card: check/apply-restart/rollback, channel/branch/interval/autorestart) + `extra` locale keys; desktop CLI compat text; `ackit-desktop update` stays local-prepare
+- [x] Supervised handoff replaces the deadlocking takeover wait (Round-04,
+  tests green, mechanism only — bootable payloads still pending TASK-0133)
 - [~] Evidence + focused commit; live restart/scheduler acceptance in TASK-0131
 
 ## Acceptance criteria
@@ -93,6 +95,37 @@ green (only the known pre-existing workspace-settings failure remains).
 Live resident restart and multi-hour scheduler behavior not yet observed;
 handoff is failure-atomic by test (pointer rolls back, old process kept).
 Evidence: `docs/evidence/TASK-0130-panel.md`.
+
+Round-04 supervised handoff (2026-12-02, HEAD `03ed8d9` + working tree;
+status stays pending until TASK-0131/TASK-0133 acceptance):
+- Root cause fixed: `launch --takeover` blocked until the predecessor exits
+  while `restartHandoff` blocked until the successor was ready — a guaranteed
+  mutual wait broken only by timeouts into failure. The old resident now
+  verifies the staged slot (digest + entry) while still serving, records
+  pending-activation + `handoff-started` journal, spawns a detached supervisor
+  from its own proven entry, and stops immediately without waiting.
+- New `packages/desktop/src/product-update/handoff.ts` (`superviseHandoff`
+  with injected deps): waits for predecessor exit (bounded, abort leaves the
+  pointer untouched), verifies + boots the new slot entry, proves health via
+  the panel predicate, commits the pointer only then; on any failure stops
+  only the owned failed child pid (never predecessor/self/arbitrary pids)
+  and boots the previous-good slot when one exists (first activation without
+  previous reports failure with the pointer untouched). Re-runs are
+  idempotent; crash/power-loss leaves explicit pending state for the user's
+  next manual apply/rollback, never silent auto-activation.
+- New hidden CLI command `ackit-desktop __supervise-handoff <state> <new>
+  <prev|-> <oldPid> [--no-tray]` with strict argv validation (exit 2 on
+  malformed input, no side effects; covered by `cli-entry` tests). The
+  `--takeover` primitive is kept as the supervisor child's bounded wait.
+- Tests: 7 handoff decision tests (success/abort/rollback/no-previous/
+  ownership/idempotency/tamper) + CLI argv validation, all green; lifecycle
+  25/25 and panel 7/7 still green. `restartIntoSlot` commit-after-health
+  reorder covered in TASK-0128's suite.
+- NOT claimed: bootable product payloads (needs TASK-0133 materializer), so
+  the Development apply guard stays; live restart still user-gated in
+  TASK-0131.
+- Process-note (Rule 9): implementation preceded this task-doc update; the
+  violation is recorded here instead of rewriting history.
 
 ### Live Development selector correction
 
