@@ -8,6 +8,7 @@
  */
 
 import type { CheckResult, ProductController, ProductStatus, Quiescence } from "./controller.js";
+import type { DevelopmentBranches } from "./git.js";
 
 export interface ProductPanelSnapshot {
   version: string;
@@ -53,6 +54,7 @@ export interface ProductPanelContext {
   isBusy: () => boolean;
   markBusy: (busy: boolean) => void;
   lastCandidate: { result: CheckResult } | null;
+  listBranches?: (remote: boolean) => Promise<DevelopmentBranches>;
 }
 
 export async function buildProductSnapshot(
@@ -97,6 +99,7 @@ export type ProductPanelOp =
   | "product-apply-restart"
   | "product-rollback"
   | "product-channel"
+  | "product-branches"
   | "product-auto";
 
 /**
@@ -200,6 +203,18 @@ export async function dispatchProductAction(
       try {
         const result = await ctx.controller.rollback();
         return { ok: true, active: result.active };
+      } finally {
+        ctx.markBusy(false);
+      }
+    }
+    case "product-branches": {
+      if (ctx.isBusy()) throw new Error("Another local operation is in progress");
+      if (typeof input["remote"] !== "boolean" || !ctx.listBranches) {
+        throw new Error("Branch listing unavailable");
+      }
+      ctx.markBusy(true);
+      try {
+        return { ok: true, ...(await ctx.listBranches(input["remote"])) };
       } finally {
         ctx.markBusy(false);
       }

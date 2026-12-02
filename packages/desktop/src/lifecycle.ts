@@ -64,6 +64,7 @@ import {
   staleNativeReason,
 } from "./native-build.js";
 import type { ObservedRelease, ProductCandidate, Quiescence } from "./product-update/index.js";
+import { listDevelopmentBranches, runGit } from "./product-update/git.js";
 import {
   buildProductSnapshot,
   createGitHubTransport,
@@ -73,6 +74,7 @@ import {
   ProductController,
   type ProductPanelContext,
   ProductScheduler,
+  resolveEnclosingProductRoot,
   restartIntoSlot,
 } from "./product-update/index.js";
 import {
@@ -1311,6 +1313,7 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
       case "product-apply-restart":
       case "product-rollback":
       case "product-channel":
+      case "product-branches":
       case "product-auto":
         try {
           return await dispatchProductAction(input["op"], input, productCtx);
@@ -1867,6 +1870,12 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
 
   const productCtx: ProductPanelContext = {
     controller: productController,
+    listBranches: async (remote) => {
+      const root = await resolveEnclosingProductRoot(process.argv[1] ?? "");
+      const git = root ? await lstat(path.join(root, ".git")).catch(() => null) : null;
+      const checkoutDir = git && !git.isSymbolicLink() && (git.isDirectory() || git.isFile()) ? root : null;
+      return listDevelopmentBranches(runGit, { stateDir: p.stateDir, checkoutDir, remote });
+    },
     quiescence: productQuiescence,
     restartHandoff,
     isBusy: () => updateBusy,

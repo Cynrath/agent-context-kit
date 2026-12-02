@@ -6,15 +6,26 @@ let page = "settings";
 let session = "";
 let busy = false;
 let productChannelDraft = null;
+let productBranchList = [];
+let currentProductBranch = "";
+let branchListLoaded = false;
+let branchListLoading = false;
+let branchListRemoteFailed = false;
 const extra = {
   "Kararlı": ["Stable", "Stabil"],
   "Önizleme": ["Preview", "Vorschau"],
   "Geliştirme": ["Development", "Entwicklung"],
   "Kanalı kaydet": ["Save channel", "Kanal speichern"],
+  "Dal seçin": ["Select a branch", "Zweig auswählen"],
+  "Dalları yenile": ["Refresh branches", "Zweige aktualisieren"],
+  "Mevcut dal": ["Current branch", "Aktueller Zweig"],
+  "Dallar yükleniyor": ["Loading branches", "Zweige werden geladen"],
+  "Uzak dallar alınamadı; yerel liste gösteriliyor": ["Remote branches unavailable; showing local list", "Entfernte Zweige nicht verfügbar; lokale Liste wird angezeigt"],
+  "Dal bulunamadı": ["No branches found", "Keine Zweige gefunden"],
   "Güncelleme uygulanmadı": ["Update not applied", "Update nicht angewendet"],
   "Güncelleme kontrolü tamamlandı": ["Update check completed", "Updateprüfung abgeschlossen"],
   "Güncelleme kontrolü engellendi": ["Update check blocked", "Updateprüfung blockiert"],
-  "Geliştirme dalı girin": ["Enter the development branch", "Entwicklungszweig eingeben"],
+  "Geliştirme dalı seçin": ["Select the development branch", "Entwicklungszweig auswählen"],
   "Geliştirme güncellemesi için CI başarılı olmalı": ["Development updates require passing CI", "Entwicklungsupdates erfordern erfolgreiche CI"],
   "Geliştirme sürümünü uygulamak için paketleme ve yeniden başlatma doğrulanmalı": [
     "Development activation requires verified packaging and restart",
@@ -811,12 +822,51 @@ function renderRules() {
   );
   $("external").checked = state.externalApproval;
 }
+function renderBranchChoices(pu) {
+  if (productChannelDraft?.channel === "development" &&
+      !productChannelDraft.branch && currentProductBranch) {
+    productChannelDraft.branch = currentProductBranch;
+  }
+  const selected = productChannelDraft?.branch ?? pu?.developmentBranch ?? "";
+  const branches = [...new Set([currentProductBranch, selected, ...productBranchList].filter(Boolean))];
+  const items = [["", T("Dal seçin")], ...branches.map((branch) => [
+    branch,
+    branch === currentProductBranch ? `${branch} (${T("Mevcut dal")})` : branch,
+  ])];
+  choices($("pu-branch"), items, selected);
+  $("pu-branch-status").textContent = branchListLoading
+    ? T("Dallar yükleniyor")
+    : branchListRemoteFailed
+      ? T("Uzak dallar alınamadı; yerel liste gösteriliyor")
+      : branches.length === 0 ? T("Dal bulunamadı") : "";
+}
+async function refreshProductBranches(remote) {
+  if (branchListLoading) return;
+  branchListLoaded = true;
+  branchListLoading = true;
+  renderBranchChoices(state?.productUpdate);
+  syncProductControls(state?.productUpdate);
+  try {
+    const result = await action({ op: "product-branches", remote });
+    if (!result.ok || !Array.isArray(result.branches)) throw new Error(T("Dal bulunamadı"));
+    productBranchList = result.branches.filter((value) => typeof value === "string");
+    currentProductBranch = typeof result.current === "string" ? result.current : "";
+    branchListRemoteFailed = result.remoteFailed === true;
+  } catch {
+    branchListRemoteFailed = true;
+  } finally {
+    branchListLoading = false;
+    renderBranchChoices(state?.productUpdate);
+    syncProductControls(state?.productUpdate);
+  }
+}
 function syncProductControls(pu) {
   const channel = productChannelDraft?.channel ?? pu?.channel ?? $("pu-channel").value;
   $("pu-branch-row").hidden = channel !== "development";
   $("pu-save-channel").hidden = productChannelDraft === null;
   $("pu-save-channel").disabled =
-    busy || (channel === "development" && !productChannelDraft?.branch.trim());
+    busy || (channel === "development" && (branchListLoading || !productChannelDraft?.branch.trim()));
+  $("pu-refresh-branches").disabled = busy || branchListLoading;
   $("update").disabled = busy || !pu || productChannelDraft !== null;
   const canApply = Boolean(
     pu?.pendingActivation ||
@@ -839,8 +889,10 @@ function renderProduct(pu) {
   }
   $("auto-update").checked = pu.autoUpdate === true;
   $("pu-channel").value = productChannelDraft?.channel ?? pu.channel;
-  const branch = productChannelDraft?.branch ?? pu.developmentBranch ?? "";
-  if ($("pu-branch").value !== branch) $("pu-branch").value = branch;
+  renderBranchChoices(pu);
+  if ((productChannelDraft?.channel ?? pu.channel) === "development" && !branchListLoaded) {
+    void refreshProductBranches(false);
+  }
   $("pu-interval").value = String(pu.autoIntervalHours ?? 24);
   renderIntervalOptions();
   $("pu-autorestart").checked = pu.autoRestart === true;
@@ -1454,9 +1506,13 @@ $("pu-channel").addEventListener("change", () => {
     branch: $("pu-branch").value,
   };
   syncProductControls(state?.productUpdate);
-  if (productChannelDraft.channel === "development") $("pu-branch").focus();
+  if (productChannelDraft.channel === "development") {
+    renderBranchChoices(state?.productUpdate);
+    void refreshProductBranches(true);
+  }
 });
-$("pu-branch").addEventListener("input", () => {
+$("pu-refresh-branches").addEventListener("click", () => void refreshProductBranches(true));
+$("pu-branch").addEventListener("change", () => {
   if ($("pu-channel").value !== "development") return;
   productChannelDraft = { channel: "development", branch: $("pu-branch").value };
   syncProductControls(state?.productUpdate);
@@ -1465,7 +1521,7 @@ $("pu-save-channel").addEventListener("click", () => {
   if (!productChannelDraft) return;
   const { channel, branch } = productChannelDraft;
   if (channel === "development" && !branch.trim()) {
-    toast(T("Geliştirme dalı girin"), "error");
+    toast(T("Geliştirme dalı seçin"), "error");
     return;
   }
   void run(

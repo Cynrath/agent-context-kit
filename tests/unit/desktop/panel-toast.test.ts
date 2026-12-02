@@ -100,6 +100,7 @@ function loadPanelInSandbox(): {
   timers: Array<{ fn: () => void; ms: number } | null>;
   region: FakeEl;
   renderProduct: (pu: Record<string, unknown>) => void;
+  setBranches: (branches: string[], current: string) => void;
 } {
   const source = readPanel("panel.js");
   const byId = new Map<string, FakeEl>();
@@ -225,12 +226,16 @@ function loadPanelInSandbox(): {
   const renderProduct = vm.runInContext("renderProduct", ctx) as (
     pu: Record<string, unknown>,
   ) => void;
-  return { hook, byId, keyHandlers, timers, region, renderProduct };
+  const setBranches = vm.runInContext(
+    "(branches, current) => { productBranchList = branches; currentProductBranch = current; branchListLoaded = true; branchListLoading = false; }",
+    ctx,
+  ) as (branches: string[], current: string) => void;
+  return { hook, byId, keyHandlers, timers, region, renderProduct, setBranches };
 }
 
 describe("Phase-1 panel simplification: transient toast + single-connect", () => {
   it("keeps an unsaved development branch visible across status polling", () => {
-    const { byId, renderProduct } = loadPanelInSandbox();
+    const { byId, renderProduct, setBranches } = loadPanelInSandbox();
     const stable = {
       version: "0.5.5",
       channel: "stable",
@@ -247,12 +252,14 @@ describe("Phase-1 panel simplification: transient toast + single-connect", () =>
     channel.value = "development";
     for (const listener of channel.listeners["change"] ?? []) listener();
     expect(byId.get("pu-branch-row")?.hidden).toBe(false);
-    expect(byId.get("pu-save-channel")?.disabled).toBe(true);
-    branch.value = "feat/fixture";
-    for (const listener of branch.listeners["input"] ?? []) listener();
+    setBranches(["feat/fixture", "master"], "feat/fixture");
+    renderProduct(stable);
+    expect(branch.value).toBe("feat/fixture");
+    branch.value = "master";
+    for (const listener of branch.listeners["change"] ?? []) listener();
     renderProduct(stable);
     expect(channel.value).toBe("development");
-    expect(branch.value).toBe("feat/fixture");
+    expect(branch.value).toBe("master");
     expect(byId.get("pu-branch-row")?.hidden).toBe(false);
     expect(byId.get("pu-save-channel")?.disabled).toBe(false);
     expect(byId.get("update")?.disabled).toBe(true);

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { listDevelopmentBranches } from "../../../packages/desktop/src/product-update/git.js";
 import type { GitRunner } from "../../../packages/desktop/src/product-update/index.js";
 import {
   frozenBuildSteps,
@@ -89,6 +90,29 @@ describe("product-update exact-SHA git staging (seam, exact argv)", () => {
       return { code: 0, stdout, stderr: "" };
     };
   }
+
+  it("lists current and unique canonical branch names without mutation", async () => {
+    const calls: string[][] = [];
+    const run: GitRunner = async ({ args }) => {
+      calls.push([...args]);
+      const stdout =
+        args[0] === "symbolic-ref" ? "feat/current\n" :
+        args[0] === "for-each-ref" ? "refs/heads/feat/current\nrefs/remotes/origin/HEAD\nrefs/remotes/origin/master\n" :
+        `${"a".repeat(40)}\trefs/heads/feat/remote\n${"b".repeat(40)}\trefs/heads/../bad\n`;
+      return { code: 0, stdout, stderr: "" };
+    };
+    const local = await listDevelopmentBranches(run, {
+      stateDir: "state", checkoutDir: "checkout", remote: false,
+    });
+    expect(local.current).toBe("feat/current");
+    expect(local.branches).toEqual(["feat/current", "master"]);
+    expect(calls.some((args) => args[0] === "ls-remote")).toBe(false);
+    const remote = await listDevelopmentBranches(run, {
+      stateDir: "state", checkoutDir: "checkout", remote: true,
+    });
+    expect(remote.branches).toEqual(["feat/current", "feat/remote", "master"]);
+    expect(calls.at(-1)).toEqual(["ls-remote", "--heads", "https://github.com/Cynrath/agent-context-kit.git"]);
+  });
 
   it("resolves a branch to an exact SHA and stages it with exact argv", async () => {
     const calls: { dir: string; args: readonly string[] }[] = [];

@@ -72,6 +72,75 @@ function assertOrigin(origin: string): void {
   }
 }
 
+export interface DevelopmentBranches {
+  current: string | null;
+  branches: string[];
+  remoteFailed: boolean;
+}
+
+function selectableBranch(value: string): boolean {
+  return (
+    /^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/.test(value) &&
+    !value.includes("..") &&
+    !value.includes("//") &&
+    value !== "HEAD" &&
+    value.split("/").every((part) => part !== "" && !part.startsWith(".") &&
+      !part.endsWith(".") && !part.endsWith(".lock"))
+  );
+}
+
+/** Read local refs and optionally canonical remote heads; never mutate a checkout. */
+export async function listDevelopmentBranches(
+  run: GitRunner,
+  options: { stateDir: string; checkoutDir: string | null; remote: boolean },
+): Promise<DevelopmentBranches> {
+  const branches = new Set<string>();
+  let current: string | null = null;
+  const add = (branch: string) => {
+    if (selectableBranch(branch) && branches.size < 256) branches.add(branch);
+  };
+  if (options.checkoutDir) {
+    const dir = options.checkoutDir;
+    const head = await run({ dir, args: ["symbolic-ref", "--quiet", "--short", "HEAD"], timeoutMs: 5000 });
+    const name = head.stdout.trim();
+    if (head.code === 0 && selectableBranch(name)) {
+      current = name;
+      add(name);
+    }
+    const refs = await run({
+      dir,
+      args: ["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/origin"],
+      timeoutMs: 5000,
+    });
+    if (refs.code === 0) {
+      for (const ref of refs.stdout.split(/\r?\n/)) {
+        const match = /^refs\/(?:heads|remotes\/origin)\/(.+)$/.exec(ref);
+        if (match?.[1]) add(match[1]);
+      }
+    }
+  }
+  let remoteFailed = false;
+  if (options.remote) {
+    try {
+      const refs = await run({
+        dir: options.stateDir,
+        args: ["ls-remote", "--heads", CANONICAL_ORIGIN],
+        timeoutMs: 15000,
+      });
+      if (refs.code !== 0) remoteFailed = true;
+      else {
+        for (const line of refs.stdout.split(/\r?\n/)) {
+          const match = /^[a-f0-9]{40}\trefs\/heads\/(.+)$/.exec(line);
+          if (match?.[1]) add(match[1]);
+        }
+      }
+    } catch {
+      remoteFailed = true;
+    }
+  }
+  return { current, branches: [...branches].sort(), remoteFailed };
+}
+
 /**
  * Resolve a branch ref to its exact commit SHA against the canonical
  * origin (read-only `ls-remote`). Returns null when the branch is unknown.
