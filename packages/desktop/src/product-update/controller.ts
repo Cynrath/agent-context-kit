@@ -147,6 +147,7 @@ export class ProductController {
   async check(options?: {
     allowDowngrade?: boolean;
     transport?: ReleaseTransport | null;
+    git?: GitRunner;
   }): Promise<CheckResult> {
     const lock = await acquireUpdateLock(this.deps.stateDir);
     try {
@@ -158,9 +159,46 @@ export class ProductController {
         return { candidate: null, release: null, downgrade: false, noGo: "distribution-pending" };
       }
       if (state.channel === "development") {
-        await this.recordCheck("development-needs-exact-sha");
-        await this.journal("check", "deferred", "development-needs-exact-sha");
-        return { candidate: null, release: null, downgrade: false, noGo: "development-needs-sha" };
+        const { CANONICAL_ORIGIN, resolveBranchSha, runGit } = await import("./git.js");
+        const sha = await resolveBranchSha(options?.git ?? runGit, {
+          dir: this.deps.stateDir,
+          origin: CANONICAL_ORIGIN,
+          branch: state.developmentBranch,
+        });
+        if (!sha) {
+          await this.recordCheck("development-branch-not-found");
+          return { candidate: null, release: null, downgrade: false, noGo: "development-branch-not-found" };
+        }
+        const ci = await transport.checkCi(sha);
+        const resolution = resolveDevelopmentCandidate({
+          branch: state.developmentBranch,
+          sha,
+          // Version of the remote tree is verified during staging, not inferred
+          // from a branch name. This check reports the exact commit identity.
+          version: this.deps.version,
+          os: process.platform,
+          arch: process.arch,
+          canonicalOrigin: true,
+          ciStatus: ci.status,
+        });
+        const tag = `dev-${sha.slice(0, 12)}`;
+        if (ci.rateLimited || !resolution.ok) {
+          const code = ci.rateLimited ? "development-ci-rate-limited" : "development-ci-not-green";
+          await this.recordCheck(`${code}: ${tag}`);
+          await this.journal("check", "no-go", code);
+          return { candidate: null, release: null, downgrade: false, noGo: code };
+        }
+        const activeId = await activeSlotId(this.deps.stateDir);
+        if (activeId) {
+          const { verifySlot } = await import("./slots.js");
+          if ((await verifySlot(this.deps.stateDir, activeId)).commit === sha) {
+            await this.recordCheck("current");
+            return { candidate: null, release: null, downgrade: false, noGo: "current" };
+          }
+        }
+        await this.recordCheck(tag);
+        await this.journal("check", "resolved", tag);
+        return { candidate: { ...resolution.candidate, tag }, release: null, downgrade: false, noGo: null };
       }
       const releases = await transport.listReleases();
       const withCommits = await this.fillCommits(transport, releases);

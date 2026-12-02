@@ -144,17 +144,26 @@ export async function dispatchProductAction(
         const status = await ctx.controller.status();
         let slotId = status.pendingActivation;
         if (!slotId) {
-          if (status.state.channel === "development") {
-            throw new Error("Stage a development slot first (explicit branch + SHA).");
-          }
           const checked = await ctx.controller.check({
             allowDowngrade: input["allowDowngrade"] === true,
           });
-          if (checked.noGo || !checked.candidate || !checked.release) {
+          ctx.lastCandidate = { result: checked };
+          if (checked.noGo || !checked.candidate) {
             throw new Error(`Nothing to apply (${checked.noGo ?? "no candidate"}).`);
           }
-          slotId = await ctx.controller.stageRelease(checked.release, checked.candidate);
-          ctx.lastCandidate = { result: checked };
+          if (status.state.channel === "development" && checked.candidate.channel === "development") {
+            const confirmed = input["commit"];
+            if (confirmed !== checked.candidate.commit) {
+              throw new Error("Development candidate changed; check and confirm the exact commit again.");
+            }
+            slotId = await ctx.controller.stageDevelopment({
+              branch: status.state.developmentBranch,
+              sha: checked.candidate.commit,
+            });
+          } else {
+            if (!checked.release) throw new Error("No release candidate to stage");
+            slotId = await ctx.controller.stageRelease(checked.release, checked.candidate);
+          }
         }
         await ctx.controller.setPending(slotId);
         return { ok: true, slotId, pending: true };
@@ -205,6 +214,7 @@ export async function dispatchProductAction(
       }
     }
     case "product-channel": {
+      if (ctx.isBusy()) throw new Error("Another local operation is in progress");
       const channel = input["channel"];
       if (channel !== "stable" && channel !== "preview" && channel !== "development") {
         throw new Error("Select stable, preview, or development.");
@@ -218,6 +228,7 @@ export async function dispatchProductAction(
       } else {
         await ctx.controller.setChannel(channel);
       }
+      ctx.lastCandidate = null;
       return { ok: true };
     }
     case "product-auto": {

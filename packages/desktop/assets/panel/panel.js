@@ -5,7 +5,17 @@ let state;
 let page = "settings";
 let session = "";
 let busy = false;
+let productChannelDraft = null;
 const extra = {
+  "Kararlı": ["Stable", "Stabil"],
+  "Önizleme": ["Preview", "Vorschau"],
+  "Geliştirme": ["Development", "Entwicklung"],
+  "Kanalı kaydet": ["Save channel", "Kanal speichern"],
+  "Güncelleme uygulanmadı": ["Update not applied", "Update nicht angewendet"],
+  "Güncelleme kontrolü tamamlandı": ["Update check completed", "Updateprüfung abgeschlossen"],
+  "Güncelleme kontrolü engellendi": ["Update check blocked", "Updateprüfung blockiert"],
+  "Geliştirme dalı girin": ["Enter the development branch", "Entwicklungszweig eingeben"],
+  "Geliştirme güncellemesi için CI başarılı olmalı": ["Development updates require passing CI", "Entwicklungsupdates erfordern erfolgreiche CI"],
   "Yerel yönetim": ["Local control", "Lokale Verwaltung"],
   "Genel bakış": ["Overview", "Übersicht"],
   "Yalnızca yerel erişim": ["Local access only", "Nur lokaler Zugriff"],
@@ -625,7 +635,10 @@ function statusView(current) {
 function setBusy(value) {
   busy = value;
   for (const el of all("main button, main input, main select")) el.disabled = value;
-  if (!value && state) statusView(state);
+  if (!value && state) {
+    statusView(state);
+    syncProductControls(state.productUpdate);
+  }
 }
 function renderWorkspaces() {
   // Single ordered workspace list: the first valid root is the start
@@ -793,23 +806,44 @@ function renderRules() {
   );
   $("external").checked = state.externalApproval;
 }
+function syncProductControls(pu) {
+  const channel = productChannelDraft?.channel ?? pu?.channel ?? $("pu-channel").value;
+  $("pu-branch-row").hidden = channel !== "development";
+  $("pu-save-channel").hidden = productChannelDraft === null;
+  $("pu-save-channel").disabled =
+    busy || (channel === "development" && !productChannelDraft?.branch.trim());
+  $("update").disabled = busy || !pu || productChannelDraft !== null;
+  const canApply = Boolean(
+    pu?.pendingActivation ||
+      (pu?.candidate && (!pu.checkFailed || pu.checkFailed === "downgrade-needs-consent")),
+  );
+  $("pu-apply").disabled =
+    busy || !pu || productChannelDraft !== null || !canApply || pu.actionInFlight;
+  $("pu-rollback").disabled = busy || !pu?.previousSlot || pu.actionInFlight;
+}
 function renderProduct(pu) {
   if (!pu) {
     $("pu-status").textContent = "—";
+    syncProductControls(pu);
     return;
   }
   $("auto-update").checked = pu.autoUpdate === true;
-  $("pu-channel").value = pu.channel;
-  $("pu-branch").value = pu.developmentBranch ?? "";
-  $("pu-branch-row").hidden = pu.channel !== "development";
+  $("pu-channel").value = productChannelDraft?.channel ?? pu.channel;
+  $("pu-branch").value = productChannelDraft?.branch ?? pu.developmentBranch ?? "";
   $("pu-interval").value = String(pu.autoIntervalHours ?? 24);
   renderIntervalOptions();
   $("pu-autorestart").checked = pu.autoRestart === true;
   const parts = [`${pu.version} · ${pu.channel} · ${pu.installationKind}`];
   if (pu.candidate) {
-    parts.push(`${T("Aday")}: ${pu.candidate.tag}${pu.candidate.downgrade ? " (downgrade)" : ""}`);
-  } else if (pu.checkFailed) {
-    parts.push(`${T("Son kontrol")}: ${pu.checkFailed}`);
+    parts.push(
+      `${T("Aday")}: ${pu.candidate.tag || pu.candidate.commit.slice(0, 12)}${pu.candidate.downgrade ? " (downgrade)" : ""}`,
+    );
+  }
+  if (pu.checkFailed) {
+    const reason = pu.checkFailed === "development-ci-not-green"
+      ? T("Geliştirme güncellemesi için CI başarılı olmalı")
+      : pu.checkFailed;
+    parts.push(`${T("Son kontrol")}: ${reason}`);
   }
   if (pu.lastCheck)
     parts.push(`${T("Son kontrol")}: ${fmtTime(pu.lastCheck.at)} (${pu.lastCheck.result})`);
@@ -818,8 +852,7 @@ function renderProduct(pu) {
   if (pu.previousSlot) parts.push(`${T("Önceki")}: ${pu.previousSlot}`);
   if (pu.legacyLocalPrepareAuto) parts.push(T("Yerel hazırlık otomatik: açık (yalnızca yerel)"));
   $("pu-status").textContent = parts.join(" · ");
-  $("pu-apply").disabled = busy;
-  $("pu-rollback").disabled = busy || !pu.previousSlot;
+  syncProductControls(pu);
 }
 function renderApprovals(current) {
   const list = $("approval-list");
@@ -908,7 +941,12 @@ async function run(input, after) {
     // action and the follow-up state fetch succeed. Rapid autosaves share
     // one coalesced toast instead of stacking.
     const coalesceKey = input.op === "settings" ? "autosave" : undefined;
+    if (result?.ok === false) {
+      toast(`${T(input.op === "product-check" ? "Güncelleme kontrolü engellendi" : "Güncelleme uygulanmadı")}: ${result.code ?? ""}`, "error");
+      return false;
+    }
     if (input.op === "connect") toast(T("Süreç çalışıyor"), "success");
+    else if (input.op === "product-check") toast(T("Güncelleme kontrolü tamamlandı"), "success");
     else toast(T("Ayarlar kaydedildi."), "success", coalesceKey ? { coalesceKey } : undefined);
     lastPollError = "";
     return true;
@@ -1385,17 +1423,31 @@ $("auto-update").addEventListener(
   () => void run({ op: "product-auto", autoUpdate: $("auto-update").checked }),
 );
 $("pu-channel").addEventListener("change", () => {
-  if ($("pu-channel").value === "development" && !$("pu-branch").value.trim()) return;
-  void run({
-    op: "product-channel",
+  productChannelDraft = {
     channel: $("pu-channel").value,
-    branch: $("pu-branch").value.trim() || undefined,
-  });
+    branch: $("pu-branch").value,
+  };
+  syncProductControls(state?.productUpdate);
+  if (productChannelDraft.channel === "development") $("pu-branch").focus();
 });
-$("pu-branch").addEventListener("change", () => {
+$("pu-branch").addEventListener("input", () => {
   if ($("pu-channel").value !== "development") return;
-  if (!$("pu-branch").value.trim()) return;
-  void run({ op: "product-channel", channel: "development", branch: $("pu-branch").value.trim() });
+  productChannelDraft = { channel: "development", branch: $("pu-branch").value };
+  syncProductControls(state?.productUpdate);
+});
+$("pu-save-channel").addEventListener("click", () => {
+  if (!productChannelDraft) return;
+  const { channel, branch } = productChannelDraft;
+  if (channel === "development" && !branch.trim()) {
+    toast(T("Geliştirme dalı girin"), "error");
+    return;
+  }
+  void run(
+    { op: "product-channel", channel, ...(channel === "development" ? { branch: branch.trim() } : {}) },
+    (result) => {
+      if (result.ok === true) productChannelDraft = null;
+    },
+  );
 });
 $("pu-interval").addEventListener(
   "change",

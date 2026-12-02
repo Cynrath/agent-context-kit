@@ -245,12 +245,11 @@ export async function updateProductPrefs(
   };
   if (
     next.channel === "development" &&
-    next.developmentBranch === "" &&
-    patch.developmentBranch === ""
+    (next.developmentBranch === "" || /[~^:?*\\[\s$`'";&|<>]/.test(next.developmentBranch))
   ) {
     throw new ProductUpdateFault(
       "development-branch-required",
-      "Development channel needs an explicit branch",
+      "Development channel needs an explicit safe branch",
     );
   }
   await saveProductUpdate(dir, next);
