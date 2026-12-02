@@ -1,0 +1,145 @@
+---
+id: "TASK-0135"
+title: "Auto-approve advanced scope - timed persistent consent and panel management"
+status: active
+schemaVersion: 2
+dependencies: []
+createdAt: "2026-12-02"
+completedAt: null
+---
+
+## Purpose
+
+Complete auto-approve beyond the P0 fixes (30-minute read/list grant, `ce1da96`
+command-choice + rule-lock fix, `7c92678` fast deny, single native presenter):
+native timed/persistent choices with real enforcement, panel Permissions
+management with immediate effect, and audit that distinguishes auto/manual
+approved, denied, revoked, expired, failure. No global allow, no
+unknown=allow, no gate removal. Design recorded here + ADR-0036 before code
+(goal §4 requirement).
+
+## Scope
+
+- Phase 1 (this slice): native consent choices `deny`, `once`, `session`,
+  `15m`, `1h`, `24h`, scoped `persistent` (safe scopes only) + `block`
+  (persistent deny). Each choice enforced with expiry/session/broker binding;
+  unsupported choice never offered. `Ctrl+Alt+Enter` = `once` only, single
+  popup/single sound preserved. Bounded batch read/list/search summarized in
+  as few windows as possible; every object revalidated.
+- Phase 2: panel Permissions list/filter/add/edit/delete, single/multi
+  revoke with immediate effect; exact argv + resolved exe + CWD + scope +
+  expiry display; session/duration/persistent semantics; migration
+  backward-compatible without silent widening; deny wins; rule-lock + save
+  concurrency single contract (no lost update). MCP cannot self-grant.
+- Phase 3: audit distinguishes auto/manual approved, denied, revoked,
+  expired, failure; no resolved success recorded as canceled; localized user
+  text + technical raw detail.
+- Tests (isolated state, no live user state): once re-asks; same scope does
+  not; other root/dir/operation/cwd/argv/exe out of scope; expiry, revoke,
+  deny, stale/closed session/broker, nonce forgery, invalid choice, race,
+  protected/sensitive paths, digest change, symlink, rule-lock owner,
+  migration. Canonical + connected aliases same enforcement.
+
+## Out of scope
+
+- No global allow, no unknown=allow, no removal of sensitive-content,
+  protected-file, digest, symlink, bounds, atomicity, disclosure, capability
+  gates. Write grant is not delete grant. High-risk ops (interpreter/shell,
+  credentials, updater, permission mutation, destructive/network, arbitrary
+  PID) never blanket auto-allow. No per-workspace misrepresentation of the
+  global command rule. No live user-state mutation in tests. No master
+  merge/push, tag/release/publish, workflow dispatch, history rewrite.
+
+## Dependencies
+
+- None (uses existing policy/broker/native/approval stores; P0 fixes
+  preserved, not rewritten).
+
+## Affected files / expected areas
+
+- `packages/local-tools/src/policy/core.ts` (timed grant check/consent
+  choices, revalidation)
+- `packages/local-tools/src/policy/commands.ts` (exact command consent scope)
+- `packages/desktop/src/native-approval.ts` (+ `native/Approval.cs` only if
+  choice set changes the IPC contract; prefer no native binary change)
+- `packages/desktop/src/broker.ts` (choice propagation, single presenter)
+- Panel permissions UI + store (phase 2; verify current paths before edit)
+- `packages/desktop/src/locale.ts` + catalog (choice labels TR/EN/DE)
+- `tests/unit/local-tools/policy-*.test.ts`,
+  `tests/unit/desktop/native-approval.test.ts`, broker/panel tests
+- `docs/decisions/ADR-0036-local-mcp-workspace-and-permission-boundary.md`
+  (addendum only if the consent contract changes)
+- `docs/evidence/TASK-0135*` (redacted)
+
+## Acceptance criteria
+
+- [ ] AC-001 Native choices enforced: deny/once/session/15m/1h/24h/scoped
+  persistent/block each behave as labeled; expiry/session/broker binding
+  tested; unsupported never offered.
+- [ ] AC-002 No over-prompting: same scope does not re-ask; different
+  root/dir/operation/cwd/argv/exe does; batch read/list/search minimal
+  popups with per-object revalidation.
+- [ ] AC-003 Panel management (phase 2): list/filter/add/edit/delete +
+  revoke immediate; deny precedence; no silent widening on migration;
+  MCP self-grant impossible; concurrency no lost update.
+- [ ] AC-004 Audit (phase 3): auto/manual approved, denied, revoked,
+  expired, failure distinguished; no false canceled.
+- [ ] AC-005 Full gates green on touched code (`lint`, `format:check`,
+  `typecheck`, `build`, focused + affected suites); no suppressions.
+
+## Test steps
+
+1. Policy unit matrix: choices, expiry, revoke, deny, stale/closed
+   session/broker, nonce forgery, invalid choice, race, protected/sensitive,
+   digest change, symlink, rule-lock owner, migration; canonical + alias.
+2. Native/broker tests: single presenter, Ctrl+Alt+Enter=once, one popup/one
+   sound, batch summary with revalidation.
+3. Panel tests (phase 2): CRUD + revoke immediacy + concurrency; migration
+   no-widening.
+4. `pnpm lint`, `format:check`, `typecheck`, `build`, focused + affected
+   suites; record counts + HEAD.
+
+## Security considerations
+
+- Exact argv, resolved exe identity + CWD bound to the grant; exe/argv/cwd/env
+  change fails closed. Deny wins. Scope verified at authorize AND just
+  before execution. No secret/machine-path in evidence. Isolated fixtures
+  only.
+
+## Risks
+
+- Choice proliferation confusing users → only supported choices offered per
+  scope; safe scopes only for persistent.
+- Persistent grant overreach → explicit UI/native decision only, narrow
+  scope, revocable, audited; high-risk never persistent.
+
+## Rollback plan
+
+Focused `git revert` of TASK-0135 commits (newest-first); P0 behavior
+(once/deny/30-min grant/fast deny) restored; no user state migrated by this
+task.
+
+## Completion notes
+
+Planned 2026-12-02 before implementation (task-first). Phase 1 slice next;
+phases 2–3 follow in order under this task. P0 fixes preserved, not
+rewritten.
+
+Phase 1 landed 2026-12-02 (HEAD + working tree; task stays active until
+phases 2–3 close, AC-001–AC-004 open): session-scoped read grant mechanism
+(`ACKIT_LOCAL_AUTO_READ_SESSION=1`, explicit tunnel-adapter opt-in
+`readGrantSession`, memory-only child env, never persisted/logged, MCP
+cannot self-set; dies with session/restart via approval-dir liveness +
+`requireSession`, never by clock) with the same per-operation revalidation
+as the timed grant (workspace membership, categories, session, path
+identity; revocation/deny fail closed immediately). Audit distinguishes
+session (`explicit session read grant`) from timed
+(`explicit expiring session read grant`) and manual once (`approved`).
+P0 preserved: 30-min timed grant, deny/once choices, fast deny, single
+presenter untouched. Native C# session button + panel Permissions
+management + audit phases explicitly deferred (not claimed); native dialog
+keeps `deny/once` until the C# choice contract is extended.
+Evidence: `policy-core` 9/9 (new session-grant test: no re-prompt in scope,
+out-of-scope op re-asks, revoke immediate, session death fail-closed),
+`tunnel` 9/9 (new session-flag propagation + absent-by-default tests).
+`pnpm lint` / `format:check` green; `tsc` (local-tools, desktop) clean.

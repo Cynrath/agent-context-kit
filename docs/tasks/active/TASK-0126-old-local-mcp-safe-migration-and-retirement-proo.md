@@ -1,7 +1,7 @@
 ---
 id: "TASK-0126"
 title: "Old Local MCP safe migration and retirement proof"
-status: active
+status: blocked
 schemaVersion: 2
 dependencies:
   - "TASK-0124"
@@ -89,3 +89,5 @@ Live connector acceptance slice at 657d1d1: version 0.5.5, authorized git status
 Live at 058d398: connected version 0.5.5, flat example text creation, digest conflict rejection, Turkish text read, edit, literal search, process start/output/list and unauthorized traversal verified. Move/read follow-up returned APPROVAL_DENIED, not a successful move. User asks document coverage (PDF, DOCX, XLSX, PPTX). Existing typed document implementation supports PDF/DOCX/XLSX; old connector compatibility routes still incomplete. Restore safe create/read/edit subset by delegating to existing gated implementations and add real SDK regression; explicitly reject unsupported modes and formats (including PPTX until reviewed implementation). No arbitrary commands or loosened protected-write rules. Preserve user test file and verify final state; retirement remains NO-GO.
 
 Document probe at 058d398: legacy write_pdf not registered; legacy DOCX/XLSX writes rejected INVALID_ARGUMENT, PPTX rejected POLICY_DENIED. New compatibility candidate delegates PDF/DOCX/XLSX reads and writes and plain-text DOCX edits to existing gated handlers. SDK round-trip regression authored but not executed here. PPTX is still unsupported; no claim of full parity or retirement readiness. Local fictional text fixture remains untracked and must not be removed by an update.
+
+2026-12-02: status active -> blocked (awaiting user-gated live connector acceptance AC-004 + GO/NO-GO AC-005; implementation work complete, no user-state mutation). Single-active slot freed for TASK-0135 Phase 1 per goal instruction; retirement stays NO-GO, old repo untouched.

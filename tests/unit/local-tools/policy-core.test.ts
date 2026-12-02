@@ -208,6 +208,58 @@ describe("ackit local-tools policy core (isolated)", () => {
     await expect(core.authorize("READ FILE", file, "fixture")).rejects.toThrow();
   });
 
+  it("session read grants apply without re-prompt and die with the session", async () => {
+    const { saveAccess, saveCategories } = await import(
+      "../../../packages/local-tools/src/policy/settings.js"
+    );
+    const env = envFor(dir, {}, fakeAppData);
+    const approval = path.join(dir, "approval-session");
+    await mkdir(approval);
+    await writeFile(path.join(approval, "active"), "ok");
+    await saveAccess(env, {
+      version: 1,
+      unknown: "ask",
+      workspaces: [dir],
+      external_approval: true,
+    });
+    env["ACKIT_LOCAL_MANAGED"] = "1";
+    env["ACKIT_LOCAL_TUNNEL_SESSION"] = "1";
+    env["ACKIT_LOCAL_APPROVAL_DIR"] = approval;
+    env["ACKIT_LOCAL_AUTO_READ_SESSION"] = "1";
+    const core = await LocalCore.open(env);
+    const file = path.join(dir, "session.txt");
+    await writeFile(file, "fictional");
+    // Same scope does not re-ask: consent never consulted.
+    const consent = vi.spyOn(core, "consent").mockResolvedValue("deny");
+    await expect(core.authorize("READ FILE", file, "fixture")).resolves.toBeUndefined();
+    await expect(core.authorize("LIST DIRECTORY", dir, "fixture")).resolves.toBeUndefined();
+    expect(consent).not.toHaveBeenCalled();
+    consent.mockRestore();
+    // Other operation stays out of scope.
+    const consent2 = vi.spyOn(core, "consent").mockResolvedValue("deny");
+    await expect(core.authorize("WRITE FILE", file, "fixture")).rejects.toThrow("APPROVAL_DENIED");
+    expect(consent2).toHaveBeenCalledTimes(1);
+    consent2.mockRestore();
+    // Revocation is immediate: categories deny fails closed.
+    await saveCategories(env, {
+      version: 1,
+      categories: { read: "deny", write: "ask", network: "ask", danger: "deny", other: "ask" },
+    });
+    await expect(core.authorize("READ FILE", file, "fixture")).rejects.toThrow("POLICY_DENIED");
+    await saveCategories(env, {
+      version: 1,
+      categories: { read: "allow", write: "ask", network: "ask", danger: "deny", other: "ask" },
+    });
+    // Session end (approval dir torn down) kills the grant fail-closed with a
+    // policy error (mirrors the timed-grant session-death path): the session
+    // itself is gone, so no re-prompt is possible until reconnect.
+    await rm(path.join(approval, "active"));
+    const consent3 = vi.spyOn(core, "consent").mockResolvedValue("deny");
+    await expect(core.authorize("READ FILE", file, "fixture")).rejects.toThrow();
+    expect(consent3).not.toHaveBeenCalled();
+    consent3.mockRestore();
+  });
+
   it("authorize fails closed without an active approval broker", async () => {
     const core = await LocalCore.open(envFor(dir, {}, fakeAppData));
     const target = path.join(dir, "ask.txt");

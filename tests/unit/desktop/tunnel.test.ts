@@ -207,6 +207,63 @@ describe("ackit desktop secure tunnel adapter (explicit opt-in)", () => {
     expect(reports.join("\n")).toMatch(/Tunnel stopped \(3\)/);
   });
 
+  it("passes an explicit session read grant only to the child env", async () => {
+    const { writeFile, chmod } = await import("node:fs/promises");
+    const exe = clientExe();
+    await writeFile(exe, "fixture");
+    try {
+      await chmod(exe, 0o755);
+    } catch {
+      // Windows ACLs ignore POSIX modes.
+    }
+    const seen: { options: { env: NodeJS.ProcessEnv } }[] = [];
+    const child = new FakeTunnelChild();
+    const handle = await connectTunnel({
+      cwd: dir,
+      profile: "local-readonly",
+      mcpCommand: { node: process.execPath, entry: path.join(dir, "mcp.js") },
+      root: path.join(dir, "proj"),
+      approvalDir: path.join(dir, "approval"),
+      localStateDir: path.join(dir, "policy"),
+      readGrantSession: true,
+      env: { LOCAL_MCP_TUNNEL_CLIENT: exe },
+      spawnFn: ((runExe: string, args: string[], options: { env: NodeJS.ProcessEnv }) => {
+        void runExe;
+        void args;
+        seen.push({ options });
+        return child;
+      }) as never,
+      report: () => {},
+    });
+    expect(await handle.whenReady).toBe("running");
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.options.env["ACKIT_LOCAL_AUTO_READ_SESSION"]).toBe("1");
+    expect(seen[0]?.options.env["ACKIT_LOCAL_AUTO_READ_UNTIL"]).toBeUndefined();
+    await handle.stop();
+    // Without the explicit opt-in the flag is absent (MCP cannot self-grant).
+    const seen2: { options: { env: NodeJS.ProcessEnv } }[] = [];
+    const child2 = new FakeTunnelChild();
+    const handle2 = await connectTunnel({
+      cwd: dir,
+      profile: "local-readonly",
+      mcpCommand: { node: process.execPath, entry: path.join(dir, "mcp.js") },
+      root: path.join(dir, "proj"),
+      approvalDir: path.join(dir, "approval"),
+      localStateDir: path.join(dir, "policy"),
+      env: { LOCAL_MCP_TUNNEL_CLIENT: exe },
+      spawnFn: ((runExe: string, args: string[], options: { env: NodeJS.ProcessEnv }) => {
+        void runExe;
+        void args;
+        seen2.push({ options });
+        return child2;
+      }) as never,
+      report: () => {},
+    });
+    expect(await handle2.whenReady).toBe("running");
+    expect(seen2[0]?.options.env["ACKIT_LOCAL_AUTO_READ_SESSION"]).toBeUndefined();
+    await handle2.stop();
+  });
+
   it("validates credential shape and classifies only redacted diagnostics", () => {
     expect(validTunnelCredential("")).toBe(false);
     expect(validTunnelCredential("not a credential")).toBe(false);

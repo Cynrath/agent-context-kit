@@ -143,6 +143,15 @@ export type TunnelConnectOptions = {
   enableSearch?: boolean;
   readGrantUntil?: number;
   /**
+   * Explicit session-scoped read grant for this connection only (TASK-0135
+   * Phase 1): memory-only child env flag, never persisted or logged, dies
+   * with the session/restart via the approval-dir liveness check. The caller
+   * (explicit user connect action / panel toggle) must pass `true`
+   * deliberately; MCP can never set it for itself. No effect unless the
+   * managed tunnel scope above is present.
+   */
+  readGrantSession?: boolean;
+  /**
    * User-supplied runtime key for this connection only: memory-only, never
    * persisted or logged. Omit when the deployment needs no key.
    */
@@ -206,6 +215,9 @@ export async function connectTunnel(options: TunnelConnectOptions): Promise<Tunn
       expires <= now + 30 * 60_000
     ) {
       childEnv["ACKIT_LOCAL_AUTO_READ_UNTIL"] = String(expires);
+    }
+    if (options.readGrantSession === true) {
+      childEnv["ACKIT_LOCAL_AUTO_READ_SESSION"] = "1";
     }
   }
   const spawnFn = options.spawnFn ?? ((exe, args, spawnOptions) => spawn(exe, args, spawnOptions));

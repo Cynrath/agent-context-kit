@@ -654,17 +654,29 @@ export class LocalCore {
     }
   }
 
-  private async canAutoApproveRead(action: string, p: string): Promise<boolean> {
+  /**
+   * Session vs timed grant kind for read auto-approval (TASK-0135 Phase 1).
+   * `timed` = explicit `ACKIT_LOCAL_AUTO_READ_UNTIL` timestamp (≤30m, set by
+   * the tunnel adapter from an explicit caller arg, never by MCP).
+   * `session` = explicit `ACKIT_LOCAL_AUTO_READ_SESSION=1` (set by the tunnel
+   * adapter from an explicit caller opt-in or a recorded explicit session
+   * consent, never by MCP); dies with the session/restart via requireSession
+   * + approval-dir liveness, never by clock. Both revalidate workspace,
+   * categories, session, and path identity on EVERY operation; revocation of
+   * the exact root or an explicit deny fails closed immediately.
+   */
+  private async readGrantKind(action: string, p: string): Promise<"timed" | "session" | null> {
     if (
       (action !== "READ FILE" && action !== "LIST DIRECTORY") ||
       this.env["ACKIT_LOCAL_MANAGED"] !== "1" ||
       this.env["ACKIT_LOCAL_TUNNEL_SESSION"] !== "1"
     )
-      return false;
+      return null;
+    const session = this.env["ACKIT_LOCAL_AUTO_READ_SESSION"] === "1";
     const expires = Number(this.env["ACKIT_LOCAL_AUTO_READ_UNTIL"]);
     const now = Date.now();
-    if (!Number.isSafeInteger(expires) || expires <= now || expires > now + 30 * 60_000)
-      return false;
+    const timed = Number.isSafeInteger(expires) && expires > now && expires <= now + 30 * 60_000;
+    if (!session && !timed) return null;
     // Re-read authorization on every automatic operation. A grant never
     // survives revocation of its exact selected workspace or explicit deny.
     const { loadAccess, loadCategories } = await import("./settings.js");
@@ -677,15 +689,22 @@ export class LocalCore {
       allowRoot: action === "LIST DIRECTORY",
     });
     if (!equal(checked, p)) denied();
-    return Date.now() < expires;
+    if (session) return "session";
+    return Date.now() < expires ? "timed" : null;
   }
 
   async authorize(action: string, p: string, preview: string): Promise<void> {
     if (!within(this.root, p)) denied();
     const target = rel(this.root, p);
-    if (await this.canAutoApproveRead(action, p)) {
-      await this.audit(action, target, "approved", "explicit expiring session read grant");
-      if (!(await this.canAutoApproveRead(action, p))) denied();
+    const kind = await this.readGrantKind(action, p);
+    if (kind !== null) {
+      await this.audit(
+        action,
+        target,
+        "approved",
+        kind === "session" ? "explicit session read grant" : "explicit expiring session read grant",
+      );
+      if ((await this.readGrantKind(action, p)) === null) denied();
       return;
     }
     await this.audit(action, target, "requested");
