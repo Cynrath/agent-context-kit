@@ -141,7 +141,7 @@ export type TunnelConnectOptions = {
   localStateDir?: string;
   enableWrite?: boolean;
   enableSearch?: boolean;
-  autoApproveRead?: boolean;
+  readGrantUntil?: number;
   /**
    * User-supplied runtime key for this connection only: memory-only, never
    * persisted or logged. Omit when the deployment needs no key.
@@ -197,8 +197,10 @@ export async function connectTunnel(options: TunnelConnectOptions): Promise<Tunn
     childEnv["ACKIT_LOCAL_STATE_DIR"] = options.localStateDir;
     if (options.enableWrite === true) childEnv["ACKIT_LOCAL_ENABLE_WRITE"] = "1";
     if (options.enableSearch === true) childEnv["ACKIT_LOCAL_ENABLE_SEARCH"] = "1";
-    if (options.autoApproveRead === true) {
-      childEnv["ACKIT_LOCAL_AUTO_READ_UNTIL"] = String(Date.now() + 30 * 60_000);
+    const expires = options.readGrantUntil;
+    const now = Date.now();
+    if (expires !== undefined && Number.isSafeInteger(expires) && expires > now && expires <= now + 30 * 60_000) {
+      childEnv["ACKIT_LOCAL_AUTO_READ_UNTIL"] = String(expires);
     }
   }
   const spawnFn = options.spawnFn ?? ((exe, args, spawnOptions) => spawn(exe, args, spawnOptions));

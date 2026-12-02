@@ -683,7 +683,7 @@ export class LocalCore {
     const target = rel(this.root, p);
     if (await this.canAutoApproveRead(action, p)) {
       await this.audit(action, target, "approved", "explicit expiring session read grant");
-      await this.requireSession();
+      if (!(await this.canAutoApproveRead(action, p))) denied();
       return;
     }
     await this.audit(action, target, "requested");

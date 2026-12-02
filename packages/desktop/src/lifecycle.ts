@@ -780,6 +780,7 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
   let tunnelHandle: TunnelHandle | null = null;
   let tunnelGeneration = 0;
   let tunnelConnecting = false;
+  let readGrantUntil: number | null = null;
   let tunnelSession: { dir: string; close: () => Promise<void> } | null = null;
   let tunnel: DesktopTransport = "stopped";
   // Persisted transitions are serialized: concurrent fire-and-forget writes
@@ -1035,6 +1036,7 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
       platform: process.platform,
       folderPicker: process.platform === "win32" && isGuiExecutable(settingsExecutable()),
       credentialStored: await hasSealed("tunnel-credential", env, p.stateDir).catch(() => false),
+      readGrantUntil: readGrantUntil && readGrantUntil > Date.now() ? readGrantUntil : null,
       statusMessage: trayMessage?.text ?? "",
       customSoundUrl: loadCustomSound(p.stateDir)?.url ?? "",
       // Phase-3 sound upload (task-6): basename-only display for file
@@ -1733,12 +1735,14 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
           tell(message);
           if (message === "Tunnel failed" || message.startsWith("Tunnel stopped")) {
             tunnelHandle = null;
+            readGrantUntil = null;
             setTunnel("failed");
             const expired = tunnelSession;
             tunnelSession = null;
             void expired?.close();
           }
         };
+        readGrantUntil = ownedSession && opts.autoApproveRead === true ? Date.now() + 30 * 60_000 : null;
         const tunnelOpts = {
           cwd,
           profile: opts.profile,
@@ -1746,7 +1750,7 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
           approvalDir: ownedSession?.dir,
           enableWrite: opts.enableWrite === true,
           enableSearch: opts.enableSearch === true,
-          autoApproveRead: opts.autoApproveRead === true,
+          ...(readGrantUntil === null ? {} : { readGrantUntil }),
           localStateDir: ownedSession ? stateBase(env) : undefined,
           mcpCommand: { node: process.execPath, entry: mcpEntry },
           env,
@@ -1769,6 +1773,7 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
         await connected.whenReady;
         if (tunnelHandle === connected) setTunnel(connected.state(), connected.pid);
       } catch (error) {
+        if (generation === tunnelGeneration) readGrantUntil = null;
         if (tunnelSession === ownedSession) tunnelSession = null;
         await ownedSession?.close();
         if (generation === tunnelGeneration) setTunnel("failed");
@@ -1780,6 +1785,7 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
     },
     tunnelDisconnect: async () => {
       ++tunnelGeneration;
+      readGrantUntil = null;
       const running = tunnelHandle;
       const ownedSession = tunnelSession;
       tunnelHandle = null;
@@ -2031,7 +2037,11 @@ export async function launchDetached(
   if (existing && sessionLive(existing)) {
     throw new Error("ACKit Desktop is already running for this state directory");
   }
-  const childEnv: NodeJS.ProcessEnv = { ...env, ACKIT_DESKTOP_STATE_DIR: p.stateDir };
+  const childEnv: NodeJS.ProcessEnv = {
+    ...env,
+    ACKIT_DESKTOP_STATE_DIR: p.stateDir,
+    ACKIT_DESKTOP_LOG_FORMAT: "json",
+  };
   const args = [
     cliEntry,
     "launch",

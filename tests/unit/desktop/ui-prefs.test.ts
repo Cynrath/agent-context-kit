@@ -36,6 +36,13 @@ describe("ackit desktop owned UI preferences", () => {
     expect(normalizeUiPrefs({ language: "tr", theme: "Dark", approvalSound: "bad" })).toBeNull();
   });
 
+  it("persists a muted alert sound independently of the native approval sound", async () => {
+    await saveUiPrefs(dir, { language: "tr", theme: "Dark", approvalSound: "soft", alertSound: false });
+    expect(loadUiPrefs(dir).alertSound).toBe(false);
+    expect(loadUiPrefs(dir).approvalSound).toBe("soft");
+    expect(normalizeUiPrefs({ language: "tr", theme: "Dark", alertSound: "false" })).toBeNull();
+  });
+
   it("round-trips the timeFormat display preference (system default stays absent)", async () => {
     // Absent and "system" both mean the language default and are not persisted.
     expect(loadUiPrefs(dir).timeFormat).toBeUndefined();

@@ -156,6 +156,38 @@ describe("ackit local-tools policy core (isolated)", () => {
     expect(after.mtimeMs).toBe(before.mtimeMs);
   });
 
+  it("auto-approves only explicit, current tunnel read grants with an authorized exact root", async () => {
+    const { saveAccess, saveCategories } = await import("../../../packages/local-tools/src/policy/settings.js");
+    const env = envFor(dir, {}, fakeAppData);
+    const approval = path.join(dir, "approval");
+    await mkdir(approval);
+    await writeFile(path.join(approval, "active"), "ok");
+    await saveAccess(env, { version: 1, unknown: "ask", workspaces: [dir], external_approval: true });
+    env["ACKIT_LOCAL_MANAGED"] = "1";
+    env["ACKIT_LOCAL_TUNNEL_SESSION"] = "1";
+    env["ACKIT_LOCAL_APPROVAL_DIR"] = approval;
+    env["ACKIT_LOCAL_AUTO_READ_UNTIL"] = String(Date.now() + 60000);
+    const core = await LocalCore.open(env);
+    const file = path.join(dir, "fixture.txt");
+    await writeFile(file, "fictional");
+    await expect(core.authorize("READ FILE", file, "fixture")).resolves.toBeUndefined();
+    await expect(core.authorize("LIST DIRECTORY", dir, "fixture")).resolves.toBeUndefined();
+    await expect(core.authorize("READ FILE", path.join(dir, "id_rsa"), "fixture")).rejects.toThrow();
+    await saveCategories(env, {
+      version: 1,
+      categories: { read: "deny", write: "ask", network: "ask", danger: "deny", other: "ask" },
+    });
+    await expect(core.authorize("READ FILE", file, "fixture")).rejects.toThrow("POLICY_DENIED");
+    await saveCategories(env, {
+      version: 1,
+      categories: { read: "allow", write: "ask", network: "ask", danger: "deny", other: "ask" },
+    });
+    await saveAccess(env, { version: 1, unknown: "ask", workspaces: [], external_approval: true });
+    await expect(core.authorize("READ FILE", file, "fixture")).rejects.toThrow("POLICY_DENIED");
+    await rm(path.join(approval, "active"));
+    await expect(core.authorize("READ FILE", file, "fixture")).rejects.toThrow();
+  });
+
   it("authorize fails closed without an active approval broker", async () => {
     const core = await LocalCore.open(envFor(dir, {}, fakeAppData));
     const target = path.join(dir, "ask.txt");

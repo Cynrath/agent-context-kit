@@ -187,14 +187,23 @@ export async function runDesktopCli(
           );
           return 0;
         }
+        const report = env["ACKIT_DESKTOP_LOG_FORMAT"] === "json"
+          ? (message: string) => out(JSON.stringify({
+              utc: new Date().toISOString(),
+              level: /fail|error|başarısız/i.test(message) ? "warn" : "info",
+              source: "resident",
+              event: "resident.report",
+              message: message.split(paths.stateDir).join("[desktop-state]").slice(0, 2000),
+            }))
+          : out;
         const ctrl = await launch({
           stateDir: paths.stateDir,
           env,
           noTray,
           openPanel: rest.includes("--panel"),
-          report: out,
+          report,
         });
-        out(`ACKit Desktop running (broker: ${ctrl.brokerDir}). Press Ctrl+C to stop.`);
+        report("ACKit Desktop running. Press Ctrl+C to stop.");
         await new Promise<void>((resolve) => {
           const shutdown = () => {
             void ctrl.stop().then(
@@ -205,7 +214,7 @@ export async function runDesktopCli(
           process.once("SIGINT", shutdown);
           process.once("SIGTERM", shutdown);
         });
-        out("ACKit Desktop stopped.");
+        report("ACKit Desktop stopped.");
         return 0;
       }
       case "stop": {

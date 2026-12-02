@@ -13,6 +13,9 @@ let branchListLoading = false;
 let branchListRemoteFailed = false;
 let branchOptionsKey = "";
 const extra = {
+  "Okuma izni etkin, bitiş": ["Read grant active until", "Lesefreigabe aktiv bis"],
+  "İptal etmek için bağlantıyı kesin": ["Disconnect to revoke", "Zum Widerrufen Verbindung trennen"],
+  "Kesin zaman bilinmiyor": ["Exact time unknown", "Genaue Zeit unbekannt"],
   "Bu oturumda okuma ve listelemeyi 30 dakika otomatik onayla": ["Auto-approve reads and directory listings for 30 minutes in this session", "Lesen und Verzeichnislisten in dieser Sitzung 30 Minuten automatisch erlauben"],
   "Yalnızca seçilen proje kökü. Yazma, arama ve komut izinleri değişmez.": ["Selected workspace only. Write, search and command permissions do not change.", "Nur der ausgewählte Projektordner. Schreib-, Such- und Befehlsrechte bleiben unverändert."],
   "Seçilen proje kökündeki izinli dosya içerikleri bağlı MCP istemcisine onay penceresi olmadan iletilebilir. Bu izni 30 dakika için veriyor musunuz?": ["Allowed file contents in the selected workspace may be sent to the connected MCP client without a prompt. Grant this permission for 30 minutes?", "Erlaubte Dateiinhalte im ausgewählten Projektordner können ohne Rückfrage an den verbundenen MCP-Client übertragen werden. Diese Berechtigung für 30 Minuten erteilen?"],
@@ -693,6 +696,12 @@ function go(next) {
   }
 }
 function statusView(current) {
+  const grant = $("read-grant-status");
+  const until = current.readGrantUntil;
+  if (grant) {
+    grant.hidden = !until || until <= Date.now();
+    grant.textContent = grant.hidden ? "" : `${T("Okuma izni etkin, bitiş")}: ${fmtTime(new Date(until).toISOString())} · ${T("İptal etmek için bağlantıyı kesin")}`;
+  }
   const transport = current.transport ?? "stopped";
   const text =
     transport === "running"
@@ -1267,6 +1276,7 @@ async function init() {
         pending: current.pending,
         statusMessage: current.statusMessage,
         credentialStored: current.credentialStored,
+        readGrantUntil: current.readGrantUntil,
         productUpdate: current.productUpdate,
       };
       lastPollError = "";
@@ -1768,7 +1778,7 @@ function dateInputToUtc(value, endOfDay) {
 }
 function entryDetailText(entry) {
   return [
-    `utc: ${entry.utc || "—"}`,
+    `utc: ${entry.timeEstimated ? T("Kesin zaman bilinmiyor") : entry.utc || "—"}`,
     `level: ${entry.level || "—"}`,
     `source: ${entry.source || "—"}`,
     `event: ${entry.event || "—"}`,
@@ -1803,7 +1813,7 @@ function entryRow(entry) {
   row.type = "button";
   const level = node("span", logLabel(entry.outcome || entry.level || "info"), "tag");
   level.dataset.level = entry.level || "info";
-  row.append(node("span", entry.utc ? fmtTime(entry.utc) : "—", "log-time"));
+  row.append(node("span", entry.timeEstimated ? T("Kesin zaman bilinmiyor") : entry.utc ? fmtTime(entry.utc) : "—", "log-time"));
   row.append(level, node("span", logLabel(entry.source || "—"), "log-source"));
   row.append(node("span", entrySummary(entry), "log-summary"));
   row.append(node("span", "›", "log-chevron"));

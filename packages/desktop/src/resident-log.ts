@@ -112,6 +112,8 @@ const LOG_SOURCES: ReadonlySet<string> = new Set([
 export type LogEntry = {
   /** UTC ISO instant as stored; the panel renders it in the local timezone. */
   utc: string;
+  /** Legacy lines without an event timestamp use the file time for ordering only. */
+  timeEstimated?: boolean;
   level: LogLevel;
   source: string;
   event: string;
@@ -242,6 +244,7 @@ export function parseResidentLine(line: string, fallbackUtc: string): LogEntry |
       if (v === null || typeof v !== "object" || Array.isArray(v)) return null;
       return {
         utc: validUtc(v["utc"]) ?? fallbackUtc,
+        ...(validUtc(v["utc"]) === null ? { timeEstimated: true } : {}),
         level: normalizeLevel(v["level"]) ?? "info",
         source: normalizeSource(v["source"]) ?? "resident",
         event: cleanText(v["event"], 160) || "resident.report",
@@ -253,6 +256,7 @@ export function parseResidentLine(line: string, fallbackUtc: string): LogEntry |
   }
   return {
     utc: fallbackUtc,
+    timeEstimated: true,
     level: "info",
     source: "resident",
     event: "resident.report",

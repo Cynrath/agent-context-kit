@@ -78,6 +78,9 @@ describe("ackit desktop broker (private IPC, fail-closed)", () => {
     await expect(result).resolves.toBe("once");
     await expect(decide(h, id, stored?.nonce ?? "", "once")).rejects.toThrow(BrokerError);
     expect(await pending(h)).toHaveLength(0);
+    await cancel(h, id);
+    const audit = await readAudit(h);
+    expect(audit.some((line) => line.includes(id) && line.includes('"canceled"'))).toBe(false);
   });
 
   it("fails expired approvals closed with originals untouched", async () => {
