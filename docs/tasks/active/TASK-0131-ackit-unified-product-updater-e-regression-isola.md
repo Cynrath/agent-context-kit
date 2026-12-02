@@ -114,3 +114,36 @@ Round-04 (2026-12-02, HEAD `03ed8d9` + working tree; status stays pending):
   updates; the violation is recorded here (and in TASK-0128/0130/0125)
   instead of rewriting history. TASK-0133 was planned before any of its
   implementation.
+
+Round-05 (2026-12-02, HEAD `7c92678`):
+- Full suite on the near-final tree: 182 files, 1220 passed / 3 failed /
+  5 skipped. Two failures were own-change fallout, fixed at the root cause:
+  (a) `cli-update` install fixture now mirrors the full runtime allowlist
+  (local-tools entries) — 8/8 green; (b) the repo text-hygiene failure was
+  the known stray BEL, already removed (current tree `check-text-hygiene`
+  exit 0). The third (`managed-broker` decline 60s timeout) reproduced
+  deterministically in isolation, so it was NOT load flake: a rejected
+  native presentation left the broker request pending until the 60 s consent
+  timeout while the test budget was also 60 s. Fixed in
+  `native-approval.ts` (rejection now records explicit broker deny —
+  fail-closed fast; unit-pinned, no re-presentation) — 3/3 green in ~8 s.
+- Remaining gates on the final tree: `smoke:package` + `smoke:action`
+  running; exact-head CI runs queued/in-progress (lint→hygiene all green on
+  the prior HEAD; hygiene-fix HEAD re-running).
+
+Round-06 (2026-12-02, HEAD `9da3c30`): exact-head CI (hygiene-fix HEAD) ran
+the test stage for the first time and surfaced 16 failures beyond the two
+fixed above — all environment coupling, fixed at the root cause with no
+production changes and no skips:
+- `product-update-controller` ×3: fixtures hardcoded win32/x64 assets while
+  the engine resolves for `process.platform`/`process.arch` → fixtures now
+  build asset names from the host platform (identical on win-x64).
+- `settings-ui` ×4: Turkish assertions followed the host OS language →
+  those tests now pin `ACKIT_DESKTOP_UI_LANGUAGE=tr` (env override wins by
+  design); stored-`de` and system-default tests untouched.
+- `tunnel` ×4 + `lifecycle` tunnel ×3: fixture binary was always named
+  `tunnel-client.exe`, which the platform-aware locator honestly rejects on
+  Linux/macOS → fixtures now use the host platform's binary name.
+- Verified locally: controller 7/7, tunnel 8/8, settings-ui 32/32,
+  lifecycle 25/25, gates all green. Exact-head CI re-run pending (queue
+  backlogged); prior CI failures are all addressed above.
