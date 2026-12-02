@@ -132,5 +132,8 @@ Node 26.14.0, pnpm 11.22.0):
   `managed-documents.test.ts` 3/3 (45-tool round-trip inc. PPTX write/read/
   edit + connected aliases + legacy `.ppt` refusal + append-mode refusal).
   `pnpm lint` / `format:check` / `typecheck` / `build` exit 0; no
-  suppressions; full-suite confirmation still pending (runs after this
-  commit). Status stays pending until the consolidated full suite passes.
+  suppressions. Consolidated full suite on the final tree includes both
+  files green (only failure is the unrelated checkpoint-handoff load flake,
+  10/10 in isolation). Status stays pending: single-active-task rule
+  (TASK-0126 holds the active slot for user-gated retirement work) — no
+  force-complete; transition when the slot frees and exact-head CI is green.
