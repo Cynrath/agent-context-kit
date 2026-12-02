@@ -93,3 +93,26 @@ green (only the known pre-existing workspace-settings failure remains).
 Live resident restart and multi-hour scheduler behavior not yet observed;
 handoff is failure-atomic by test (pointer rolls back, old process kept).
 Evidence: `docs/evidence/TASK-0130-panel.md`.
+
+### Live Development selector correction
+
+Live connection at 2c73c64: ackit_version returns 0.5.5 and authorized git status
+shows a clean feature checkout. User observed Development selection reverting
+to Stable: the change handler returns for an empty branch while the branch
+field remains hidden, and polling restores persisted state. CLI channel
+selection worked. Correct this UI deadlock with an explicit local draft/save
+boundary, preserve draft across polling and provide localized channel labels.
+Do not persist a channel with no explicit branch. Clear stale candidate when
+the channel changes; check results must not produce a false success toast.
+
+The controller currently returns development-needs-sha without resolving the
+branch. Wire the explicit check to the existing canonical branch resolver and
+exact-SHA CI gate (no bypass). Expose observed SHA and CI refusal, do not stage
+or activate from a check. Keep activation disabled when check is NO-GO.
+Development apply must consume a checked exact SHA and refuse a stale branch;
+do not replace the live checkout. Audit current managed-slot prerequisites
+and takeover protocol: do not claim verified restart/rollback or enable
+untested destructive runtime switching. Current CI and Dogfood are red at
+2c73c64; no live upgrade attempt. Focused controller/panel regressions and
+browser draft test, full affected gates before completion. Rollback via
+normal revert. No master/tag/release/publish or permission widening.
