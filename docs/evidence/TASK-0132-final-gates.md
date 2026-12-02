@@ -21,7 +21,7 @@ re-runs below; no behavior change.
      rotation in a best-effort shared lock. Unit coverage of the same paths
      is green (`broker` 6/6, `lifecycle` 25/25).
   2. Full-run tarball/consumer slot — under full-suite load only. Isolated
-     re-runs via `pnpm test` lifecycle pass: `tarball-smoke` 3/3 (incl.
+     re-runs using the `pnpm test` lifecycle succeeded in all three cases (incl.
      REQ-PKG-001 allowlist with the new `@audio/decode-mp3` dep and new
      files) and `consumer-install` 1/1. A direct `pnpm vitest run`
      invocation fails earlier at `assertPnpmLifecycle` (no `npm_execpath`),
