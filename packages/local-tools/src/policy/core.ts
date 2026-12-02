@@ -654,9 +654,38 @@ export class LocalCore {
     }
   }
 
+  private async canAutoApproveRead(action: string, p: string): Promise<boolean> {
+    if (
+      (action !== "READ FILE" && action !== "LIST DIRECTORY") ||
+      this.env["ACKIT_LOCAL_MANAGED"] !== "1" ||
+      this.env["ACKIT_LOCAL_TUNNEL_SESSION"] !== "1"
+    ) return false;
+    const expires = Number(this.env["ACKIT_LOCAL_AUTO_READ_UNTIL"]);
+    const now = Date.now();
+    if (!Number.isSafeInteger(expires) || expires <= now || expires > now + 30 * 60_000) return false;
+    // Re-read authorization on every automatic operation. A grant never
+    // survives revocation of its exact selected workspace or explicit deny.
+    const { loadAccess, loadCategories } = await import("./settings.js");
+    const access = await loadAccess(this.env);
+    if (!access?.workspaces.some((root) => equal(root, this.root))) denied();
+    if ((await loadCategories(this.env)).categories.read === "deny") denied();
+    await this.requireSession();
+    const checked = await this.safePath(p, {
+      absolute: true,
+      allowRoot: action === "LIST DIRECTORY",
+    });
+    if (!equal(checked, p)) denied();
+    return Date.now() < expires;
+  }
+
   async authorize(action: string, p: string, preview: string): Promise<void> {
     if (!within(this.root, p)) denied();
     const target = rel(this.root, p);
+    if (await this.canAutoApproveRead(action, p)) {
+      await this.audit(action, target, "approved", "explicit expiring session read grant");
+      await this.requireSession();
+      return;
+    }
     await this.audit(action, target, "requested");
     if ((await this.consent("operation", action, p, preview, ["deny", "once"])) !== "once") {
       await this.audit(action, target, "denied");

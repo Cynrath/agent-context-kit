@@ -730,6 +730,7 @@ export type DesktopController = {
     apiKey?: string;
     enableWrite?: boolean;
     enableSearch?: boolean;
+    autoApproveRead?: boolean;
     spawnFn?: TunnelSpawnFn;
   }) => Promise<void>;
   tunnelDisconnect: () => Promise<void>;
@@ -1171,6 +1172,9 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
         if (supplied !== undefined && supplied !== "" && !validTunnelCredential(supplied)) {
           throw new PanelFault("Invalid runtime credential");
         }
+        if (input["autoApproveRead"] !== undefined && typeof input["autoApproveRead"] !== "boolean") {
+          throw new PanelFault("Invalid session read approval preference");
+        }
         if (typeof input["remember"] !== "boolean") {
           throw new PanelFault("Invalid credential storage preference");
         }
@@ -1199,7 +1203,10 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
             stateDir: p.stateDir,
             env,
             connect: (opts) => {
-              const connection: Parameters<DesktopController["tunnelConnect"]>[0] = { ...opts };
+              const connection: Parameters<DesktopController["tunnelConnect"]>[0] = {
+                ...opts,
+                autoApproveRead: input["autoApproveRead"] === true,
+              };
               if (typeof supplied === "string" && supplied !== "") {
                 connection["apiKey"] = supplied;
               }
@@ -1739,6 +1746,7 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
           approvalDir: ownedSession?.dir,
           enableWrite: opts.enableWrite === true,
           enableSearch: opts.enableSearch === true,
+          autoApproveRead: opts.autoApproveRead === true,
           localStateDir: ownedSession ? stateBase(env) : undefined,
           mcpCommand: { node: process.execPath, entry: mcpEntry },
           env,

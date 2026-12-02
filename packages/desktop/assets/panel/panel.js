@@ -13,6 +13,9 @@ let branchListLoading = false;
 let branchListRemoteFailed = false;
 let branchOptionsKey = "";
 const extra = {
+  "Bu oturumda okuma ve listelemeyi 30 dakika otomatik onayla": ["Auto-approve reads and directory listings for 30 minutes in this session", "Lesen und Verzeichnislisten in dieser Sitzung 30 Minuten automatisch erlauben"],
+  "Yalnızca seçilen proje kökü. Yazma, arama ve komut izinleri değişmez.": ["Selected workspace only. Write, search and command permissions do not change.", "Nur der ausgewählte Projektordner. Schreib-, Such- und Befehlsrechte bleiben unverändert."],
+  "Seçilen proje kökündeki izinli dosya içerikleri bağlı MCP istemcisine onay penceresi olmadan iletilebilir. Bu izni 30 dakika için veriyor musunuz?": ["Allowed file contents in the selected workspace may be sent to the connected MCP client without a prompt. Grant this permission for 30 minutes?", "Erlaubte Dateiinhalte im ausgewählten Projektordner können ohne Rückfrage an den verbundenen MCP-Client übertragen werden. Diese Berechtigung für 30 Minuten erteilen?"],
   "Erişim ve güvenlik": ["Access and security", "Zugriff und Sicherheit"],
   "İzleme": ["Monitoring", "Überwachung"],
   "Menüyü daralt": ["Collapse menu", "Menü einklappen"],
@@ -734,6 +737,7 @@ function statusView(current) {
     "remember",
     "enable-write",
     "enable-search",
+    "auto-approve-read",
     "browse-tunnel",
   ]) {
     $(id).disabled =
@@ -1301,6 +1305,8 @@ $("quit").addEventListener("click", () => {
 });
 $("disconnect").addEventListener("click", () => void run({ op: "disconnect" }));
 $("connect").addEventListener("click", () => {
+  const autoApproveRead = $("auto-approve-read").checked;
+  if (autoApproveRead && !window.confirm(T("Seçilen proje kökündeki izinli dosya içerikleri bağlı MCP istemcisine onay penceresi olmadan iletilebilir. Bu izni 30 dakika için veriyor musunuz?"))) return;
   const secret = $("runtime-credential").value;
   $("runtime-credential").value = "";
   void run({
@@ -1308,7 +1314,9 @@ $("connect").addEventListener("click", () => {
     profile: profileValue(),
     credential: secret || undefined,
     remember: $("remember").checked,
+    autoApproveRead,
   });
+  $("auto-approve-read").checked = false;
 });
 $("forget").addEventListener("click", () => {
   void openForgetFlow();
