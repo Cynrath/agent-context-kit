@@ -22,7 +22,7 @@ import {
   setPendingActivation,
   stageArtifactSlot,
 } from "./slots.js";
-import type { ObservedRelease, ReleaseTransport } from "./sources.js";
+import type { CiStatus, ObservedRelease, ReleaseTransport } from "./sources.js";
 import {
   appendProductJournal,
   defaultProductUpdateState,
@@ -49,7 +49,16 @@ export interface ProductStatus {
   legacyLocalPrepareAuto: boolean;
 }
 
+export interface DevelopmentObservation {
+  branch: string;
+  commit: string;
+  ciStatus: CiStatus;
+  rateLimited: boolean;
+}
+
 export interface CheckResult {
+  /** Observed branch head, not authorization to stage or activate it. */
+  developmentObservation?: DevelopmentObservation;
   candidate: ProductCandidate | null;
   /** The observed release the candidate was resolved from (for staging). */
   release: ObservedRelease | null;
@@ -169,7 +178,16 @@ export class ProductController {
           await this.recordCheck("development-branch-not-found");
           return { candidate: null, release: null, downgrade: false, noGo: "development-branch-not-found" };
         }
-        const ci = await transport.checkCi(sha);
+        const ci = await transport.checkCi(sha).catch(() => ({
+          status: "unknown" as const,
+          rateLimited: false,
+        }));
+        const developmentObservation: DevelopmentObservation = {
+          branch: state.developmentBranch,
+          commit: sha,
+          ciStatus: ci.status,
+          rateLimited: ci.rateLimited,
+        };
         const resolution = resolveDevelopmentCandidate({
           branch: state.developmentBranch,
           sha,
@@ -186,19 +204,37 @@ export class ProductController {
           const code = ci.rateLimited ? "development-ci-rate-limited" : "development-ci-not-green";
           await this.recordCheck(`${code}: ${tag}`);
           await this.journal("check", "no-go", code);
-          return { candidate: null, release: null, downgrade: false, noGo: code };
+          return {
+            candidate: null,
+            release: null,
+            downgrade: false,
+            noGo: code,
+            developmentObservation,
+          };
         }
         const activeId = await activeSlotId(this.deps.stateDir);
         if (activeId) {
           const { verifySlot } = await import("./slots.js");
           if ((await verifySlot(this.deps.stateDir, activeId)).commit === sha) {
             await this.recordCheck("current");
-            return { candidate: null, release: null, downgrade: false, noGo: "current" };
+            return {
+              candidate: null,
+              release: null,
+              downgrade: false,
+              noGo: "current",
+              developmentObservation,
+            };
           }
         }
         await this.recordCheck(tag);
         await this.journal("check", "resolved", tag);
-        return { candidate: { ...resolution.candidate, tag }, release: null, downgrade: false, noGo: null };
+        return {
+          candidate: { ...resolution.candidate, tag },
+          release: null,
+          downgrade: false,
+          noGo: null,
+          developmentObservation,
+        };
       }
       const releases = await transport.listReleases();
       const withCommits = await this.fillCommits(transport, releases);

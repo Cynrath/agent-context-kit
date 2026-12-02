@@ -81,6 +81,32 @@ describe("product-update panel dispatch (typed ops, same controller)", () => {
     expect(snapshot.actionInFlight).toBe(false);
   });
 
+  it("reports a discovered non-green branch without authorizing activation", async () => {
+    const ctx = context();
+    const observed = {
+      branch: "feat/fixture",
+      commit: "a".repeat(40),
+      ciStatus: "failure" as const,
+      rateLimited: false,
+    };
+    ctx.controller.check = async () => ({
+      candidate: null,
+      release: null,
+      downgrade: false,
+      noGo: "development-ci-not-green",
+      developmentObservation: observed,
+    });
+    expect(await dispatchProductAction("product-check", {}, ctx)).toEqual({
+      ok: true,
+      developmentObservation: observed,
+      activationBlocked: true,
+    });
+    const snapshot = await buildProductSnapshot(ctx.controller, ctx.lastCandidate, false);
+    expect(snapshot.developmentObservation).toEqual(observed);
+    expect(snapshot.candidate).toBeNull();
+    expect(ctx.calls).toEqual([]);
+  });
+
   it("checks and remembers the candidate", async () => {
     const candidate = {
       version: "0.5.6",

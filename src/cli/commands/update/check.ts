@@ -55,6 +55,27 @@ export async function runCheck(
     const result = await controllerOf(engine, dir, options.offline).check({
       allowDowngrade: options.allowDowngrade,
     });
+    if (result.developmentObservation) {
+      const observed = result.developmentObservation;
+      if (base.json) {
+        emitJson({
+          command: "check",
+          ok: true,
+          channel: "development",
+          ...observed,
+          eligibleForStaging: result.noGo === null && result.candidate !== null,
+          reason: result.noGo,
+        });
+      } else {
+        emitLine(base, `Development branch: ${observed.branch}`);
+        emitLine(base, `  Remote commit: ${observed.commit}`);
+        emitLine(base, `  CI: ${observed.ciStatus}${observed.rateLimited ? " (rate limited)" : ""}`);
+        emitLine(base, result.noGo === null
+          ? "  Commit observed; staging and activation require separate verification."
+          : "  Commit observed; staging is not eligible under the current checks.");
+      }
+      return EXIT_CODES.ok;
+    }
     if (result.noGo || !result.candidate) {
       const code = result.noGo ?? "distribution-pending";
       const reason = noGoReason(code, result.candidate?.tag ?? "");

@@ -98,6 +98,13 @@ export class ProductScheduler {
       }
       try {
         const result = await this.deps.controller.check();
+        if (result.developmentObservation && result.noGo) {
+          // Discovery succeeded. An unverified commit is not a network failure
+          // and must never be passed to the staging callback.
+          this.failures = 0;
+          this.deps.onEvent?.({ tick: "checked", detail: result.noGo });
+          return { ran: true, deferred: result.noGo };
+        }
         if (result.noGo) {
           this.failures += 1;
           const backoff = Math.min(3600000, 60000 * 2 ** Math.min(this.failures, 6));

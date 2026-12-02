@@ -7,7 +7,13 @@
  * the updater as an MCP tool and never forwards free-form input.
  */
 
-import type { CheckResult, ProductController, ProductStatus, Quiescence } from "./controller.js";
+import type {
+  CheckResult,
+  DevelopmentObservation,
+  ProductController,
+  ProductStatus,
+  Quiescence,
+} from "./controller.js";
 import type { DevelopmentBranches } from "./git.js";
 
 export interface ProductPanelSnapshot {
@@ -24,6 +30,7 @@ export interface ProductPanelSnapshot {
     notes: string;
   } | null;
   checkFailed: string | null;
+  developmentObservation?: DevelopmentObservation;
   lastCheck: { at: string; result: string } | null;
   lastResult: { state: string; at: string; version: string | null } | null;
   activeSlot: string | null;
@@ -80,6 +87,9 @@ export async function buildProductSnapshot(
         }
       : null,
     checkFailed: lastCandidate?.result.noGo ?? null,
+    ...(lastCandidate?.result.developmentObservation
+      ? { developmentObservation: lastCandidate.result.developmentObservation }
+      : {}),
     lastCheck: status.state.lastCheck,
     lastResult: status.state.lastResult,
     activeSlot: status.activeSlot,
@@ -121,6 +131,13 @@ export async function dispatchProductAction(
         const allowDowngrade = input["allowDowngrade"] === true;
         const result = await ctx.controller.check({ allowDowngrade });
         ctx.lastCandidate = { result };
+        if (result.developmentObservation) {
+          return {
+            ok: true,
+            developmentObservation: result.developmentObservation,
+            activationBlocked: true,
+          };
+        }
         if (result.noGo || !result.candidate) {
           return { ok: false, code: result.noGo ?? "check-failed" };
         }

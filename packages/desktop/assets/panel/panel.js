@@ -33,6 +33,19 @@ const extra = {
     "Entwicklungsaktivierung erfordert geprüfte Paketierung und Neustart",
   ],
   "Güncel": ["Current", "Aktuell"],
+  "Uzak commit": ["Remote commit", "Entfernter Commit"],
+  "CI başarılı": ["CI passed", "CI erfolgreich"],
+  "CI başarısız": ["CI failed", "CI fehlgeschlagen"],
+  "CI bekliyor": ["CI pending", "CI ausstehend"],
+  "CI sonucu bulunamadı": ["CI result unavailable", "CI-Ergebnis nicht verfügbar"],
+  "CI sorgu sınırına ulaşıldı": ["CI query rate limited", "CI-Abfragelimit erreicht"],
+  "Dal kontrol edildi; CI henüz başarılı değil": ["Branch checked; CI has not passed", "Zweig geprüft; CI noch nicht erfolgreich"],
+  "Dal kontrol edildi": ["Branch checked", "Zweig geprüft"],
+  "Geliştirme dalı bulunamadı": ["Development branch not found", "Entwicklungszweig nicht gefunden"],
+  "Uygun kararlı sürüm paketi bulunamadı": ["No compatible stable release artifact", "Kein passendes stabiles Release-Artefakt"],
+  "Uygun önizleme paketi bulunamadı": ["No compatible preview artifact", "Kein passendes Vorschau-Artefakt"],
+  "Güncelleme kaynağına erişilemiyor": ["Update source unavailable", "Updatequelle nicht erreichbar"],
+  "Güncelleme sonucu için kayıtları inceleyin": ["Review the logs for update details", "Update-Details in den Protokollen prüfen"],
   "Yerel yönetim": ["Local control", "Lokale Verwaltung"],
   "Genel bakış": ["Overview", "Übersicht"],
   "Yalnızca yerel erişim": ["Local access only", "Nur lokaler Zugriff"],
@@ -889,6 +902,25 @@ function syncProductControls(pu) {
     pu.channel === "development";
   $("pu-rollback").disabled = busy || !pu?.previousSlot || pu.actionInFlight;
 }
+function productCheckReason(code) {
+  return T({
+    "development-ci-not-green": "Geliştirme güncellemesi için CI başarılı olmalı",
+    "development-ci-rate-limited": "CI sorgu sınırına ulaşıldı",
+    "development-branch-not-found": "Geliştirme dalı bulunamadı",
+    "no-stable-artifact": "Uygun kararlı sürüm paketi bulunamadı",
+    "no-preview-artifact": "Uygun önizleme paketi bulunamadı",
+    "distribution-pending": "Güncelleme kaynağına erişilemiyor",
+    current: "Güncel",
+  }[code] ?? "Güncelleme sonucu için kayıtları inceleyin");
+}
+function developmentCiText(observed) {
+  if (observed.rateLimited) return T("CI sorgu sınırına ulaşıldı");
+  return T({
+    success: "CI başarılı",
+    failure: "CI başarısız",
+    queued: "CI bekliyor",
+  }[observed.ciStatus] ?? "CI sonucu bulunamadı");
+}
 function renderProduct(pu) {
   if (!pu) {
     $("pu-status").textContent = "—";
@@ -911,17 +943,14 @@ function renderProduct(pu) {
       `${T("Aday")}: ${pu.candidate.tag || pu.candidate.commit.slice(0, 12)}${pu.candidate.downgrade ? " (downgrade)" : ""}`,
     );
   }
-  if (pu.checkFailed) {
-    const reason =
-      pu.checkFailed === "development-ci-not-green"
-        ? T("Geliştirme güncellemesi için CI başarılı olmalı")
-        : pu.checkFailed === "current"
-          ? T("Güncel")
-          : pu.checkFailed;
-    parts.push(`${T("Son kontrol")}: ${reason}`);
+  if (pu.developmentObservation) {
+    const observed = pu.developmentObservation;
+    parts.push(`${T("Uzak commit")}: ${observed.commit.slice(0, 12)}`);
+    parts.push(developmentCiText(observed));
+  } else if (pu.checkFailed) {
+    parts.push(productCheckReason(pu.checkFailed));
   }
-  if (pu.lastCheck)
-    parts.push(`${T("Son kontrol")}: ${fmtTime(pu.lastCheck.at)} (${pu.lastCheck.result})`);
+  if (pu.lastCheck) parts.push(`${T("Son kontrol")}: ${fmtTime(pu.lastCheck.at)}`);
   if (pu.pendingActivation) parts.push(`${T("Hazır")}: ${pu.pendingActivation}`);
   else if (pu.activeSlot) parts.push(`${T("Etkin")}: ${pu.activeSlot}`);
   if (pu.previousSlot) parts.push(`${T("Önceki")}: ${pu.previousSlot}`);
@@ -1019,13 +1048,19 @@ async function run(input, after) {
     // action and the follow-up state fetch succeed. Rapid autosaves share
     // one coalesced toast instead of stacking.
     const coalesceKey = input.op === "settings" ? "autosave" : undefined;
+    if (input.op === "product-check" && result?.developmentObservation) {
+      const observed = result.developmentObservation;
+      const passed = observed.ciStatus === "success" && !observed.rateLimited;
+      toast(T(passed ? "Dal kontrol edildi" : "Dal kontrol edildi; CI henüz başarılı değil"), passed ? "success" : "warning");
+      return true;
+    }
     if (input.op === "product-check" && result?.code === "current") {
       toast(T("Güncel"), "success");
       return true;
     }
     if (result?.ok === false) {
       toast(
-        `${T(input.op === "product-check" ? "Güncelleme kontrolü engellendi" : "Güncelleme uygulanmadı")}: ${result.code ?? ""}`,
+        `${T(input.op === "product-check" ? "Güncelleme kontrolü engellendi" : "Güncelleme uygulanmadı")}: ${productCheckReason(result.code)}`,
         "error",
       );
       return false;

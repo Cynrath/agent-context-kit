@@ -114,6 +114,12 @@ describe("product-update controller (one lock, journaled, fail-closed)", () => {
     });
     expect(result.noGo).toBe("development-ci-not-green");
     expect(result.candidate).toBeNull();
+    expect(result.developmentObservation).toEqual({
+      branch,
+      commit: sha,
+      ciStatus: "failure",
+      rateLimited: false,
+    });
     expect(checked).toEqual([sha]);
     expect((await ctrl.status()).state.lastCheck?.result).toContain(sha.slice(0, 12));
   });
