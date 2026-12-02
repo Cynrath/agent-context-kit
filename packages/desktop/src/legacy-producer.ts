@@ -29,7 +29,7 @@ const BROKER_CHOICES = new Set(["deny", "once", "ask", "always", "block"]);
 const MAX_APPROVAL_MS = 600000;
 const MAX_PAYLOAD_BYTES = 100000;
 
-export type LegacyDecision = "deny" | "once";
+export type LegacyDecision = ApprovalChoice;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -150,8 +150,13 @@ export function startLegacyProducer(options: LegacyProducerOptions): {
       if (show === undefined) {
         // The resident notifier alone displays and decides the broker request.
         // Its nonce-validated result is the only source of positive consent.
+        // Any validated choice (once/ask/always/block) is carried verbatim;
+        // only deny, expiry, revocation or an unavailable/closed broker denies.
         const decision = await filed.result;
-        await publishDecision(dir, id, !closed && decision === "once" ? "once" : "deny");
+        const choice: LegacyDecision = (req.choices as string[]).includes(decision)
+          ? decision
+          : "deny";
+        await publishDecision(dir, id, !closed ? choice : "deny");
         return;
       }
       // Unused: the producer drives the decision below and never waits on the
@@ -175,12 +180,16 @@ export function startLegacyProducer(options: LegacyProducerOptions): {
         },
         {},
       ).result;
-      const choice: LegacyDecision =
-        native === "once" && (req.choices as string[]).includes("once") ? "once" : "deny";
+      // Carry the validated native choice verbatim: persistent answers
+      // (ask/always/block) must reach the consent reader so policy can store
+      // the exact rule. Anything not offered, or a rejected decide() (unknown
+      // request, nonce mismatch, expiry, revoked choice, closed broker),
+      // fails closed to deny.
+      const choice: LegacyDecision = (req.choices as string[]).includes(native) ? native : "deny";
       // Fail closed: only a broker-validated decision may publish `choice`.
       // A rejected `decide()` (unknown request, nonce mismatch, expiry,
       // revoked choice, closed broker) must deny, never publish the
-      // unvalidated `once` the native window returned.
+      // unvalidated choice the native window returned.
       let authorized = false;
       try {
         if (closed) throw new Error("Approval session closed");
@@ -189,7 +198,7 @@ export function startLegacyProducer(options: LegacyProducerOptions): {
       } catch {
         authorized = false;
       }
-      await publishDecision(dir, id, authorized ? choice : "deny");
+      await publishDecision(dir, id, authorized && !closed ? choice : "deny");
     } catch {
       await publishDecision(dir, id, "deny");
     } finally {

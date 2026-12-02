@@ -173,8 +173,12 @@ export async function authorizeCommand(
     denied();
   }
   if (choice === "always" || choice === "ask") {
+    // The rule was just persisted above for this exact shown command. Verify
+    // the persisted rule is the one this consent granted: a concurrent rule
+    // change, revocation, disablement or a failed persist must deny rather
+    // than run under a different permission than the user approved.
     const expected = choice === "always" ? "allow" : "ask";
-    if (!before.rule || after.rule?.decision !== expected || after.rule.pattern !== shown) denied();
+    if (after.rule?.decision !== expected || after.rule.pattern !== shown) denied();
   } else if (before.decision !== after.decision || !sameRule(before.rule, after.rule)) {
     denied();
   }

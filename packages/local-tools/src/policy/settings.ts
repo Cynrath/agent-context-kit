@@ -244,37 +244,65 @@ export async function withRuleLock<T>(env: Env, fn: () => Promise<T>): Promise<T
   const base = stateBase(env);
   await fs.mkdir(base, { recursive: true, mode: 0o700 });
   const lock = path.join(base, "command-rules.lock");
+  // Owner identity written at acquire time so stale recovery can probe the
+  // owning PID and release only ever removes the lock this holder created.
+  // A holder that never acquired ownership must never delete the lock.
+  const owner = `${process.pid}:${randomBytes(8).toString("hex")}`;
   let handle: fs.FileHandle | null = null;
+  let owned = false;
+  const liveOwner = (pid: number): boolean => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch (error) {
+      // ESRCH: no such process (stale). Any other outcome (EPERM, live owner
+      // that denied the signal, or an unmapped platform error) is treated as
+      // live: fail closed instead of reclaiming a possibly live owner's lock.
+      if ((error as NodeJS.ErrnoException).code === "ESRCH") return false;
+      return true;
+    }
+  };
+  const parseOwnerPid = (raw: string): number | null => {
+    const pid = Number.parseInt(raw.split(":")[0]?.trim() ?? "", 10);
+    return Number.isSafeInteger(pid) && pid > 0 ? pid : null;
+  };
   try {
     handle = await fs.open(lock, "wx", 0o600).catch(() => null);
-    if (!handle) {
-      const st = await statMaybe(lock);
-      if (!st) invalid();
-      // Stale lock recovery: owner PID recorded inside; ESRCH-style reclaim.
-      try {
-        const raw = (await fs.readFile(lock, "utf8")).trim();
-        const pid = Number.parseInt(raw, 10);
-        if (Number.isSafeInteger(pid) && pid > 0) {
-          try {
-            process.kill(pid, 0);
-            denied();
-          } catch {
-            await fs.unlink(lock).catch(() => undefined);
-            handle = await fs.open(lock, "wx", 0o600);
-          }
-        } else {
-          denied();
-        }
-      } catch {
+    if (handle) {
+      await handle.writeFile(owner, "utf8");
+      owned = true;
+    } else {
+      const raw = await fs.readFile(lock, "utf8").catch(() => null);
+      if (raw === null) invalid();
+      const pid = parseOwnerPid(raw as string);
+      if (pid === null) {
+        // Unparseable owner (legacy empty lock or foreign content): fail
+        // closed without deleting. The lock may belong to a live holder.
         denied();
       }
+      if (liveOwner(pid as number)) denied();
+      // Dead owner: reclaim only if the lock did not change underneath us.
+      const again = await fs.readFile(lock, "utf8").catch(() => null);
+      if (again !== raw) denied();
+      await fs.unlink(lock).catch(() => undefined);
+      handle = await fs.open(lock, "wx", 0o600).catch(() => null);
+      if (!handle) denied();
+      await (handle as fs.FileHandle).writeFile(owner, "utf8");
+      owned = true;
     }
     if (!handle) denied();
     const result = await fn();
     return result as T;
   } finally {
-    await handle?.close().catch(() => undefined);
-    await fs.unlink(lock).catch(() => undefined);
+    if (owned && handle) {
+      await handle.close().catch(() => undefined);
+      // Remove only the lock this holder created; a changed lock belongs to
+      // someone else (or a recovery) and must be left alone.
+      const current = await fs.readFile(lock, "utf8").catch(() => null);
+      if (current === owner) await fs.unlink(lock).catch(() => undefined);
+    } else {
+      await handle?.close().catch(() => undefined);
+    }
   }
 }
 

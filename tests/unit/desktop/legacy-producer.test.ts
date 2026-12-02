@@ -112,14 +112,21 @@ describe("ackit desktop legacy producer (consent file <-> real broker)", () => {
     }
   });
 
-  it("uses one resident notifier presentation for bridged consent", { timeout: 30000 }, async () => {
-    const { createApprovalNotifier } = await import("../../../packages/desktop/src/native-approval.js");
-    const { pending, readRequest, decide } = await import("../../../packages/desktop/src/broker.js");
+  it("uses one resident notifier presentation for bridged consent", {
+    timeout: 30000,
+  }, async () => {
+    const { createApprovalNotifier } = await import(
+      "../../../packages/desktop/src/native-approval.js"
+    );
+    const { pending, readRequest, decide } = await import(
+      "../../../packages/desktop/src/broker.js"
+    );
     const live = handle as BrokerHandle;
     const core = await LocalCore.open({ ...envFor(), ACKIT_LOCAL_ROOT: root });
     let windows = 0;
     const notifier = createApprovalNotifier({
-      pending: async () => (await pending(live)).map((request) => ({ ...request, kind: "operation" as const })),
+      pending: async () =>
+        (await pending(live)).map((request) => ({ ...request, kind: "operation" as const })),
       decide: async (id, choice) => {
         const request = await readRequest(live, id);
         if (!request) throw new Error("missing broker request");
@@ -134,7 +141,11 @@ describe("ackit desktop legacy producer (consent file <-> real broker)", () => {
     const producer = startLegacyProducer({ dir: brokerDir, handle: live, intervalMs: 50 });
     try {
       const choice = await core.consent(
-        "operation", "READ FILE", path.join(root, "notes.txt"), "Fixture", ["deny", "once"],
+        "operation",
+        "READ FILE",
+        path.join(root, "notes.txt"),
+        "Fixture",
+        ["deny", "once"],
       );
       expect(choice).toBe("once");
       expect(windows).toBe(1);
@@ -330,6 +341,130 @@ describe("ackit desktop legacy producer (consent file <-> real broker)", () => {
       expect(await readFile(path.join(brokerDir, `${id}.decision.json`), "utf8")).toBe(
         JSON.stringify({ id, choice: "deny" }),
       );
+    } finally {
+      producer.stop();
+    }
+  });
+
+  it("carries a validated always choice verbatim (test presenter)", async () => {
+    const showAlways = () => ({ result: Promise.resolve("always" as const), cancel: () => {} });
+    const producer = startLegacyProducer({
+      dir: brokerDir,
+      handle: handle as BrokerHandle,
+      show: showAlways,
+      intervalMs: 60000,
+    });
+    try {
+      const id = "d".repeat(48);
+      await writeFile(
+        path.join(brokerDir, `${id}.request.json`),
+        JSON.stringify({
+          id,
+          kind: "command",
+          action: "RUN COMMAND",
+          target: "node --version",
+          preview: "Command fixture",
+          choices: ["deny", "once", "ask", "always", "block"],
+          expires: Date.now() + 60000,
+        }),
+      );
+      await producer.tick();
+      const start = Date.now();
+      for (;;) {
+        try {
+          const body = await readFile(path.join(brokerDir, `${id}.decision.json`), "utf8");
+          // A persistent grant must reach the consent reader verbatim; mapping
+          // it to deny would make always/ask/block unusable and lose the rule.
+          expect(body).toBe(JSON.stringify({ id, choice: "always" }));
+          const audit = await readAudit(handle as BrokerHandle);
+          expect(audit.some((l) => l.includes('"always"'))).toBe(true);
+          return;
+        } catch (error) {
+          if (error instanceof Error && /Expected/i.test(error.message)) throw error;
+          if (Date.now() - start > 10000) throw new Error("Always decision file never appeared");
+          await new Promise((r) => setTimeout(r, 50));
+        }
+      }
+    } finally {
+      producer.stop();
+    }
+  });
+
+  it("carries a broker-decided always choice verbatim (resident notifier)", {
+    timeout: 30000,
+  }, async () => {
+    const { createApprovalNotifier } = await import(
+      "../../../packages/desktop/src/native-approval.js"
+    );
+    const live = handle as BrokerHandle;
+    const notifier = createApprovalNotifier({
+      pending: async () => {
+        const { pending } = await import("../../../packages/desktop/src/broker.js");
+        return (await pending(live)).map((request) => ({ ...request, kind: "operation" as const }));
+      },
+      decide: async (id, choice) => {
+        const { readRequest, decide } = await import("../../../packages/desktop/src/broker.js");
+        const request = await readRequest(live, id);
+        if (!request) throw new Error("missing broker request");
+        await decide(live, id, request.nonce, choice);
+      },
+      show: () => ({ result: Promise.resolve("always" as const), cancel: () => {} }),
+      interval: 50,
+    });
+    const producer = startLegacyProducer({ dir: brokerDir, handle: live, intervalMs: 50 });
+    try {
+      const core = await LocalCore.open({ ...envFor(), ACKIT_LOCAL_ROOT: root });
+      const choice = await core.consent(
+        "command",
+        "RUN COMMAND",
+        "node --version",
+        "Command fixture",
+        ["deny", "once", "ask", "always", "block"],
+      );
+      expect(choice).toBe("always");
+    } finally {
+      producer.stop();
+      notifier.stop();
+    }
+  });
+
+  it("keeps deny-only requests narrow: always is not published when unoffered", async () => {
+    // A deny/once file request must never resolve to a choice outside its
+    // offered set, even if the broker somehow decided one.
+    const showAlways = () => ({ result: Promise.resolve("always" as const), cancel: () => {} });
+    const producer = startLegacyProducer({
+      dir: brokerDir,
+      handle: handle as BrokerHandle,
+      show: showAlways,
+      intervalMs: 60000,
+    });
+    try {
+      const id = "e".repeat(48);
+      await writeFile(
+        path.join(brokerDir, `${id}.request.json`),
+        JSON.stringify({
+          id,
+          kind: "operation",
+          action: "READ FILE",
+          target: "x",
+          preview: "p",
+          choices: ["deny", "once"],
+          expires: Date.now() + 60000,
+        }),
+      );
+      await producer.tick();
+      const start = Date.now();
+      for (;;) {
+        try {
+          const body = await readFile(path.join(brokerDir, `${id}.decision.json`), "utf8");
+          expect(body).toBe(JSON.stringify({ id, choice: "deny" }));
+          return;
+        } catch (error) {
+          if (error instanceof Error && /Expected/i.test(error.message)) throw error;
+          if (Date.now() - start > 10000) throw new Error("Narrow decision file never appeared");
+          await new Promise((r) => setTimeout(r, 50));
+        }
+      }
     } finally {
       producer.stop();
     }
