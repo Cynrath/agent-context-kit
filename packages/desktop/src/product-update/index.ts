@@ -21,6 +21,13 @@ export {
   runGit,
   stageExactSha,
 } from "./git.js";
+export type {
+  HandoffDeps,
+  HandoffHealth,
+  SuperviseHandoffOptions,
+  SuperviseHandoffResult,
+} from "./handoff.js";
+export { superviseHandoff } from "./handoff.js";
 export {
   adoptInstallPayload,
   collectInstallPayload,
@@ -53,6 +60,7 @@ export {
   activeSlotId,
   adoptCurrentSlot,
   adoptSlotDir,
+  isSlotId,
   listSlots,
   payloadDigestOf,
   pendingActivationId,

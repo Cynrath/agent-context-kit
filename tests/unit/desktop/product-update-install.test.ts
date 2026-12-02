@@ -22,6 +22,7 @@ async function fixtureTree(root: string, version = "0.5.6"): Promise<void> {
     "packages/desktop/dist",
     "packages/desktop/assets",
     "packages/desktop/tray",
+    "packages/local-tools/dist",
   ]) {
     await mkdir(path.join(root, dir), { recursive: true });
   }
@@ -33,11 +34,16 @@ async function fixtureTree(root: string, version = "0.5.6"): Promise<void> {
     "packages/desktop/README.md",
     "packages/desktop/LICENSE",
     "packages/desktop/THIRD-PARTY-NOTICES.md",
+    "packages/local-tools/package.json",
+    "packages/local-tools/README.md",
+    "packages/local-tools/LICENSE",
+    "packages/local-tools/THIRD-PARTY-NOTICES.md",
   ]) {
     await writeFile(path.join(root, file), `${file}\n`);
   }
   await writeFile(path.join(root, "dist/cli/index.js"), "cli");
   await writeFile(path.join(root, "packages/desktop/dist/cli.js"), "desktop-cli");
+  await writeFile(path.join(root, "packages/local-tools/dist/index.js"), "local-tools");
 }
 
 describe("product-update managed install (explicit tree, allowlisted payload)", () => {
@@ -59,6 +65,9 @@ describe("product-update managed install (explicit tree, allowlisted payload)", 
     const names = payload.files.map((f) => f.relative);
     expect(names).toContain("dist/cli/index.js");
     expect(names).toContain("packages/desktop/dist/cli.js");
+    // Every in-repo workspace the slot entries import must be collected.
+    expect(names).toContain("packages/local-tools/dist/index.js");
+    expect(names).toContain("packages/local-tools/package.json");
     expect(names.some((n) => n.includes("node_modules") || n.includes(".git"))).toBe(false);
     await expect(collectInstallPayload(path.join(dir, "dist"))).rejects.toThrow(ProductUpdateFault);
   });

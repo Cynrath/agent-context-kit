@@ -167,11 +167,13 @@ export async function requireSlotEntry(payloadRoot: string): Promise<string> {
 }
 
 /**
- * Restart into a verified slot: verify, swap the active pointer, then ask
- * the caller-supplied spawner to launch the new slot entry and the waiter
- * to prove its health. On handoff failure the pointer rolls back to the
- * previous slot and the error propagates; the caller stops the old process
- * only after success. No running process's files are ever overwritten.
+ * Restart into a verified slot: verify, ask the caller-supplied spawner to
+ * launch the new slot entry, prove its health, and only then swap the active
+ * pointer. On spawn/health failure the pointer is untouched (a slot that
+ * never boots never becomes active) and the error propagates; the caller
+ * keeps the old process running. No running process's files are ever
+ * overwritten. First activation without a previous slot resolves with
+ * `previous: null`; there is nothing to roll back to.
  */
 export async function restartIntoSlot(
   stateDir: string,
@@ -184,18 +186,11 @@ export async function restartIntoSlot(
   const manifest = await verifySlot(stateDir, slotId);
   void manifest;
   const entry = await requireSlotEntry(path.join(slotsDir(stateDir), slotId, "payload"));
+  await options.spawnDetached(entry);
+  await options.awaitReady();
   const { active, previous } = await activateSlot(stateDir, slotId);
-  try {
-    await options.spawnDetached(entry);
-    await options.awaitReady();
-    await setPendingActivation(stateDir, null);
-    return { active, previous };
-  } catch (error) {
-    if (previous) {
-      await activateSlot(stateDir, previous).catch(() => {});
-    }
-    throw error;
-  }
+  await setPendingActivation(stateDir, null).catch(() => {});
+  return { active, previous };
 }
 
 async function collectPayloadFiles(
@@ -351,9 +346,21 @@ export async function verifySlot(stateDir: string, slotId: string): Promise<Upda
 }
 
 /**
+ * Directory names that are never part of a runtime slot payload, at any
+ * depth. Version-control internals must never enter an immutable slot: they
+ * bloat the payload, break build determinism, and can leak checkout history
+ * into the running product. Dependency trees (`node_modules`) are
+ * intentionally NOT silently adopted: raw installs contain symlinks (refused
+ * below) and dev-only packages, so production dependency materialization is
+ * a separate explicit step, never an accidental whole-tree copy.
+ */
+const ADOPT_EXCLUDED_DIRS = new Set([".git"]);
+
+/**
  * Adopt an already-built payload directory as a slot. Walks `payloadDir`
- * (refusing symlinks anywhere), bounds entries/size, and delegates to
- * {@link adoptCurrentSlot}. Used for isolated development builds.
+ * (refusing symlinks anywhere, skipping version-control internals), bounds
+ * entries/size, and delegates to {@link adoptCurrentSlot}. Used for isolated
+ * development builds.
  */
 export async function adoptSlotDir(
   stateDir: string,
@@ -370,6 +377,7 @@ export async function adoptSlotDir(
       if (names.length > 4096) fail("slot-payload", "Payload directory has too many entries");
       for (const name of names) {
         if (name === "" || name === "." || name === "..") fail("slot-payload", "Bad payload name");
+        if (ADOPT_EXCLUDED_DIRS.has(name)) continue;
         await walk(path.join(current, name), relative === "" ? name : `${relative}/${name}`);
         if (files.length > 4096) fail("slot-payload", "Adopted payload has too many files");
       }

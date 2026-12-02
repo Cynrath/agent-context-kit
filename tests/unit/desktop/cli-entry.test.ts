@@ -20,4 +20,33 @@ describe("ackit-desktop bin entrypoint", () => {
     const { runDesktopCli } = await import("../../../packages/desktop/src/cli.js");
     expect(typeof runDesktopCli).toBe("function");
   });
+
+  it("refuses malformed supervise-handoff argv without side effects", async () => {
+    const { runDesktopCli } = await import("../../../packages/desktop/src/cli.js");
+    const lines: string[] = [];
+    const out = (line: string): void => void lines.push(line);
+    // runDesktopCli reports errors to the console, not to `out`; every
+    // malformed shape exits 2 before touching any state.
+    expect(
+      await runDesktopCli(["__supervise-handoff", "relative", "slot-1", "-", "123"], { out }),
+    ).toBe(2);
+    expect(
+      await runDesktopCli(["__supervise-handoff", path.resolve("state"), "../evil", "-", "123"], {
+        out,
+      }),
+    ).toBe(2);
+    expect(
+      await runDesktopCli(
+        ["__supervise-handoff", path.resolve("state"), "slot-1", "-", String(process.pid)],
+        { out },
+      ),
+    ).toBe(2);
+    expect(
+      await runDesktopCli(
+        ["__supervise-handoff", path.resolve("state"), "slot-1", "-", "123", "--shell"],
+        { out },
+      ),
+    ).toBe(2);
+    expect(lines).toEqual([]);
+  });
 });

@@ -182,7 +182,7 @@ describe("product-update managed slots (immutable, atomic pointer)", () => {
     expect(manifest.channel).toBe("development");
   });
 
-  it("hands off to the new slot entry and rolls back when health fails", async () => {
+  it("commits the pointer only after proven health (failed boot never activates)", async () => {
     const first = await stagedSlot();
     await activateSlot(dir, first);
     const second = await stagedSlot({ version: "0.5.7", commit: "b".repeat(40), data: "2" });
@@ -191,21 +191,107 @@ describe("product-update managed slots (immutable, atomic pointer)", () => {
       spawnDetached: async (entry) => {
         spawned = entry;
       },
-      awaitReady: async () => {},
+      awaitReady: async () => {
+        // Health is proven BEFORE the pointer moves: the failed candidate
+        // must never be observable as active mid-handoff.
+        expect(await activeSlotId(dir)).toBe(first);
+      },
     });
     expect(ok).toEqual({ active: second, previous: first });
     expect(spawned).toContain("packages");
     expect(await activeSlotId(dir)).toBe(second);
-    // Failed health check restores the previous pointer.
+    // Failed health check leaves the pointer untouched (no flip-flop).
     await expect(
       restartIntoSlot(dir, first, {
         spawnDetached: async () => {},
         awaitReady: async () => {
+          expect(await activeSlotId(dir)).toBe(second);
           throw new Error("not ready");
         },
       }),
     ).rejects.toThrow(/not ready/);
     expect(await activeSlotId(dir)).toBe(second);
+    // A failed first activation leaves no wrong pointer behind.
+    await rm(path.join(dir, "product-slots", "active"), { force: true });
+    await expect(
+      restartIntoSlot(dir, first, {
+        spawnDetached: async () => {},
+        awaitReady: async () => {
+          throw new Error("never boots");
+        },
+      }),
+    ).rejects.toThrow(/never boots/);
+    expect(await activeSlotId(dir)).toBeNull();
+  });
+
+  it("hands off with a real spawned process and file-based readiness", async () => {
+    const { spawn } = await import("node:child_process");
+    const first = await stagedSlot();
+    await activateSlot(dir, first);
+    const second = await stagedSlot({ version: "0.5.7", commit: "b".repeat(40), data: "2" });
+    // Fixture entry: a real child process that signals readiness by writing
+    // a marker file, then idles until killed. No mocks in the spawn path.
+    const marker = path.join(dir, "fixture-ready");
+    const script = path.join(dir, "fixture-entry.mjs");
+    await writeFile(
+      script,
+      `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(marker)}, "ready");\nsetInterval(() => {}, 1000);\n`,
+    );
+    let child: ReturnType<typeof spawn> | null = null;
+    try {
+      const ok = await restartIntoSlot(dir, second, {
+        spawnDetached: async () => {
+          child = spawn(process.execPath, [script], { stdio: "ignore", windowsHide: true });
+          child.unref();
+        },
+        awaitReady: async () => {
+          const { readFile } = await import("node:fs/promises");
+          const deadline = Date.now() + 15000;
+          for (;;) {
+            try {
+              if ((await readFile(marker, "utf8")) === "ready") return;
+            } catch {
+              // Not written yet.
+            }
+            if (Date.now() >= deadline) throw new Error("fixture never became ready");
+            await new Promise((r) => setTimeout(r, 50));
+          }
+        },
+      });
+      expect(ok).toEqual({ active: second, previous: first });
+      expect(await activeSlotId(dir)).toBe(second);
+    } finally {
+      if (child) (child as ReturnType<typeof spawn>).kill();
+    }
+  });
+
+  it("skips version-control internals when adopting a built tree", async () => {
+    const built = path.join(dir, "built");
+    const { mkdir } = await import("node:fs/promises");
+    await mkdir(path.join(built, ".git", "objects"), { recursive: true });
+    await writeFile(path.join(built, ".git", "HEAD"), "ref: refs/heads/main\n");
+    await mkdir(path.join(built, "packages", "desktop", "dist"), { recursive: true });
+    await writeFile(path.join(built, "packages", "desktop", "dist", "cli.js"), "cli");
+    const id = await adoptSlotDir(
+      dir,
+      slotBase({ tag: `dev-x-${"d".repeat(12)}`, channel: "development" }),
+      built,
+    );
+    expect((await verifySlot(dir, id)).channel).toBe("development");
+    const listed: string[] = [];
+    const { readdir } = await import("node:fs/promises");
+    async function walk(current: string): Promise<void> {
+      for (const name of await readdir(current)) {
+        const full = path.join(current, name);
+        const { lstat } = await import("node:fs/promises");
+        const st = await lstat(full);
+        if (st.isDirectory()) await walk(full);
+        else listed.push(path.relative(path.join(dir, "product-slots", "slots", id), full));
+      }
+    }
+    await walk(path.join(dir, "product-slots", "slots", id));
+    expect(listed.some((n) => n.includes(".git"))).toBe(false);
+    expect(listed.some((n) => n.endsWith("cli.js"))).toBe(true);
   });
 
   it("refuses payloads without the v1 product entry", async () => {

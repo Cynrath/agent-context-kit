@@ -63,8 +63,8 @@ import {
   settingsExecutable,
   staleNativeReason,
 } from "./native-build.js";
-import type { ObservedRelease, ProductCandidate, Quiescence } from "./product-update/index.js";
 import { listDevelopmentBranches, runGit } from "./product-update/git.js";
+import type { ObservedRelease, ProductCandidate, Quiescence } from "./product-update/index.js";
 import {
   buildProductSnapshot,
   createGitHubTransport,
@@ -75,7 +75,6 @@ import {
   type ProductPanelContext,
   ProductScheduler,
   resolveEnclosingProductRoot,
-  restartIntoSlot,
 } from "./product-update/index.js";
 import {
   clearLogs,
@@ -1174,7 +1173,10 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
         if (supplied !== undefined && supplied !== "" && !validTunnelCredential(supplied)) {
           throw new PanelFault("Invalid runtime credential");
         }
-        if (input["autoApproveRead"] !== undefined && typeof input["autoApproveRead"] !== "boolean") {
+        if (
+          input["autoApproveRead"] !== undefined &&
+          typeof input["autoApproveRead"] !== "boolean"
+        ) {
           throw new PanelFault("Invalid session read approval preference");
         }
         if (typeof input["remember"] !== "boolean") {
@@ -1742,7 +1744,8 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
             void expired?.close();
           }
         };
-        readGrantUntil = ownedSession && opts.autoApproveRead === true ? Date.now() + 30 * 60_000 : null;
+        readGrantUntil =
+          ownedSession && opts.autoApproveRead === true ? Date.now() + 30 * 60_000 : null;
         const tunnelOpts = {
           cwd,
           profile: opts.profile,
@@ -1835,52 +1838,75 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
   };
 
   /**
-   * Restart into a staged product slot: verify, swap the active pointer,
-   * spawn the new slot entry as a detached takeover resident, prove its
-   * health, then stop this process. On handoff failure the pointer rolls
-   * back and this resident keeps running. Called from the panel, the tray
-   * restart path, and the auto-restart scheduler hook — always through the
-   * shared controller and the update lock, like the CLI manual apply.
+   * Hand a staged product slot to a detached supervisor and stop this
+   * resident. The supervisor (spawned from this proven entry, detached so it
+   * survives our exit) waits for this pid to exit, boots the new slot entry,
+   * proves health through the panel's readiness predicate, and only then
+   * commits the active pointer — or rolls back to the previous-good slot.
+   * This resident stops immediately and never waits for the successor, so
+   * the old wait-for-ready/new wait-for-exit deadlock cannot happen.
+   *
+   * Returns the handoff target slot id (pending, not yet committed). The
+   * final outcome is journaled (`handoff-ok` / `handoff-rolled-back` /
+   * `handoff-failed`) and visible via panel polling — a returned target is
+   * never presented as a completed activation. On any pre-spawn failure
+   * (unverifiable slot, spawn error) this resident keeps running and the
+   * error propagates.
    */
   async function restartHandoff(slotId: string): Promise<{ active: string }> {
     const oldPid = process.pid;
     const noTray = trayUi === "disabled";
-    const result = await restartIntoSlot(p.stateDir, slotId, {
-      spawnDetached: async (entry) => {
-        const child = spawn(
-          process.execPath,
-          [entry, "launch", "--takeover", String(oldPid), ...(noTray ? ["--no-tray"] : [])],
-          {
-            detached: true,
-            windowsHide: true,
-            stdio: "ignore",
-            env: { ...env, ACKIT_DESKTOP_STATE_DIR: p.stateDir },
-          },
-        );
-        child.unref();
-        await new Promise((r) => setTimeout(r, 500));
-      },
-      awaitReady: async () => {
-        const deadline = Date.now() + 60000;
-        for (;;) {
-          const st = await status(p, env).catch(() => null);
-          if (
-            st?.session?.live === true &&
-            st.session.pid !== oldPid &&
-            st.running === true &&
-            st.ready === true
-          ) {
-            return;
-          }
-          if (Date.now() >= deadline)
-            throw new Error("Restarted resident did not become ready in time");
-          await new Promise((r) => setTimeout(r, 1000));
-        }
-      },
+    // Fail fast while the old resident still serves: a corrupt staged slot
+    // must never stop a healthy resident.
+    const {
+      verifySlot,
+      requireSlotEntry,
+      activeSlotId,
+      setPendingActivation,
+      slotsDir,
+      appendProductJournal,
+    } = await import("./product-update/index.js");
+    await verifySlot(p.stateDir, slotId);
+    await requireSlotEntry(path.join(slotsDir(p.stateDir), slotId, "payload"));
+    const previous = await activeSlotId(p.stateDir).catch(() => null);
+    // Record intent before spawning: a crash after this point leaves a
+    // pending activation plus a `handoff-started` journal entry, resolved by
+    // the user's next explicit apply/rollback — never by silent
+    // auto-activation.
+    await setPendingActivation(p.stateDir, slotId);
+    await appendProductJournal(p.stateDir, {
+      op: "apply",
+      result: "handoff-started",
+      detail: `slot=${slotId}`,
     });
-    tell(`Product update activated: ${result.active}; restarting resident.`);
+    const currentEntry = process.argv[1] ?? desktopCliEntry();
+    const log = openResidentLog(p.stateDir);
+    try {
+      const child = spawn(
+        process.execPath,
+        [
+          currentEntry,
+          "__supervise-handoff",
+          p.stateDir,
+          slotId,
+          previous ?? "-",
+          String(oldPid),
+          ...(noTray ? ["--no-tray"] : []),
+        ],
+        {
+          detached: true,
+          windowsHide: true,
+          stdio: log ? ["ignore", log.fd, log.fd] : "ignore",
+          env: { ...env, ACKIT_DESKTOP_STATE_DIR: p.stateDir },
+        },
+      );
+      child.unref();
+    } finally {
+      closeResidentLog(log);
+    }
+    tell(`Product update handoff started: ${slotId}; restarting resident.`);
     await ctrl.stop();
-    return { active: result.active };
+    return { active: slotId };
   }
 
   const productCheckoutDir = async (): Promise<string | null> => {

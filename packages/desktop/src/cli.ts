@@ -38,6 +38,9 @@ import {
   status,
   updateLocal,
 } from "./lifecycle.js";
+import { superviseHandoff } from "./product-update/handoff.js";
+import { isSlotId } from "./product-update/slots.js";
+import { appendProductJournal } from "./product-update/store.js";
 import { autoUpdateEnabled, recoverUpdateLock } from "./update-state.js";
 
 export type DesktopCliOptions = {
@@ -187,15 +190,19 @@ export async function runDesktopCli(
           );
           return 0;
         }
-        const report = env["ACKIT_DESKTOP_LOG_FORMAT"] === "json"
-          ? (message: string) => out(JSON.stringify({
-              utc: new Date().toISOString(),
-              level: /fail|error|başarısız/i.test(message) ? "warn" : "info",
-              source: "resident",
-              event: "resident.report",
-              message: message.split(paths.stateDir).join("[desktop-state]").slice(0, 2000),
-            }))
-          : out;
+        const report =
+          env["ACKIT_DESKTOP_LOG_FORMAT"] === "json"
+            ? (message: string) =>
+                out(
+                  JSON.stringify({
+                    utc: new Date().toISOString(),
+                    level: /fail|error|başarısız/i.test(message) ? "warn" : "info",
+                    source: "resident",
+                    event: "resident.report",
+                    message: message.split(paths.stateDir).join("[desktop-state]").slice(0, 2000),
+                  }),
+                )
+            : out;
         const ctrl = await launch({
           stateDir: paths.stateDir,
           env,
@@ -339,6 +346,96 @@ export async function runDesktopCli(
           `Idle local auto-prepare: ${(await autoUpdateEnabled(paths.stateDir)) ? "on" : "off"}. (Product auto-checks: \`ackit update auto\` / local panel.)`,
         );
         return 0;
+      }
+      case "__supervise-handoff": {
+        // Internal handoff supervisor (spawned only by the old resident with
+        // exact argv; never a user command, never shown in help). Carries a
+        // staged slot to proven health and commits the active pointer, or
+        // rolls back to the previous-good slot. All paths are journaled.
+        const [supStateDir, supNew, supPrevRaw, supOldRaw, ...supFlags] = rest;
+        const supPrev: string | null = supPrevRaw === "-" ? null : (supPrevRaw ?? null);
+        const oldPid = /^\d+$/.test(supOldRaw ?? "") ? Number(supOldRaw) : NaN;
+        const flagsOk =
+          typeof supStateDir === "string" &&
+          path.isAbsolute(supStateDir) &&
+          typeof supNew === "string" &&
+          isSlotId(supNew) &&
+          (supPrev === null || isSlotId(supPrev)) &&
+          Number.isSafeInteger(oldPid) &&
+          oldPid > 0 &&
+          oldPid !== process.pid &&
+          supFlags.every((f) => f === "--no-tray");
+        if (!flagsOk) {
+          err(
+            "supervise-handoff needs: <absolute-state-dir> <new-slot> <previous-slot|-> <old-pid> [--no-tray]",
+          );
+          return 2;
+        }
+        const noTray = supFlags.includes("--no-tray");
+        const supPaths = desktopPaths(supStateDir, env);
+        const result = await superviseHandoff(
+          {
+            stateDir: supStateDir,
+            newSlotId: supNew,
+            previousSlotId: supPrev,
+            oldPid,
+          },
+          {
+            waitPidExit: waitForPidExit,
+            launchEntry: async (entry) => {
+              const resident = await launchDetached({
+                stateDir: supStateDir,
+                env,
+                cliEntry: entry,
+                noTray,
+                takeoverPid: oldPid,
+                timeoutMs: 90000,
+                pollMs: 1000,
+              });
+              return { pid: resident.pid };
+            },
+            readHealth: async () => {
+              const s = await status(supPaths, env).catch(() => null);
+              return {
+                sessionPid: s?.session?.pid ?? null,
+                live: s?.session?.live ?? false,
+                running: s?.running ?? false,
+                ready: s?.ready ?? false,
+              };
+            },
+            stopPid: async (pid) => {
+              try {
+                process.kill(pid, "SIGTERM");
+              } catch {
+                return;
+              }
+              const deadline = Date.now() + 10000;
+              for (;;) {
+                const s = await status(supPaths, env).catch(() => null);
+                if ((s?.session?.pid ?? null) !== pid) return;
+                if (Date.now() >= deadline) return;
+                await new Promise((r) => setTimeout(r, 250));
+              }
+            },
+            recordJournal: async (journalResult, detail) => {
+              await appendProductJournal(supStateDir, {
+                op: "apply",
+                result: journalResult,
+                detail,
+              });
+            },
+            sleep: async (ms) => {
+              await new Promise((r) => setTimeout(r, ms));
+            },
+            selfPid: process.pid,
+          },
+        );
+        out(
+          result.ok
+            ? `Handoff complete: ${result.active}.`
+            : `Handoff failed${result.rolledBack ? " (rolled back)" : ""}; see product journal.`,
+        );
+        return result.ok ? 0 : 1;
       }
       default:
         err(`Unknown desktop command: ${command}`);

@@ -7,6 +7,15 @@
  * no state, no tests). Symlinks anywhere in the collected tree refuse the
  * install. Re-running on an already-managed state dir refuses safely;
  * migration of the dev tree is never implicit.
+ *
+ * First-party completeness: the allowlist covers the root CLI/MCP tree, the
+ * Desktop broker tree AND the local-tools workspace tree, so every
+ * in-repo module a slot entry imports is present. Third-party production
+ * dependencies (`node_modules`) are NOT copied raw — raw installs contain
+ * symlinks and dev-only packages — so a slot staged only from this payload
+ * is not yet independently bootable: production dependency materialization
+ * is a separate explicit step (pending), and health-gated handoff refuses to
+ * activate a slot that never boots. This payload never claims otherwise.
  */
 
 import { lstat, readFile } from "node:fs/promises";
@@ -26,6 +35,10 @@ const INSTALL_FILES = [
   "packages/desktop/README.md",
   "packages/desktop/LICENSE",
   "packages/desktop/THIRD-PARTY-NOTICES.md",
+  "packages/local-tools/package.json",
+  "packages/local-tools/README.md",
+  "packages/local-tools/LICENSE",
+  "packages/local-tools/THIRD-PARTY-NOTICES.md",
 ] as const;
 
 /** Directory prefixes collected recursively from the install root. */
@@ -36,6 +49,7 @@ const INSTALL_DIRS = [
   "packages/desktop/dist",
   "packages/desktop/assets",
   "packages/desktop/tray",
+  "packages/local-tools/dist",
 ] as const;
 
 export const MAX_INSTALL_BYTES = 512 * 1024 * 1024;

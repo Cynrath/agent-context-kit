@@ -134,6 +134,8 @@ export type {
   CurrentIdentity,
   GitRunner,
   GitRunOptions,
+  HandoffDeps,
+  HandoffHealth,
   InstallationKind,
   InstallPlan,
   ManifestInputs,
@@ -151,6 +153,8 @@ export type {
   ReleaseTransport,
   SchedulerDeps,
   SchedulerTick,
+  SuperviseHandoffOptions,
+  SuperviseHandoffResult,
   UpdateManifest,
 } from "./product-update/index.js";
 export {
@@ -183,6 +187,7 @@ export {
   isInstallationKind,
   isPreviewTag,
   isProductChannel,
+  isSlotId,
   isStableTag,
   lastCheckTimeMs,
   listSlots,
@@ -232,6 +237,7 @@ export {
   slotsDir,
   stageArtifactSlot,
   stageExactSha,
+  superviseHandoff,
   UPDATER_HOST_ALLOWLIST,
   updateProductPrefs,
   validateManifest,
