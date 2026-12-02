@@ -11,6 +11,7 @@ let currentProductBranch = "";
 let branchListLoaded = false;
 let branchListLoading = false;
 let branchListRemoteFailed = false;
+let branchOptionsKey = "";
 const extra = {
   "Kararlı": ["Stable", "Stabil"],
   "Önizleme": ["Preview", "Vorschau"],
@@ -833,7 +834,13 @@ function renderBranchChoices(pu) {
     branch,
     branch === currentProductBranch ? `${branch} (${T("Mevcut dal")})` : branch,
   ])];
-  choices($("pu-branch"), items, selected);
+  const key = JSON.stringify(items);
+  if (branchOptionsKey !== key) {
+    choices($("pu-branch"), items, selected);
+    branchOptionsKey = key;
+  } else if ($("pu-branch").value !== selected) {
+    $("pu-branch").value = selected;
+  }
   $("pu-branch-status").textContent = branchListLoading
     ? T("Dallar yükleniyor")
     : branchListRemoteFailed
@@ -865,9 +872,10 @@ function syncProductControls(pu) {
   $("pu-branch-row").hidden = channel !== "development";
   $("pu-save-channel").hidden = productChannelDraft === null;
   $("pu-save-channel").disabled =
-    busy || (channel === "development" && (branchListLoading || !productChannelDraft?.branch.trim()));
+    busy ||
+    (channel === "development" && (branchListLoading || !productChannelDraft?.branch.trim()));
   $("pu-refresh-branches").disabled = busy || branchListLoading;
-  $("update").disabled = busy || !pu || productChannelDraft !== null;
+  $("update").disabled = busy || branchListLoading || !pu || productChannelDraft !== null;
   const canApply = Boolean(
     pu?.pendingActivation ||
       (pu?.candidate && (!pu.checkFailed || pu.checkFailed === "downgrade-needs-consent")),

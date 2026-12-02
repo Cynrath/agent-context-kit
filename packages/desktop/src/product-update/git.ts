@@ -1,8 +1,9 @@
 /**
  * Exact-SHA git staging for the development channel (TASK-0129).
  *
- * No shell interpolation: argv is always exact, `git -C <dir>` targets an
- * owned staging clone only (never the live checkout), env is minimal, and
+ * No shell interpolation: argv is always exact; mutations target an owned
+ * staging clone only, while branch inventory reads the product checkout.
+ * The environment is minimal, and
  * subprocesses carry bounded timeouts. Production callers inject
  * {@link GitRunner}; tests inject a fake. The offline-egress gate carries a
  * narrow ADR-0039 exception for exactly this file (clone/fetch of the
@@ -84,8 +85,9 @@ function selectableBranch(value: string): boolean {
     !value.includes("..") &&
     !value.includes("//") &&
     value !== "HEAD" &&
-    value.split("/").every((part) => part !== "" && !part.startsWith(".") &&
-      !part.endsWith(".") && !part.endsWith(".lock"))
+    value.split("/").every(
+      (part) => part !== "" && !part.startsWith(".") && !part.endsWith(".") && !part.endsWith(".lock"),
+    )
   );
 }
 
@@ -101,7 +103,11 @@ export async function listDevelopmentBranches(
   };
   if (options.checkoutDir) {
     const dir = options.checkoutDir;
-    const head = await run({ dir, args: ["symbolic-ref", "--quiet", "--short", "HEAD"], timeoutMs: 5000 });
+    const head = await run({
+      dir,
+      args: ["symbolic-ref", "--quiet", "--short", "HEAD"],
+      timeoutMs: 5000,
+    });
     const name = head.stdout.trim();
     if (head.code === 0 && selectableBranch(name)) {
       current = name;

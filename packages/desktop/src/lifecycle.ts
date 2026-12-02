@@ -1873,7 +1873,8 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
     listBranches: async (remote) => {
       const root = await resolveEnclosingProductRoot(process.argv[1] ?? "");
       const git = root ? await lstat(path.join(root, ".git")).catch(() => null) : null;
-      const checkoutDir = git && !git.isSymbolicLink() && (git.isDirectory() || git.isFile()) ? root : null;
+      const checkoutDir =
+        git && !git.isSymbolicLink() && (git.isDirectory() || git.isFile()) ? root : null;
       return listDevelopmentBranches(runGit, { stateDir: p.stateDir, checkoutDir, remote });
     },
     quiescence: productQuiescence,
