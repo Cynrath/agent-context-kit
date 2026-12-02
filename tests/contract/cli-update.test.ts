@@ -189,6 +189,7 @@ describe("ackit update CLI contract (offline-first, stable schema)", () => {
       "packages/desktop/dist",
       "packages/desktop/assets",
       "packages/desktop/tray",
+      "packages/local-tools/dist",
     ]) {
       await mkdir(path.join(tree, sub), { recursive: true });
     }
@@ -204,11 +205,16 @@ describe("ackit update CLI contract (offline-first, stable schema)", () => {
       "packages/desktop/README.md",
       "packages/desktop/LICENSE",
       "packages/desktop/THIRD-PARTY-NOTICES.md",
+      "packages/local-tools/package.json",
+      "packages/local-tools/README.md",
+      "packages/local-tools/LICENSE",
+      "packages/local-tools/THIRD-PARTY-NOTICES.md",
     ]) {
       await write(path.join(tree, file), `${file}\n`);
     }
     await write(path.join(tree, "dist/cli/index.js"), "cli");
     await write(path.join(tree, "packages/desktop/dist/cli.js"), "desktop-cli");
+    await write(path.join(tree, "packages/local-tools/dist/index.js"), "local-tools");
     const installed = await runJson([
       "update",
       "install",
