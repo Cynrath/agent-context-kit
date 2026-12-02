@@ -750,6 +750,9 @@ dd {
   border-radius: 6px;
   min-height: 36px;
   padding: 7px 12px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
 }
 .sidebar-toggle {
   margin-top: auto;
@@ -771,14 +774,17 @@ body[data-sidebar="compact"] .nav-group summary {
   display: none;
 }
 body[data-sidebar="compact"] .nav {
-  font-size: 0;
+  justify-content: center;
   min-height: 38px;
-  text-align: center;
   padding: 7px;
 }
-body[data-sidebar="compact"] .nav::before {
-  content: attr(data-short);
-  font-size: 12px;
+body[data-sidebar="compact"] .nav span {
+  display: none;
+}
+.nav-icon {
+  width: 17px;
+  height: 17px;
+  flex: 0 0 17px;
 }
 body[data-sidebar="compact"] .sidebar-toggle {
   font-size: 0;

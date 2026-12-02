@@ -1126,7 +1126,6 @@ function render() {
   for (const button of all(".nav")) {
     button.title = button.textContent;
     button.setAttribute("aria-label", button.textContent);
-    button.dataset.short = button.textContent.trim().slice(0, 2).toUpperCase();
   }
   renderSidebarToggle();
   renderWorkspaces();

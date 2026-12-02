@@ -2,7 +2,7 @@ import { realpathSync } from "node:fs";
 import { mkdir, mkdtemp, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   atomicWrite,
   boundedBytes,
@@ -172,6 +172,17 @@ describe("ackit local-tools policy core (isolated)", () => {
     await writeFile(file, "fictional");
     await expect(core.authorize("READ FILE", file, "fixture")).resolves.toBeUndefined();
     await expect(core.authorize("LIST DIRECTORY", dir, "fixture")).resolves.toBeUndefined();
+    const consent = vi.spyOn(core, "consent").mockResolvedValue("deny");
+    for (const action of ["WRITE FILE", "SEARCH", "DOCUMENT WRITE", "RUN COMMAND"]) {
+      await expect(core.authorize(action, file, "fixture")).rejects.toThrow("APPROVAL_DENIED");
+    }
+    env["ACKIT_LOCAL_AUTO_READ_UNTIL"] = String(Date.now() - 1000);
+    await expect(core.authorize("READ FILE", file, "fixture")).rejects.toThrow("APPROVAL_DENIED");
+    delete env["ACKIT_LOCAL_AUTO_READ_UNTIL"];
+    await expect(core.authorize("READ FILE", file, "fixture")).rejects.toThrow("APPROVAL_DENIED");
+    expect(consent).toHaveBeenCalledTimes(6);
+    consent.mockRestore();
+    env["ACKIT_LOCAL_AUTO_READ_UNTIL"] = String(Date.now() + 60000);
     await expect(core.authorize("READ FILE", path.join(dir, "id_rsa"), "fixture")).rejects.toThrow();
     await saveCategories(env, {
       version: 1,
