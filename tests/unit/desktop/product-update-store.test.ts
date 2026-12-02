@@ -47,6 +47,7 @@ describe("product-update store (durable, versioned, legacy-safe)", () => {
     await expect(
       updateProductPrefs(dir, { channel: "development", developmentBranch: "" }),
     ).rejects.toThrow(/branch/);
+    await expect(updateProductPrefs(dir, { channel: "development" })).rejects.toThrow(/branch/);
     const dev = await updateProductPrefs(dir, {
       channel: "development",
       developmentBranch: "feat/unified-local-toolkit",

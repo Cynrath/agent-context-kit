@@ -17,6 +17,9 @@ class FakeEl {
   listeners: Record<string, Array<(...a: unknown[]) => void>> = {};
   textContent = "";
   value = "";
+  get options(): FakeEl[] {
+    return this.children;
+  }
   checked = false;
   hidden = false;
   disabled = false;
@@ -96,6 +99,7 @@ function loadPanelInSandbox(): {
   keyHandlers: Array<(e: { key: string }) => void>;
   timers: Array<{ fn: () => void; ms: number } | null>;
   region: FakeEl;
+  renderProduct: (pu: Record<string, unknown>) => void;
 } {
   const source = readPanel("panel.js");
   const byId = new Map<string, FakeEl>();
@@ -218,10 +222,42 @@ function loadPanelInSandbox(): {
   if (!hook) throw new Error("panel test hook missing");
   hook.clearToasts();
   timers.length = 0;
-  return { hook, byId, keyHandlers, timers, region };
+  const renderProduct = vm.runInContext("renderProduct", ctx) as (
+    pu: Record<string, unknown>,
+  ) => void;
+  return { hook, byId, keyHandlers, timers, region, renderProduct };
 }
 
 describe("Phase-1 panel simplification: transient toast + single-connect", () => {
+  it("keeps an unsaved development branch visible across status polling", () => {
+    const { byId, renderProduct } = loadPanelInSandbox();
+    const stable = {
+      version: "0.5.5",
+      channel: "stable",
+      developmentBranch: "",
+      installationKind: "source-checkout",
+      autoUpdate: false,
+      autoIntervalHours: 24,
+      autoRestart: false,
+    };
+    renderProduct(stable);
+    const channel = byId.get("pu-channel");
+    const branch = byId.get("pu-branch");
+    if (!channel || !branch) throw new Error("missing update controls");
+    channel.value = "development";
+    for (const listener of channel.listeners["change"] ?? []) listener();
+    expect(byId.get("pu-branch-row")?.hidden).toBe(false);
+    expect(byId.get("pu-save-channel")?.disabled).toBe(true);
+    branch.value = "feat/fixture";
+    for (const listener of branch.listeners["input"] ?? []) listener();
+    renderProduct(stable);
+    expect(channel.value).toBe("development");
+    expect(branch.value).toBe("feat/fixture");
+    expect(byId.get("pu-branch-row")?.hidden).toBe(false);
+    expect(byId.get("pu-save-channel")?.disabled).toBe(false);
+    expect(byId.get("update")?.disabled).toBe(true);
+  });
+
   it("replaces the persistent banner with a bottom-right toast region", () => {
     const html = readPanel("index.html");
     expect(html).toContain('id="toast-region"');

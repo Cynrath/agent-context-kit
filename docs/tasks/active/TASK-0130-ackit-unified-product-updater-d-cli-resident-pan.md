@@ -116,3 +116,7 @@ untested destructive runtime switching. Current CI and Dogfood are red at
 2c73c64; no live upgrade attempt. Focused controller/panel regressions and
 browser draft test, full affected gates before completion. Rollback via
 normal revert. No master/tag/release/publish or permission widening.
+
+### Remaining live blockers
+
+Development selection and exact-branch CI check corrected. Regression coverage added; live tests and required gates remain open. Development apply in the panel is explicitly refused until runtime packaging and takeover are proven. The existing staging implementation walks the whole checkout including .git and dependency links; the takeover child waits for predecessor exit while predecessor waits for child readiness. Do not treat staging or a new pointer as working activation. Complete runtime packaging, independent boot and rollback under TASK-0129/0131 before enabling this action. No actual upgrade or rollback was attempted in the connected user state.

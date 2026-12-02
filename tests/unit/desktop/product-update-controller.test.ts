@@ -94,6 +94,30 @@ describe("product-update controller (one lock, journaled, fail-closed)", () => {
     expect(result.downgrade).toBe(false);
   });
 
+  it("resolves a development branch and refuses a non-green exact commit", async () => {
+    const sha = "a".repeat(40);
+    const branch = "feat/fixture";
+    const checked: string[] = [];
+    const transport = fakeTransport([]);
+    transport.checkCi = async (commit) => {
+      checked.push(commit);
+      return { status: "failure", rateLimited: false };
+    };
+    const ctrl = new ProductController({ stateDir: dir, version: "0.5.5", transport });
+    await ctrl.setChannel("development", branch);
+    const result = await ctrl.check({
+      git: async () => ({
+        code: 0,
+        stdout: `${sha}\trefs/heads/${branch}\n`,
+        stderr: "",
+      }),
+    });
+    expect(result.noGo).toBe("development-ci-not-green");
+    expect(result.candidate).toBeNull();
+    expect(checked).toEqual([sha]);
+    expect((await ctrl.status()).state.lastCheck?.result).toContain(sha.slice(0, 12));
+  });
+
   it("reports NO-GO without a transport and never egresses", async () => {
     const ctrl = new ProductController({ stateDir: dir, version: "0.5.5", transport: null });
     const result = await ctrl.check();

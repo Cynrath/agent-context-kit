@@ -16,6 +16,11 @@ const extra = {
   "Güncelleme kontrolü engellendi": ["Update check blocked", "Updateprüfung blockiert"],
   "Geliştirme dalı girin": ["Enter the development branch", "Entwicklungszweig eingeben"],
   "Geliştirme güncellemesi için CI başarılı olmalı": ["Development updates require passing CI", "Entwicklungsupdates erfordern erfolgreiche CI"],
+  "Geliştirme sürümünü uygulamak için paketleme ve yeniden başlatma doğrulanmalı": [
+    "Development activation requires verified packaging and restart",
+    "Entwicklungsaktivierung erfordert geprüfte Paketierung und Neustart",
+  ],
+  "Güncel": ["Current", "Aktuell"],
   "Yerel yönetim": ["Local control", "Lokale Verwaltung"],
   "Genel bakış": ["Overview", "Übersicht"],
   "Yalnızca yerel erişim": ["Local access only", "Nur lokaler Zugriff"],
@@ -818,7 +823,12 @@ function syncProductControls(pu) {
       (pu?.candidate && (!pu.checkFailed || pu.checkFailed === "downgrade-needs-consent")),
   );
   $("pu-apply").disabled =
-    busy || !pu || productChannelDraft !== null || !canApply || pu.actionInFlight;
+    busy ||
+    !pu ||
+    productChannelDraft !== null ||
+    !canApply ||
+    pu.actionInFlight ||
+    pu.channel === "development";
   $("pu-rollback").disabled = busy || !pu?.previousSlot || pu.actionInFlight;
 }
 function renderProduct(pu) {
@@ -829,20 +839,25 @@ function renderProduct(pu) {
   }
   $("auto-update").checked = pu.autoUpdate === true;
   $("pu-channel").value = productChannelDraft?.channel ?? pu.channel;
-  $("pu-branch").value = productChannelDraft?.branch ?? pu.developmentBranch ?? "";
+  const branch = productChannelDraft?.branch ?? pu.developmentBranch ?? "";
+  if ($("pu-branch").value !== branch) $("pu-branch").value = branch;
   $("pu-interval").value = String(pu.autoIntervalHours ?? 24);
   renderIntervalOptions();
   $("pu-autorestart").checked = pu.autoRestart === true;
-  const parts = [`${pu.version} · ${pu.channel} · ${pu.installationKind}`];
+  const channelText = T({ stable: "Kararlı", preview: "Önizleme", development: "Geliştirme" }[pu.channel] ?? pu.channel);
+  const parts = [`${pu.version} · ${channelText} · ${pu.installationKind}`];
   if (pu.candidate) {
     parts.push(
       `${T("Aday")}: ${pu.candidate.tag || pu.candidate.commit.slice(0, 12)}${pu.candidate.downgrade ? " (downgrade)" : ""}`,
     );
   }
   if (pu.checkFailed) {
-    const reason = pu.checkFailed === "development-ci-not-green"
-      ? T("Geliştirme güncellemesi için CI başarılı olmalı")
-      : pu.checkFailed;
+    const reason =
+      pu.checkFailed === "development-ci-not-green"
+        ? T("Geliştirme güncellemesi için CI başarılı olmalı")
+        : pu.checkFailed === "current"
+          ? T("Güncel")
+          : pu.checkFailed;
     parts.push(`${T("Son kontrol")}: ${reason}`);
   }
   if (pu.lastCheck)
@@ -851,6 +866,9 @@ function renderProduct(pu) {
   else if (pu.activeSlot) parts.push(`${T("Etkin")}: ${pu.activeSlot}`);
   if (pu.previousSlot) parts.push(`${T("Önceki")}: ${pu.previousSlot}`);
   if (pu.legacyLocalPrepareAuto) parts.push(T("Yerel hazırlık otomatik: açık (yalnızca yerel)"));
+  if (pu.channel === "development") {
+    parts.push(T("Geliştirme sürümünü uygulamak için paketleme ve yeniden başlatma doğrulanmalı"));
+  }
   $("pu-status").textContent = parts.join(" · ");
   syncProductControls(pu);
 }
@@ -941,8 +959,15 @@ async function run(input, after) {
     // action and the follow-up state fetch succeed. Rapid autosaves share
     // one coalesced toast instead of stacking.
     const coalesceKey = input.op === "settings" ? "autosave" : undefined;
+    if (input.op === "product-check" && result?.code === "current") {
+      toast(T("Güncel"), "success");
+      return true;
+    }
     if (result?.ok === false) {
-      toast(`${T(input.op === "product-check" ? "Güncelleme kontrolü engellendi" : "Güncelleme uygulanmadı")}: ${result.code ?? ""}`, "error");
+      toast(
+        `${T(input.op === "product-check" ? "Güncelleme kontrolü engellendi" : "Güncelleme uygulanmadı")}: ${result.code ?? ""}`,
+        "error",
+      );
       return false;
     }
     if (input.op === "connect") toast(T("Süreç çalışıyor"), "success");
@@ -1063,8 +1088,9 @@ async function init() {
 }
 for (const b of all(".nav")) b.addEventListener("click", () => go(b.dataset.page));
 $("refresh").addEventListener("click", () => void refresh());
-for (const op of ["start", "stop", "restart", "update"])
+for (const op of ["start", "stop", "restart"])
   $(op).addEventListener("click", () => void run({ op }));
+$("update").addEventListener("click", () => void run({ op: "product-check" }));
 $("quit").addEventListener("click", () => {
   if (window.confirm(T("ACKit tamamen kapatılsın mı?"))) void run({ op: "quit" });
 });
