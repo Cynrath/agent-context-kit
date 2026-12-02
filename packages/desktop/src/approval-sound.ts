@@ -601,16 +601,17 @@ export function synthPresetWave(sound: "chime" | "soft" | "single"): Buffer {
   const count = 7938;
   const tone = (t: number, hz: number, duration: number): number => {
     if (t < 0 || t >= duration) return 0;
-    const envelope = Math.min(1, t / 0.012) * (1 - t / duration) ** 2;
-    return envelope * (Math.sin(2 * Math.PI * hz * t) + 0.16 * Math.sin(4 * Math.PI * hz * t));
+    const attack = Math.sin(Math.min(1, t / 0.018) * (Math.PI / 2));
+    const envelope = attack * (1 - t / duration) ** 2;
+    return envelope * (Math.sin(2 * Math.PI * hz * t) + 0.045 * Math.sin(4 * Math.PI * hz * t));
   };
   const pcm = new Int16Array(count);
   for (let i = 0; i < count; i++) {
     const t = i / rate;
-    const first = tone(t, sound === "soft" ? 440 : 659.255, 0.19);
+    const first = tone(t, sound === "soft" ? 440 : 523.251, 0.24);
     const second =
-      sound === "single" ? 0 : tone(t - 0.115, sound === "soft" ? 554.365 : 880, 0.245);
-    const amp = sound === "soft" ? 0.22 : 0.38;
+      sound === "single" ? 0 : tone(t - 0.085, sound === "soft" ? 554.365 : 659.255, 0.27);
+    const amp = sound === "soft" ? 0.19 : 0.34;
     pcm[i] = Math.round(32767 * amp * (first + second));
   }
   return buildWavePcm({ channels: 1, rate, samples: pcm, frames: count });

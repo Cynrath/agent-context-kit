@@ -69,6 +69,7 @@ export type SettingsSnapshot = {
   /** Effective theme for the form (`"System"` follows the OS registry). */
   theme: string;
   approvalSound?: string;
+  alertSound?: boolean;
   /** Display time format: `"system"` follows the language default (TR/DE 24h, en-US 12h/en-GB 24h). */
   timeFormat: string;
   /** Authorized workspace roots in stored order (first valid root = start directory). */
@@ -126,6 +127,7 @@ export type SettingsResult =
       language?: unknown;
       theme?: unknown;
       approvalSound?: unknown;
+      alertSound?: unknown;
       timeFormat?: unknown;
       workspaces?: unknown;
       /** Reject stale editor state rather than overwriting newer authorization. */
@@ -246,6 +248,7 @@ export async function settingsSnapshot(
     languageSetting: stored.language,
     theme: stored.theme,
     approvalSound: stored.approvalSound ?? "chime",
+    alertSound: stored.alertSound !== false,
     timeFormat: stored.timeFormat ?? "system",
     accessText: `access: ${access === null ? "default" : "configured"}`,
     categoriesText: `categories: ${Array.isArray(categories) ? categories.length : 0} configured`,
@@ -432,6 +435,7 @@ export async function applySettingsResult(
       result.language !== undefined ||
       result.theme !== undefined ||
       result.approvalSound !== undefined ||
+      result.alertSound !== undefined ||
       result.timeFormat !== undefined
     ) {
       const current = loadUiPrefs(p.stateDir);
@@ -440,6 +444,7 @@ export async function applySettingsResult(
         theme: result.theme === undefined ? current.theme : result.theme,
         approvalSound:
           result.approvalSound === undefined ? current.approvalSound : result.approvalSound,
+        alertSound: result.alertSound === undefined ? current.alertSound : result.alertSound,
         timeFormat: result.timeFormat === undefined ? current.timeFormat : result.timeFormat,
       };
       const valid = normalizeUiPrefs(candidate);
@@ -450,6 +455,7 @@ export async function applySettingsResult(
           valid.language !== current.language ||
           valid.theme !== current.theme ||
           valid.approvalSound !== current.approvalSound ||
+          valid.alertSound !== current.alertSound ||
           valid.timeFormat !== current.timeFormat
         ) {
           await saveUiPrefs(p.stateDir, valid);

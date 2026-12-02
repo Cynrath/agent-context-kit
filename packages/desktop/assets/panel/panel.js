@@ -467,6 +467,54 @@ function dismissToast(id) {
     coalesceState = { key: "", count: 0, id: 0, timer: 0 };
   }
 }
+// Local, short alert tone. AudioContext is opened only after a real browser
+// interaction; no media fetch, no autoplay workaround and no native approval
+// sound duplication. Independent of the native approval sound preference.
+let alertContext = null;
+let lastAlertAt = 0;
+function unlockAlertAudio() {
+  if (state?.alertSound === false || typeof window === "undefined") return;
+  const AudioContextType = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextType) return;
+  try {
+    alertContext ??= new AudioContextType();
+    if (alertContext.state === "suspended") void alertContext.resume().catch(() => {});
+  } catch {
+    // Browser audio restrictions must never affect the notification.
+  }
+}
+function playAlertTone(kind) {
+  if (state?.alertSound === false || !alertContext || alertContext.state !== "running") return;
+  const now = Date.now();
+  if (now - lastAlertAt < 1200) return;
+  lastAlertAt = now;
+  try {
+    const start = alertContext.currentTime;
+    const frequencies = kind === "error" ? [440, 330] : [587.33, 440];
+    for (const [index, frequency] of frequencies.entries()) {
+      const oscillator = alertContext.createOscillator();
+      const gain = alertContext.createGain();
+      const at = start + index * 0.095;
+      oscillator.type = "sine";
+      oscillator.frequency.value = frequency;
+      gain.gain.setValueAtTime(0.001, at);
+      gain.gain.linearRampToValueAtTime(0.12, at + 0.014);
+      gain.gain.exponentialRampToValueAtTime(0.001, at + 0.19);
+      oscillator.connect(gain);
+      gain.connect(alertContext.destination);
+      oscillator.addEventListener("ended", () => {
+        oscillator.disconnect();
+        gain.disconnect();
+      });
+      oscillator.start(at);
+      oscillator.stop(at + 0.2);
+    }
+  } catch {
+    // Audio is supplemental, never an error source.
+  }
+}
+document.addEventListener("pointerdown", unlockAlertAudio);
+document.addEventListener("keydown", unlockAlertAudio);
 function toast(message, kind = "info", opts = {}) {
   const region = typeof toastRegion === "function" ? toastRegion() : null;
   if (!message || !region) return 0;
@@ -529,6 +577,7 @@ function toast(message, kind = "info", opts = {}) {
   close.addEventListener("click", () => dismissToast(id));
   el.append(close);
   region.append(el);
+  if (normalized === "warning" || normalized === "error") playAlertTone(normalized);
   let timer = 0;
   const timeout = TOAST_TIMEOUTS[normalized] ?? TOAST_TIMEOUTS.info;
   if (timeout > 0 && !opts.sticky) {
@@ -1035,6 +1084,7 @@ function renderPreferences() {
     timeFormatPref(),
   );
   $("approvalSound").value = state.approvalSound ?? "chime";
+  $("alertSound").checked = state.alertSound !== false;
   $("sound-url").value = state.customSoundUrl ?? "";
   // Basename-only display for file uploads (never a path); URL imports keep
   // showing the URL field above. Text only, no markup.
@@ -1569,6 +1619,7 @@ if (uploadBtn)
     reader.onerror = () => toast(T("Önizleme kullanılamıyor"), "error");
     reader.readAsDataURL(file);
   });
+$("alertSound").addEventListener("change", () => void patch({ alertSound: $("alertSound").checked }));
 for (const id of ["language", "theme", "approvalSound"])
   $(id).addEventListener("change", () => void patch({ [id]: $(id).value }));
 // Server-persisted display preference (`timeFormat` via settings patch,

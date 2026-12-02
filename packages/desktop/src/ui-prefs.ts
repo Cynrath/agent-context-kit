@@ -25,6 +25,8 @@ export type UiPrefs = {
   language: string;
   theme: UiTheme;
   approvalSound?: ApprovalSound;
+  /** Panel warning/error sound; absent means enabled. */
+  alertSound?: boolean;
   timeFormat?: TimeFormat;
 };
 
@@ -53,6 +55,10 @@ export function normalizeUiPrefs(value: unknown): UiPrefs | null {
   }
   const soundPreference: Pick<UiPrefs, "approvalSound"> =
     sound === undefined || sound === "chime" ? {} : { approvalSound: sound };
+  const alertSound = v["alertSound"];
+  if (alertSound !== undefined && typeof alertSound !== "boolean") return null;
+  const alertPreference: Pick<UiPrefs, "alertSound"> =
+    alertSound === false ? { alertSound: false } : {};
   const timeFormat = v["timeFormat"];
   if (
     timeFormat !== undefined &&
@@ -69,7 +75,7 @@ export function normalizeUiPrefs(value: unknown): UiPrefs | null {
     timeFormat === undefined || timeFormat === "system" ? {} : { timeFormat };
   const language = v["language"];
   if (language === "system")
-    return { language: "system", theme, ...soundPreference, ...timePreference };
+    return { language: "system", theme, ...soundPreference, ...alertPreference, ...timePreference };
   if (typeof language !== "string") return null;
   const code =
     language
@@ -77,7 +83,7 @@ export function normalizeUiPrefs(value: unknown): UiPrefs | null {
       .toLowerCase()
       .split(/[-_.@]/)[0] ?? "";
   if (code === "" || normalizeLocale(code) !== code) return null;
-  return { language: code, theme, ...soundPreference, ...timePreference };
+  return { language: code, theme, ...soundPreference, ...alertPreference, ...timePreference };
 }
 
 function prefsFile(dir: string): string {

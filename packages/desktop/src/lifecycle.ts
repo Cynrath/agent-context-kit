@@ -1113,6 +1113,7 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
           "language",
           "theme",
           "approvalSound",
+          "alertSound",
           "timeFormat",
           "workspaces",
           "expectedWorkspaces",

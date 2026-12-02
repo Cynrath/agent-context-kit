@@ -81,16 +81,17 @@ internal static class ApprovalChime {
             w.Write(Encoding.ASCII.GetBytes("data"));w.Write(count*2);
             for(int i=0;i<count;i++) {
                 double t=(double)i/rate;
-                double first=Tone(t,sound=="soft"?440:659.255,0.19),second=sound=="single"?0:Tone(t-0.115,sound=="soft"?554.365:880,0.245);
-                w.Write((short)Math.Round(32767*(sound=="soft"?0.22:0.38)*(first+second)));
+                double first=Tone(t,sound=="soft"?440:523.251,0.24),second=sound=="single"?0:Tone(t-0.085,sound=="soft"?554.365:659.255,0.27);
+                w.Write((short)Math.Round(32767*(sound=="soft"?0.19:0.34)*(first+second)));
             }
         }
         stream.Position=0;return stream;
     }
     static double Tone(double t,double hz,double duration) {
         if(t<0||t>=duration)return 0;
-        double envelope=Math.Min(1,t/0.012)*Math.Pow(1-t/duration,2);
-        return envelope*(Math.Sin(2*Math.PI*hz*t)+0.16*Math.Sin(4*Math.PI*hz*t));
+        double attack=Math.Sin(Math.Min(1,t/0.018)*(Math.PI/2));
+        double envelope=attack*Math.Pow(1-t/duration,2);
+        return envelope*(Math.Sin(2*Math.PI*hz*t)+0.045*Math.Sin(4*Math.PI*hz*t));
     }
     internal static bool Validate() {
         using(var stream=Create())using(var r=new BinaryReader(stream)) {

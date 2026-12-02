@@ -478,8 +478,17 @@ export async function pending(handle: BrokerHandle): Promise<Omit<ApprovalReques
 export async function cancel(handle: BrokerHandle, id: string): Promise<boolean> {
   checkHandle(handle);
   if (!ID.test(id)) return false;
+  // A consumer that already obtained a decision leaves only its decision
+  // file for cleanup. That is not a canceled request.
+  const request = await readJson<ApprovalRequest>(reqPath(handle.dir, id), MAX_REQUEST_BYTES);
+  const resolved = await readJson<{ nonce: string; choice: ApprovalChoice }>(
+    decPath(handle.dir, id),
+    2048,
+  );
+  const canceled = request !== null && validRequest(request) &&
+    !(resolved && resolved.nonce === request.nonce && request.choices.includes(resolved.choice));
   const swept = await sweepOne(handle, id);
-  if (swept) await audit(handle, "canceled", { id });
+  if (swept && canceled) await audit(handle, "canceled", { id });
   return swept;
 }
 
