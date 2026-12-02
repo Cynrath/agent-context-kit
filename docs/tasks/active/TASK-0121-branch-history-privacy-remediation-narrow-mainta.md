@@ -113,3 +113,14 @@ Scoped push: re-fetched immediately before push with no SHA drift; pushed only t
 Residual exposure: no open PRs on this branch at push time; GitHub may retain unreachable commits, cached views, and any external clones; no public issue filed with sensitive values. The leaked values were machine-specific paths, not credentials, so no rotation is required; no real secrets were found. GitHub Support does not purge non-sensitive data. The outdated tip-note sentence claiming no history rewrite was performed is preserved verbatim to keep the rewrite tree-identical; a follow-up evidence update will correct it under this task record without reintroducing old objects.
 
 TASK-0120 stays active as the tray-defect owner and TASK-0114 stays blocked; neither is completed on old counts. Tray/Desktop reproduction, fixes, and exact-head CI continue under TASK-0120.
+
+Round-04 privacy re-check (2026-12-02, HEAD `4ed56b2`, no rewrite performed):
+per the governing round instruction, history was NOT rewritten. Re-ran the
+final-tree check with current governance: `scan --ci` green (Security
+100/100, 0 suppression audit advisories; active findings are LOW TODO/
+context-heavy only), new/changed Round-04 sources and task docs grepped for
+machine paths, usernames, key material and token patterns — zero real
+matches (one benign prose line in TASK-0134). No real credentials visible,
+so no redaction and no rotation recommendation; the prior classification
+(fixtures vs public values) stands. Status stays pending; any future rewrite
+remains under this task's narrow authorization only.
