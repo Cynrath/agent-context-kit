@@ -659,10 +659,12 @@ export class LocalCore {
       (action !== "READ FILE" && action !== "LIST DIRECTORY") ||
       this.env["ACKIT_LOCAL_MANAGED"] !== "1" ||
       this.env["ACKIT_LOCAL_TUNNEL_SESSION"] !== "1"
-    ) return false;
+    )
+      return false;
     const expires = Number(this.env["ACKIT_LOCAL_AUTO_READ_UNTIL"]);
     const now = Date.now();
-    if (!Number.isSafeInteger(expires) || expires <= now || expires > now + 30 * 60_000) return false;
+    if (!Number.isSafeInteger(expires) || expires <= now || expires > now + 30 * 60_000)
+      return false;
     // Re-read authorization on every automatic operation. A grant never
     // survives revocation of its exact selected workspace or explicit deny.
     const { loadAccess, loadCategories } = await import("./settings.js");

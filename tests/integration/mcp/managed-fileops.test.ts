@@ -271,7 +271,9 @@ describe("managed file/search tools over real SDK transport (isolated, fictional
         destination: "fixture/moved.txt",
       });
       expect(moved.error).toBeUndefined();
-      expect(await readFile(path.join(repo, "fixture", "moved.txt"), "utf8")).toBe("sample marker\n");
+      expect(await readFile(path.join(repo, "fixture", "moved.txt"), "utf8")).toBe(
+        "sample marker\n",
+      );
       const found = await call("start_search", {
         path: "fixture",
         pattern: "sample",

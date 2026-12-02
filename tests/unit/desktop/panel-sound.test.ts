@@ -139,7 +139,7 @@ function loadSoundPanel(hooks: {
         json: () => hooks.onFetch({ url, body }),
       });
     },
-    setTimeout: ((fn: () => void) => 0) as unknown as typeof setTimeout,
+    setTimeout: ((_fn: () => void) => 0) as unknown as typeof setTimeout,
     clearTimeout: (() => {}) as unknown as typeof clearTimeout,
     setInterval: (() => 0) as unknown as typeof setInterval,
     clearInterval: (() => {}) as unknown as typeof clearInterval,

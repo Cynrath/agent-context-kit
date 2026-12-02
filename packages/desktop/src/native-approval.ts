@@ -98,7 +98,9 @@ export function showNativeApproval(
       shown = true;
       onShown();
     }
-    const hotkeys = [...diagnostic.matchAll(/(?:^|\r?\n)NATIVE_HOTKEY_(READY|UNAVAILABLE)(?=\r?\n)/g)];
+    const hotkeys = [
+      ...diagnostic.matchAll(/(?:^|\r?\n)NATIVE_HOTKEY_(READY|UNAVAILABLE)(?=\r?\n)/g),
+    ];
     const hotkey = hotkeys.at(-1);
     if (hotkey && hotkeyReported !== (hotkey[1] === "READY")) {
       hotkeyReported = hotkey[1] === "READY";
@@ -138,10 +140,14 @@ export function showNativeApproval(
     const strings = approvalUiStrings(ui);
     if (item.preview?.startsWith("Connected MCP:")) {
       strings["ackitApprovalNotice"] =
-        ui.strings["ackitConnectedApprovalNotice"] ?? "Approved results may reach the connected MCP client.";
+        ui.strings["ackitConnectedApprovalNotice"] ??
+        "Approved results may reach the connected MCP client.";
     }
     const encode = (value: unknown): string =>
-      JSON.stringify(value).replace(/[\u007f-\uffff]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
+      JSON.stringify(value).replace(
+        /[\u007f-\uffff]/g,
+        (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+      );
     const payload = {
       ...item,
       sound,

@@ -62,11 +62,8 @@ export function registerProjectQueries(registry: Registry, workspace: Workspace)
   // Compatibility metadata for the previously registered local connector.
   // No subprocess or generic CLI execution is needed to return the version.
   if (process.env["ACKIT_LOCAL_TUNNEL_SESSION"] === "1") {
-    registry.tool(
-      "ackit_version",
-      "Read the running ACKit version",
-      {},
-      async () => json({ version: getPackageIdentity().version }),
+    registry.tool("ackit_version", "Read the running ACKit version", {}, async () =>
+      json({ version: getPackageIdentity().version }),
     );
   }
   registry.tool(

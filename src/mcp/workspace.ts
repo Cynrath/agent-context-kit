@@ -204,10 +204,15 @@ export async function bindMcpWorkspace(
         const { loadAccess } = await import("@cynrath/ackit-local-tools");
         const access = await loadAccess(process.env);
         if (
-          !dir.isDirectory() || dir.isSymbolicLink() || !marker.isFile() || marker.isSymbolicLink() ||
-          age < -2000 || age > 12000 ||
+          !dir.isDirectory() ||
+          dir.isSymbolicLink() ||
+          !marker.isFile() ||
+          marker.isSymbolicLink() ||
+          age < -2000 ||
+          age > 12000 ||
           !access.workspaces.some((allowed) => isInsideRoot(allowed, root.canonicalPath))
-        ) revoke();
+        )
+          revoke();
       } catch {
         revoke();
       }

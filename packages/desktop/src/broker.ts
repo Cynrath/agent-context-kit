@@ -485,7 +485,9 @@ export async function cancel(handle: BrokerHandle, id: string): Promise<boolean>
     decPath(handle.dir, id),
     2048,
   );
-  const canceled = request !== null && validRequest(request) &&
+  const canceled =
+    request !== null &&
+    validRequest(request) &&
     !(resolved && resolved.nonce === request.nonce && request.choices.includes(resolved.choice));
   const swept = await sweepOne(handle, id);
   if (swept && canceled) await audit(handle, "canceled", { id });

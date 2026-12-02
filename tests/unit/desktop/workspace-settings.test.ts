@@ -635,7 +635,6 @@ describe("ackit desktop workspace and permission settings", () => {
     const { LocalCore, loadAccess, permission, PolicyFault, resolveCwd } = await import(
       "@cynrath/ackit-local-tools"
     );
-    const { saveTunnelProfile } = await import("../../../packages/desktop/src/tunnel-profile.js");
     const paths = desktopPaths(stateDir);
     const ws1 = await authorizeRoot("active-root");
     const seed = await applySettingsResult(

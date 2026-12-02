@@ -267,35 +267,55 @@ describe("managed document tools over real SDK transport (isolated, fictional)",
       const call = async (name: string, args: Record<string, unknown>) =>
         parse((await client.callTool({ name, arguments: args })) as TextResult);
       for (const fixture of [
-        { path: "examples/connected.docx", content: "# Test\nFictional word marker", mode: "rewrite" },
-        { path: "examples/connected.xlsx", content: '[["Item","Count"],["Fictional sheet marker",2]]', mode: "rewrite" },
+        {
+          path: "examples/connected.docx",
+          content: "# Test\nFictional word marker",
+          mode: "rewrite",
+        },
+        {
+          path: "examples/connected.xlsx",
+          content: '[["Item","Count"],["Fictional sheet marker",2]]',
+          mode: "rewrite",
+        },
       ]) {
         expect((await call("write_file", fixture)).error).toBeUndefined();
       }
-      expect((await call("write_pdf", {
-        path: "examples/connected.pdf",
-        content: "Fictional PDF marker",
-      })).error).toBeUndefined();
-      expect((await call("edit_block", {
-        file_path: "examples/connected.docx",
-        old_string: "Fictional word marker",
-        new_string: "Edited word marker",
-      })).error).toBeUndefined();
+      expect(
+        (
+          await call("write_pdf", {
+            path: "examples/connected.pdf",
+            content: "Fictional PDF marker",
+          })
+        ).error,
+      ).toBeUndefined();
+      expect(
+        (
+          await call("edit_block", {
+            file_path: "examples/connected.docx",
+            old_string: "Fictional word marker",
+            new_string: "Edited word marker",
+          })
+        ).error,
+      ).toBeUndefined();
       for (const [file, marker] of [
         ["connected.docx", "Edited word marker"],
         ["connected.xlsx", "Fictional sheet marker"],
         ["connected.pdf", "Fictional PDF marker"],
       ] as const) {
-        const result = await call("read_file", { path: "examples/" + file });
+        const result = await call("read_file", { path: `examples/${file}` });
         expect(result.error).toBeUndefined();
         expect(JSON.stringify(result.data)).toContain(marker);
       }
       expect((await call("read_file", { path: "../outside.pdf" })).error).toBeDefined();
-      expect((await call("write_file", {
-        path: "examples/unsupported.pptx",
-        content: "Not a supported format",
-        mode: "rewrite",
-      })).error).toBeDefined();
+      expect(
+        (
+          await call("write_file", {
+            path: "examples/unsupported.pptx",
+            content: "Not a supported format",
+            mode: "rewrite",
+          })
+        ).error,
+      ).toBeDefined();
     } finally {
       await client.close();
     }

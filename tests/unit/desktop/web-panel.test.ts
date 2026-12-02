@@ -18,21 +18,25 @@ describe("ACKit Desktop loopback management boundary", () => {
       const launch = new URL(panel.issueUrl("settings"));
       expect(launch.hostname).toBe("127.0.0.1");
       const ticket = launch.hash.slice(1).split(":")[0];
-      const unauthenticated = await fetch(panel.origin + "/api/state");
+      const unauthenticated = await fetch(`${panel.origin}/api/state`);
       expect(unauthenticated.status).toBe(401);
       const forgedHost = await new Promise<number>((resolve, reject) => {
-        const req = request(panel.origin + "/api/state", {
-          headers: { Host: "foreign.invalid" },
-        }, (res) => {
-          res.resume();
-          resolve(res.statusCode ?? 0);
-        });
+        const req = request(
+          `${panel.origin}/api/state`,
+          {
+            headers: { Host: "foreign.invalid" },
+          },
+          (res) => {
+            res.resume();
+            resolve(res.statusCode ?? 0);
+          },
+        );
         req.on("error", reject);
         req.end();
       });
       expect(forgedHost).toBe(403);
       const bootstrap = (origin: string) =>
-        fetch(panel.origin + "/api/session", {
+        fetch(`${panel.origin}/api/session`, {
           method: "POST",
           headers: { "Content-Type": "application/json", Origin: origin },
           body: JSON.stringify({ ticket }),
@@ -40,14 +44,14 @@ describe("ACKit Desktop loopback management boundary", () => {
       expect((await bootstrap("https://foreign.invalid")).status).toBe(403);
       const authenticated = await bootstrap(panel.origin);
       expect(authenticated.status).toBe(200);
-      const session = (await authenticated.json() as { session: string }).session;
+      const session = ((await authenticated.json()) as { session: string }).session;
       expect((await bootstrap(panel.origin)).status).toBe(401);
-      const auth = { Authorization: "Bearer " + session };
-      const state = await fetch(panel.origin + "/api/state", { headers: auth });
+      const auth = { Authorization: `Bearer ${session}` };
+      const state = await fetch(`${panel.origin}/api/state`, { headers: auth });
       expect(state.status).toBe(200);
       expect(await state.json()).toEqual({ running: true });
       const submit = (origin: string, op: string) =>
-        fetch(panel.origin + "/api/action", {
+        fetch(`${panel.origin}/api/action`, {
           method: "POST",
           headers: { ...auth, Origin: origin, "Content-Type": "application/json" },
           body: JSON.stringify({ op }),

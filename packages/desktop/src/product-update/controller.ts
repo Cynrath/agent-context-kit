@@ -176,7 +176,12 @@ export class ProductController {
         });
         if (!sha) {
           await this.recordCheck("development-branch-not-found");
-          return { candidate: null, release: null, downgrade: false, noGo: "development-branch-not-found" };
+          return {
+            candidate: null,
+            release: null,
+            downgrade: false,
+            noGo: "development-branch-not-found",
+          };
         }
         const ci = await transport.checkCi(sha).catch(() => ({
           status: "unknown" as const,

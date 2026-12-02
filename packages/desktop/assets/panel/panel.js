@@ -15,7 +15,7 @@ let branchOptionsKey = "";
 const extra = {
   "Tünel işlemi": ["Tunnel process", "Tunnelprozess"],
   "Yerel işlem hazır": ["Local process ready", "Lokaler Prozess bereit"],
-  "Başlatılıyor": ["Starting", "Wird gestartet"],
+  Başlatılıyor: ["Starting", "Wird gestartet"],
   "Yerel kaynak kodu": ["Local source checkout", "Lokaler Quellcode"],
   "Yerel Git güncel": ["Local Git is current", "Lokales Git ist aktuell"],
   "Yerel commit": ["Local commit", "Lokaler Commit"],
@@ -23,33 +23,45 @@ const extra = {
   "Yönetilen kurulum": ["Managed installation", "Verwaltete Installation"],
   "Kurulum türü bilinmiyor": ["Installation type unknown", "Installationstyp unbekannt"],
   "Okuma izni etkin, bitiş": ["Read grant active until", "Lesefreigabe aktiv bis"],
-  "İptal etmek için bağlantıyı kesin": ["Disconnect to revoke", "Zum Widerrufen Verbindung trennen"],
+  "İptal etmek için bağlantıyı kesin": [
+    "Disconnect to revoke",
+    "Zum Widerrufen Verbindung trennen",
+  ],
   "Kesin zaman bilinmiyor": ["Exact time unknown", "Genaue Zeit unbekannt"],
-  "Bu oturumda okuma ve listelemeyi 30 dakika otomatik onayla": ["Auto-approve reads and directory listings for 30 minutes in this session", "Lesen und Verzeichnislisten in dieser Sitzung 30 Minuten automatisch erlauben"],
-  "Yalnızca seçilen proje kökü. Yazma, arama ve komut izinleri değişmez.": ["Selected workspace only. Write, search and command permissions do not change.", "Nur der ausgewählte Projektordner. Schreib-, Such- und Befehlsrechte bleiben unverändert."],
-  "Seçilen proje kökündeki izinli dosya içerikleri bağlı MCP istemcisine onay penceresi olmadan iletilebilir. Bu izni 30 dakika için veriyor musunuz?": ["Allowed file contents in the selected workspace may be sent to the connected MCP client without a prompt. Grant this permission for 30 minutes?", "Erlaubte Dateiinhalte im ausgewählten Projektordner können ohne Rückfrage an den verbundenen MCP-Client übertragen werden. Diese Berechtigung für 30 Minuten erteilen?"],
+  "Bu oturumda okuma ve listelemeyi 30 dakika otomatik onayla": [
+    "Auto-approve reads and directory listings for 30 minutes in this session",
+    "Lesen und Verzeichnislisten in dieser Sitzung 30 Minuten automatisch erlauben",
+  ],
+  "Yalnızca seçilen proje kökü. Yazma, arama ve komut izinleri değişmez.": [
+    "Selected workspace only. Write, search and command permissions do not change.",
+    "Nur der ausgewählte Projektordner. Schreib-, Such- und Befehlsrechte bleiben unverändert.",
+  ],
+  "Seçilen proje kökündeki izinli dosya içerikleri bağlı MCP istemcisine onay penceresi olmadan iletilebilir. Bu izni 30 dakika için veriyor musunuz?":
+    [
+      "Allowed file contents in the selected workspace may be sent to the connected MCP client without a prompt. Grant this permission for 30 minutes?",
+      "Erlaubte Dateiinhalte im ausgewählten Projektordner können ohne Rückfrage an den verbundenen MCP-Client übertragen werden. Diese Berechtigung für 30 Minuten erteilen?",
+    ],
   "Erişim ve güvenlik": ["Access and security", "Zugriff und Sicherheit"],
-  "İzleme": ["Monitoring", "Überwachung"],
+  İzleme: ["Monitoring", "Überwachung"],
   "Menüyü daralt": ["Collapse menu", "Menü einklappen"],
   "Menüyü genişlet": ["Expand menu", "Menü ausklappen"],
-  "Zaman": ["Time", "Zeit"],
-  "Seviye": ["Severity", "Schweregrad"],
+  Zaman: ["Time", "Zeit"],
+  Seviye: ["Severity", "Schweregrad"],
   "Hata ayıklama": ["Debug", "Debug"],
-  "Bilgi": ["Info", "Info"],
-  "Uyarı": ["Warning", "Warnung"],
-  "Hata": ["Error", "Fehler"],
+  Bilgi: ["Info", "Info"],
+  Uyarı: ["Warning", "Warnung"],
+  Hata: ["Error", "Fehler"],
   "Yerel işlem": ["Resident", "Lokaler Prozess"],
-  "Masaüstü": ["Desktop", "Desktop"],
-  "Güncelleyici": ["Updater", "Updater"],
-  "Tünel": ["Tunnel", "Tunnel"],
+  Masaüstü: ["Desktop", "Desktop"],
+  Güncelleyici: ["Updater", "Updater"],
   "Yerel pencere": ["Native", "Natives Fenster"],
-  "MCP": ["MCP", "MCP"],
+  MCP: ["MCP", "MCP"],
   "Onay aracısı": ["Approval broker", "Freigabevermittler"],
-  "Başlatıldı": ["Opened", "Geöffnet"],
+  Başlatıldı: ["Opened", "Geöffnet"],
   "Onay istendi": ["Requested", "Angefordert"],
   "Karar verildi": ["Decided", "Entschieden"],
   "İptal edildi": ["Canceled", "Abgebrochen"],
-  "Kapatıldı": ["Closed", "Geschlossen"],
+  Kapatıldı: ["Closed", "Geschlossen"],
   "Belge yazma": ["Document write", "Dokument schreiben"],
   "Dosya yazma": ["Write file", "Datei schreiben"],
   "Dosya okuma": ["Read file", "Datei lesen"],
@@ -57,41 +69,65 @@ const extra = {
   "Oturum işlemi": ["Session operation", "Sitzungsvorgang"],
   "Oturumları listele": ["List sessions", "Sitzungen auflisten"],
   "Bir kez izin verildi": ["Allowed once", "Einmal erlaubt"],
-  "Reddedildi": ["Denied", "Abgelehnt"],
+  Reddedildi: ["Denied", "Abgelehnt"],
   "Uyarı ve hata bildirim sesi": ["Warning and error sound", "Warn- und Fehlerton"],
-  "Kararlı": ["Stable", "Stabil"],
-  "Önizleme": ["Preview", "Vorschau"],
-  "Geliştirme": ["Development", "Entwicklung"],
+  Kararlı: ["Stable", "Stabil"],
+  Önizleme: ["Preview", "Vorschau"],
+  Geliştirme: ["Development", "Entwicklung"],
   "Kanalı kaydet": ["Save channel", "Kanal speichern"],
   "Dal seçin": ["Select a branch", "Zweig auswählen"],
   "Dalları yenile": ["Refresh branches", "Zweige aktualisieren"],
   "Mevcut dal": ["Current branch", "Aktueller Zweig"],
   "Dallar yükleniyor": ["Loading branches", "Zweige werden geladen"],
-  "Uzak dallar alınamadı; yerel liste gösteriliyor": ["Remote branches unavailable; showing local list", "Entfernte Zweige nicht verfügbar; lokale Liste wird angezeigt"],
+  "Uzak dallar alınamadı; yerel liste gösteriliyor": [
+    "Remote branches unavailable; showing local list",
+    "Entfernte Zweige nicht verfügbar; lokale Liste wird angezeigt",
+  ],
   "Dal bulunamadı": ["No branches found", "Keine Zweige gefunden"],
   "Güncelleme uygulanmadı": ["Update not applied", "Update nicht angewendet"],
   "Güncelleme kontrolü tamamlandı": ["Update check completed", "Updateprüfung abgeschlossen"],
   "Güncelleme kontrolü engellendi": ["Update check blocked", "Updateprüfung blockiert"],
   "Geliştirme dalı seçin": ["Select the development branch", "Entwicklungszweig auswählen"],
-  "Geliştirme güncellemesi için CI başarılı olmalı": ["Development updates require passing CI", "Entwicklungsupdates erfordern erfolgreiche CI"],
+  "Geliştirme güncellemesi için CI başarılı olmalı": [
+    "Development updates require passing CI",
+    "Entwicklungsupdates erfordern erfolgreiche CI",
+  ],
   "Geliştirme sürümünü uygulamak için paketleme ve yeniden başlatma doğrulanmalı": [
     "Development activation requires verified packaging and restart",
     "Entwicklungsaktivierung erfordert geprüfte Paketierung und Neustart",
   ],
-  "Güncel": ["Current", "Aktuell"],
+  Güncel: ["Current", "Aktuell"],
   "Uzak commit": ["Remote commit", "Entfernter Commit"],
   "CI başarılı": ["CI passed", "CI erfolgreich"],
   "CI başarısız": ["CI failed", "CI fehlgeschlagen"],
   "CI bekliyor": ["CI pending", "CI ausstehend"],
   "CI sonucu bulunamadı": ["CI result unavailable", "CI-Ergebnis nicht verfügbar"],
   "CI sorgu sınırına ulaşıldı": ["CI query rate limited", "CI-Abfragelimit erreicht"],
-  "Dal kontrol edildi; CI henüz başarılı değil": ["Branch checked; CI has not passed", "Zweig geprüft; CI noch nicht erfolgreich"],
+  "Dal kontrol edildi; CI henüz başarılı değil": [
+    "Branch checked; CI has not passed",
+    "Zweig geprüft; CI noch nicht erfolgreich",
+  ],
   "Dal kontrol edildi": ["Branch checked", "Zweig geprüft"],
-  "Geliştirme dalı bulunamadı": ["Development branch not found", "Entwicklungszweig nicht gefunden"],
-  "Uygun kararlı sürüm paketi bulunamadı": ["No compatible stable release artifact", "Kein passendes stabiles Release-Artefakt"],
-  "Uygun önizleme paketi bulunamadı": ["No compatible preview artifact", "Kein passendes Vorschau-Artefakt"],
-  "Güncelleme kaynağına erişilemiyor": ["Update source unavailable", "Updatequelle nicht erreichbar"],
-  "Güncelleme sonucu için kayıtları inceleyin": ["Review the logs for update details", "Update-Details in den Protokollen prüfen"],
+  "Geliştirme dalı bulunamadı": [
+    "Development branch not found",
+    "Entwicklungszweig nicht gefunden",
+  ],
+  "Uygun kararlı sürüm paketi bulunamadı": [
+    "No compatible stable release artifact",
+    "Kein passendes stabiles Release-Artefakt",
+  ],
+  "Uygun önizleme paketi bulunamadı": [
+    "No compatible preview artifact",
+    "Kein passendes Vorschau-Artefakt",
+  ],
+  "Güncelleme kaynağına erişilemiyor": [
+    "Update source unavailable",
+    "Updatequelle nicht erreichbar",
+  ],
+  "Güncelleme sonucu için kayıtları inceleyin": [
+    "Review the logs for update details",
+    "Update-Details in den Protokollen prüfen",
+  ],
   "Yerel yönetim": ["Local control", "Lokale Verwaltung"],
   "Genel bakış": ["Overview", "Übersicht"],
   "Yalnızca yerel erişim": ["Local access only", "Nur lokaler Zugriff"],
@@ -713,7 +749,9 @@ function statusView(current) {
   const until = current.readGrantUntil;
   if (grant) {
     grant.hidden = !until || until <= Date.now();
-    grant.textContent = grant.hidden ? "" : `${T("Okuma izni etkin, bitiş")}: ${fmtTime(new Date(until).toISOString())} · ${T("İptal etmek için bağlantıyı kesin")}`;
+    grant.textContent = grant.hidden
+      ? ""
+      : `${T("Okuma izni etkin, bitiş")}: ${fmtTime(new Date(until).toISOString())} · ${T("İptal etmek için bağlantıyı kesin")}`;
   }
   const transport = current.transport ?? "stopped";
   const text =
@@ -727,7 +765,8 @@ function statusView(current) {
   // Honest labels: broker PID running is never reported as live-connected.
   // The tunnel pill shows process state; live verification is disclaimed.
   const brokerStatus = current.running ? (current.ready ? "ok" : "warn") : "neutral";
-  const transportStatus = { running: "ok", starting: "warn", failed: "bad" }[transport] ?? "neutral";
+  const transportStatus =
+    { running: "ok", starting: "warn", failed: "bad" }[transport] ?? "neutral";
   paintStatus("broker-card", brokerStatus);
   paintStatus("transport-card", transportStatus);
   paintStatus("connection-pill", transportStatus);
@@ -740,9 +779,9 @@ function statusView(current) {
   );
   $("transport-state").textContent = text;
   const detail = $("transport-detail");
-  if (detail) detail.textContent = transport === "running"
-    ? T("İşlem başlatıldı, canlı bağlantı doğrulanmadı")
-    : text;
+  if (detail)
+    detail.textContent =
+      transport === "running" ? T("İşlem başlatıldı, canlı bağlantı doğrulanmadı") : text;
   $("connection-pill").textContent = text;
   $("pending-count").textContent = String(current.pending ?? 0);
   $("transport-message").textContent = [
@@ -964,16 +1003,24 @@ function renderRules() {
   $("external").checked = state.externalApproval;
 }
 function renderBranchChoices(pu) {
-  if (productChannelDraft?.channel === "development" &&
-      !productChannelDraft.branch && currentProductBranch) {
+  if (
+    productChannelDraft?.channel === "development" &&
+    !productChannelDraft.branch &&
+    currentProductBranch
+  ) {
     productChannelDraft.branch = currentProductBranch;
   }
   const selected = productChannelDraft?.branch ?? pu?.developmentBranch ?? "";
-  const branches = [...new Set([currentProductBranch, selected, ...productBranchList].filter(Boolean))];
-  const items = [["", T("Dal seçin")], ...branches.map((branch) => [
-    branch,
-    branch === currentProductBranch ? `${branch} (${T("Mevcut dal")})` : branch,
-  ])];
+  const branches = [
+    ...new Set([currentProductBranch, selected, ...productBranchList].filter(Boolean)),
+  ];
+  const items = [
+    ["", T("Dal seçin")],
+    ...branches.map((branch) => [
+      branch,
+      branch === currentProductBranch ? `${branch} (${T("Mevcut dal")})` : branch,
+    ]),
+  ];
   const key = JSON.stringify(items);
   if (branchOptionsKey !== key) {
     choices($("pu-branch"), items, selected);
@@ -985,7 +1032,9 @@ function renderBranchChoices(pu) {
     ? T("Dallar yükleniyor")
     : branchListRemoteFailed
       ? T("Uzak dallar alınamadı; yerel liste gösteriliyor")
-      : branches.length === 0 ? T("Dal bulunamadı") : "";
+      : branches.length === 0
+        ? T("Dal bulunamadı")
+        : "";
 }
 async function refreshProductBranches(remote) {
   if (branchListLoading) return;
@@ -1030,23 +1079,27 @@ function syncProductControls(pu) {
   $("pu-rollback").disabled = busy || !pu?.previousSlot || pu.actionInFlight;
 }
 function productCheckReason(code) {
-  return T({
-    "development-ci-not-green": "Geliştirme güncellemesi için CI başarılı olmalı",
-    "development-ci-rate-limited": "CI sorgu sınırına ulaşıldı",
-    "development-branch-not-found": "Geliştirme dalı bulunamadı",
-    "no-stable-artifact": "Uygun kararlı sürüm paketi bulunamadı",
-    "no-preview-artifact": "Uygun önizleme paketi bulunamadı",
-    "distribution-pending": "Güncelleme kaynağına erişilemiyor",
-    current: "Güncel",
-  }[code] ?? "Güncelleme sonucu için kayıtları inceleyin");
+  return T(
+    {
+      "development-ci-not-green": "Geliştirme güncellemesi için CI başarılı olmalı",
+      "development-ci-rate-limited": "CI sorgu sınırına ulaşıldı",
+      "development-branch-not-found": "Geliştirme dalı bulunamadı",
+      "no-stable-artifact": "Uygun kararlı sürüm paketi bulunamadı",
+      "no-preview-artifact": "Uygun önizleme paketi bulunamadı",
+      "distribution-pending": "Güncelleme kaynağına erişilemiyor",
+      current: "Güncel",
+    }[code] ?? "Güncelleme sonucu için kayıtları inceleyin",
+  );
 }
 function developmentCiText(observed) {
   if (observed.rateLimited) return T("CI sorgu sınırına ulaşıldı");
-  return T({
-    success: "CI başarılı",
-    failure: "CI başarısız",
-    queued: "CI bekliyor",
-  }[observed.ciStatus] ?? "CI sonucu bulunamadı");
+  return T(
+    {
+      success: "CI başarılı",
+      failure: "CI başarısız",
+      queued: "CI bekliyor",
+    }[observed.ciStatus] ?? "CI sonucu bulunamadı",
+  );
 }
 function renderProduct(pu) {
   if (!pu) {
@@ -1063,13 +1116,18 @@ function renderProduct(pu) {
   $("pu-interval").value = String(pu.autoIntervalHours ?? 24);
   renderIntervalOptions();
   $("pu-autorestart").checked = pu.autoRestart === true;
-  const channelText = T({ stable: "Kararlı", preview: "Önizleme", development: "Geliştirme" }[pu.channel] ?? pu.channel);
-  const installationText = T({
-    "source-checkout": "Kaynak kod kurulumu",
-    managed: "Yönetilen kurulum",
-  }[pu.installationKind] ?? "Kurulum türü bilinmiyor");
+  const channelText = T(
+    { stable: "Kararlı", preview: "Önizleme", development: "Geliştirme" }[pu.channel] ?? pu.channel,
+  );
+  const installationText = T(
+    {
+      "source-checkout": "Kaynak kod kurulumu",
+      managed: "Yönetilen kurulum",
+    }[pu.installationKind] ?? "Kurulum türü bilinmiyor",
+  );
   const parts = [`${pu.version} · ${channelText} · ${installationText}`];
-  if (pu.localCheckoutCommit) parts.push(`${T("Yerel commit")}: ${pu.localCheckoutCommit.slice(0, 12)}`);
+  if (pu.localCheckoutCommit)
+    parts.push(`${T("Yerel commit")}: ${pu.localCheckoutCommit.slice(0, 12)}`);
   if (pu.candidate) {
     parts.push(
       `${T("Aday")}: ${pu.candidate.tag || pu.candidate.commit.slice(0, 12)}${pu.candidate.downgrade ? " (downgrade)" : ""}`,
@@ -1190,7 +1248,10 @@ async function run(input, after) {
     if (input.op === "product-check" && result?.developmentObservation) {
       const observed = result.developmentObservation;
       const passed = observed.ciStatus === "success" && !observed.rateLimited;
-      toast(T(passed ? "Dal kontrol edildi" : "Dal kontrol edildi; CI henüz başarılı değil"), passed ? "success" : "warning");
+      toast(
+        T(passed ? "Dal kontrol edildi" : "Dal kontrol edildi; CI henüz başarılı değil"),
+        passed ? "success" : "warning",
+      );
       return true;
     }
     if (input.op === "product-check" && result?.code === "current") {
@@ -1346,7 +1407,15 @@ $("quit").addEventListener("click", () => {
 $("disconnect").addEventListener("click", () => void run({ op: "disconnect" }));
 $("connect").addEventListener("click", () => {
   const autoApproveRead = $("auto-approve-read").checked;
-  if (autoApproveRead && !window.confirm(T("Seçilen proje kökündeki izinli dosya içerikleri bağlı MCP istemcisine onay penceresi olmadan iletilebilir. Bu izni 30 dakika için veriyor musunuz?"))) return;
+  if (
+    autoApproveRead &&
+    !window.confirm(
+      T(
+        "Seçilen proje kökündeki izinli dosya içerikleri bağlı MCP istemcisine onay penceresi olmadan iletilebilir. Bu izni 30 dakika için veriyor musunuz?",
+      ),
+    )
+  )
+    return;
   const secret = $("runtime-credential").value;
   $("runtime-credential").value = "";
   void run({
@@ -1667,7 +1736,10 @@ if (uploadBtn)
     reader.onerror = () => toast(T("Önizleme kullanılamıyor"), "error");
     reader.readAsDataURL(file);
   });
-$("alertSound").addEventListener("change", () => void patch({ alertSound: $("alertSound").checked }));
+$("alertSound").addEventListener(
+  "change",
+  () => void patch({ alertSound: $("alertSound").checked }),
+);
 for (const id of ["language", "theme", "approvalSound"])
   $(id).addEventListener("change", () => void patch({ [id]: $(id).value }));
 // Server-persisted display preference (`timeFormat` via settings patch,
@@ -1727,7 +1799,11 @@ $("pu-save-channel").addEventListener("click", () => {
     return;
   }
   void run(
-    { op: "product-channel", channel, ...(channel === "development" ? { branch: branch.trim() } : {}) },
+    {
+      op: "product-channel",
+      channel,
+      ...(channel === "development" ? { branch: branch.trim() } : {}),
+    },
     (result) => {
       if (result.ok === true) productChannelDraft = null;
     },
@@ -1820,15 +1896,31 @@ function entryDetailText(entry) {
     .slice(0, 4000);
 }
 const logLabels = {
-  debug: "Hata ayıklama", info: "Bilgi", warn: "Uyarı", error: "Hata",
-  resident: "Yerel işlem", desktop: "Masaüstü", updater: "Güncelleyici",
-  tunnel: "Tünel", native: "Yerel pencere", mcp: "MCP", broker: "Onay aracısı",
-  opened: "Başlatıldı", requested: "Onay istendi", decided: "Karar verildi",
-  canceled: "İptal edildi", closed: "Kapatıldı",
-  "DOCUMENT WRITE": "Belge yazma", "WRITE FILE": "Dosya yazma",
-  "READ FILE": "Dosya okuma", "MOVE FILE": "Dosya taşıma",
-  "SEARCH": "Arama", "ACKIT SESSION": "Oturum işlemi", "LIST SESSIONS": "Oturumları listele",
-  once: "Bir kez izin verildi", deny: "Reddedildi",
+  debug: "Hata ayıklama",
+  info: "Bilgi",
+  warn: "Uyarı",
+  error: "Hata",
+  resident: "Yerel işlem",
+  desktop: "Masaüstü",
+  updater: "Güncelleyici",
+  tunnel: "Tünel",
+  native: "Yerel pencere",
+  mcp: "MCP",
+  broker: "Onay aracısı",
+  opened: "Başlatıldı",
+  requested: "Onay istendi",
+  decided: "Karar verildi",
+  canceled: "İptal edildi",
+  closed: "Kapatıldı",
+  "DOCUMENT WRITE": "Belge yazma",
+  "WRITE FILE": "Dosya yazma",
+  "READ FILE": "Dosya okuma",
+  "MOVE FILE": "Dosya taşıma",
+  SEARCH: "Arama",
+  "ACKIT SESSION": "Oturum işlemi",
+  "LIST SESSIONS": "Oturumları listele",
+  once: "Bir kez izin verildi",
+  deny: "Reddedildi",
 };
 function logLabel(value) {
   return Object.hasOwn(logLabels, value) ? T(logLabels[value]) : value;
@@ -1843,7 +1935,13 @@ function entryRow(entry) {
   row.type = "button";
   const level = node("span", logLabel(entry.outcome || entry.level || "info"), "tag");
   level.dataset.level = entry.level || "info";
-  row.append(node("span", entry.timeEstimated ? T("Kesin zaman bilinmiyor") : entry.utc ? fmtTime(entry.utc) : "—", "log-time"));
+  row.append(
+    node(
+      "span",
+      entry.timeEstimated ? T("Kesin zaman bilinmiyor") : entry.utc ? fmtTime(entry.utc) : "—",
+      "log-time",
+    ),
+  );
   row.append(level, node("span", logLabel(entry.source || "—"), "log-source"));
   row.append(node("span", entrySummary(entry), "log-summary"));
   row.append(node("span", "›", "log-chevron"));
@@ -1872,10 +1970,9 @@ function renderPageInto(box, listId, prevId, nextId, pageId, stateId, pillId, fo
   const pages = Math.max(1, Math.ceil(total / LOGS_PAGE_SIZE));
   if (box.page > pages) box.page = pages;
   if (box.page < 1) box.page = 1;
-  const visible = [...box.entries].reverse().slice(
-    (box.page - 1) * LOGS_PAGE_SIZE,
-    box.page * LOGS_PAGE_SIZE,
-  );
+  const visible = [...box.entries]
+    .reverse()
+    .slice((box.page - 1) * LOGS_PAGE_SIZE, box.page * LOGS_PAGE_SIZE);
   const key = JSON.stringify([state?.language, timeFormatPref(), visible]);
   if (logRenderKeys.get(listId) !== key) {
     list.replaceChildren(...visible.map(entryRow));

@@ -49,9 +49,10 @@ export async function pickWorkspaceFolder(start: string | null): Promise<string 
       }
     });
     child.stdin.end(
-      JSON.stringify({ start }).replace(/[\u007f-\uffff]/g, (c) =>
-        "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"),
-      ) + "\n",
+      `${JSON.stringify({ start }).replace(
+        /[\u007f-\uffff]/g,
+        (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+      )}\n`,
     );
   });
 }

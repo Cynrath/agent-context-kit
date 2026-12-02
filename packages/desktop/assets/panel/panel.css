@@ -51,9 +51,6 @@
 * {
   box-sizing: border-box;
 }
-[hidden] {
-  display: none !important;
-}
 body {
   margin: 0;
   min-height: 100vh;
@@ -99,6 +96,9 @@ body {
   font-size: 20px;
   line-height: 1.2;
   letter-spacing: -0.7px;
+}
+small {
+  color: var(--muted);
 }
 .brand small,
 .side-foot small {
@@ -211,8 +211,7 @@ p {
   margin: 0;
 }
 .card-head p,
-.muted,
-small {
+.muted {
   color: var(--muted);
 }
 .card-head p {
@@ -597,9 +596,13 @@ dd {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  * {
-    transition: none !important;
-    animation: none !important;
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms;
+    animation-iteration-count: 1;
+    transition-duration: 0.01ms;
+    scroll-behavior: auto;
   }
   .toast {
     animation: none;
@@ -1016,4 +1019,8 @@ body[data-sidebar="compact"] .sidebar-toggle::before {
 .metric[data-status] span,
 .metric[data-status] small {
   color: var(--text);
+}
+/* [hidden] wins over component display rules without !important (noImportantStyles). */
+[hidden][hidden] {
+  display: none;
 }

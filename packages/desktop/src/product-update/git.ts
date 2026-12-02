@@ -85,9 +85,12 @@ function selectableBranch(value: string): boolean {
     !value.includes("..") &&
     !value.includes("//") &&
     value !== "HEAD" &&
-    value.split("/").every(
-      (part) => part !== "" && !part.startsWith(".") && !part.endsWith(".") && !part.endsWith(".lock"),
-    )
+    value
+      .split("/")
+      .every(
+        (part) =>
+          part !== "" && !part.startsWith(".") && !part.endsWith(".") && !part.endsWith(".lock"),
+      )
   );
 }
 

@@ -37,7 +37,12 @@ describe("ackit desktop owned UI preferences", () => {
   });
 
   it("persists a muted alert sound independently of the native approval sound", async () => {
-    await saveUiPrefs(dir, { language: "tr", theme: "Dark", approvalSound: "soft", alertSound: false });
+    await saveUiPrefs(dir, {
+      language: "tr",
+      theme: "Dark",
+      approvalSound: "soft",
+      alertSound: false,
+    });
     expect(loadUiPrefs(dir).alertSound).toBe(false);
     expect(loadUiPrefs(dir).approvalSound).toBe("soft");
     expect(normalizeUiPrefs({ language: "tr", theme: "Dark", alertSound: "false" })).toBeNull();

@@ -199,7 +199,12 @@ export async function connectTunnel(options: TunnelConnectOptions): Promise<Tunn
     if (options.enableSearch === true) childEnv["ACKIT_LOCAL_ENABLE_SEARCH"] = "1";
     const expires = options.readGrantUntil;
     const now = Date.now();
-    if (expires !== undefined && Number.isSafeInteger(expires) && expires > now && expires <= now + 30 * 60_000) {
+    if (
+      expires !== undefined &&
+      Number.isSafeInteger(expires) &&
+      expires > now &&
+      expires <= now + 30 * 60_000
+    ) {
       childEnv["ACKIT_LOCAL_AUTO_READ_UNTIL"] = String(expires);
     }
   }

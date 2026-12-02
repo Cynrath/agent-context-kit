@@ -69,10 +69,16 @@ export async function runCheck(
       } else {
         emitLine(base, `Development branch: ${observed.branch}`);
         emitLine(base, `  Remote commit: ${observed.commit}`);
-        emitLine(base, `  CI: ${observed.ciStatus}${observed.rateLimited ? " (rate limited)" : ""}`);
-        emitLine(base, result.noGo === null
-          ? "  Commit observed; staging and activation require separate verification."
-          : "  Commit observed; staging is not eligible under the current checks.");
+        emitLine(
+          base,
+          `  CI: ${observed.ciStatus}${observed.rateLimited ? " (rate limited)" : ""}`,
+        );
+        emitLine(
+          base,
+          result.noGo === null
+            ? "  Commit observed; staging and activation require separate verification."
+            : "  Commit observed; staging is not eligible under the current checks.",
+        );
       }
       return EXIT_CODES.ok;
     }

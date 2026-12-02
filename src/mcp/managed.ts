@@ -50,7 +50,8 @@ async function approvalActive(env: NodeJS.ProcessEnv): Promise<boolean> {
     if (
       envOf(env, "ACKIT_LOCAL_MANAGED") === "1" &&
       envOf(env, "ACKIT_LOCAL_TUNNEL_SESSION") !== "1"
-    ) return true;
+    )
+      return true;
     return age >= -2000 && age <= 12_000;
   } catch {
     return false;

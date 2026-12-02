@@ -1,19 +1,19 @@
+import { readFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   CREDENTIAL_CHALLENGE_TTL_MS,
   CREDENTIAL_DELETE_ACTION,
   CREDENTIAL_VAULT_NAME,
+  type CredentialDeleteChallenge,
   checkCredentialDeleteChallenge,
   credentialDeletePhrase,
   issueCredentialDeleteChallenge,
   normalizeCredentialPhrase,
   takeCredentialDeleteChallenge,
-  type CredentialDeleteChallenge,
 } from "../../../packages/desktop/src/lifecycle.js";
 import { sealedIdentity } from "../../../packages/desktop/src/vault.js";
 
@@ -42,7 +42,12 @@ class FakeEl {
   }
 
   addEventListener(type: string, fn: (...a: unknown[]) => void): void {
-    (this.listeners[type] ??= []).push(fn);
+    let list = this.listeners[type];
+    if (!list) {
+      list = [];
+      this.listeners[type] = list;
+    }
+    list.push(fn);
   }
 
   setAttribute(k: string, v: string): void {
@@ -185,7 +190,7 @@ function loadModalSandbox(): {
     location: { hash: "" },
     history: { replaceState: () => {} },
     fetch: () => Promise.reject(new Error("no network in unit test")),
-    setTimeout: ((fn: () => void) => 0) as unknown as typeof setTimeout,
+    setTimeout: ((_fn: () => void) => 0) as unknown as typeof setTimeout,
     clearTimeout: (() => {}) as unknown as typeof clearTimeout,
     setInterval: (() => 0) as unknown as typeof setInterval,
     clearInterval: (() => {}) as unknown as typeof clearInterval,
@@ -248,8 +253,12 @@ describe("Phase-2 guarded credential delete (disposable vault only)", () => {
       normalizeCredentialPhrase("SCHLU\u0308SSEL LO\u0308SCHEN"),
     );
     // Exact match: case/whitespace differences reject.
-    expect(normalizeCredentialPhrase("delete key")).not.toBe(normalizeCredentialPhrase("DELETE KEY"));
-    expect(normalizeCredentialPhrase("DELETE KEY ")).not.toBe(normalizeCredentialPhrase("DELETE KEY"));
+    expect(normalizeCredentialPhrase("delete key")).not.toBe(
+      normalizeCredentialPhrase("DELETE KEY"),
+    );
+    expect(normalizeCredentialPhrase("DELETE KEY ")).not.toBe(
+      normalizeCredentialPhrase("DELETE KEY"),
+    );
     expect(normalizeCredentialPhrase(undefined)).toBe("");
   });
 
@@ -319,7 +328,10 @@ describe("Phase-2 guarded credential delete (disposable vault only)", () => {
   });
 
   it("rejects wrong-lang confirmations (exact expected phrase only)", () => {
-    const { challenge } = freshChallenge({ language: "en", expected: credentialDeletePhrase("en") });
+    const { challenge } = freshChallenge({
+      language: "en",
+      expected: credentialDeletePhrase("en"),
+    });
     // TR phrase against an EN challenge must not match.
     expect(() =>
       checkCredentialDeleteChallenge(challenge, {
@@ -470,7 +482,7 @@ describe("Phase-2 guarded credential delete (disposable vault only)", () => {
     expect(css).toContain("#forget-modal");
     const js = readPanel("panel.js");
     expect(js).toContain("forget-credential-challenge");
-    expect(js).not.toContain("window.confirm(T(\"Kayıtlı bağlantı anahtarı silinsin mi?\")");
+    expect(js).not.toContain('window.confirm(T("Kayıtlı bağlantı anahtarı silinsin mi?")');
 
     const { modal, byId } = loadModalSandbox();
     const input = byId.get("forget-confirm-input");
@@ -501,7 +513,7 @@ describe("Phase-2 guarded credential delete (disposable vault only)", () => {
   it("panel delete flow verifies success before toast and never logs tokens", () => {
     const js = readPanel("panel.js");
     // Success verified via follow-up state before the success toast.
-    expect(js).toContain("if (next && next.credentialStored) throw");
+    expect(js).toContain("next?.credentialStored");
     // Tokens never logged: no console/token logging in the delete flow.
     expect(js).not.toMatch(/console\.(log|info|debug|warn|error).*challenge/i);
     expect(js).not.toMatch(/console\.(log|info|debug|warn|error).*confirmation/i);

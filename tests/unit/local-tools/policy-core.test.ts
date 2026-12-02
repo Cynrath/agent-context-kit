@@ -157,12 +157,19 @@ describe("ackit local-tools policy core (isolated)", () => {
   });
 
   it("auto-approves only explicit, current tunnel read grants with an authorized exact root", async () => {
-    const { saveAccess, saveCategories } = await import("../../../packages/local-tools/src/policy/settings.js");
+    const { saveAccess, saveCategories } = await import(
+      "../../../packages/local-tools/src/policy/settings.js"
+    );
     const env = envFor(dir, {}, fakeAppData);
     const approval = path.join(dir, "approval");
     await mkdir(approval);
     await writeFile(path.join(approval, "active"), "ok");
-    await saveAccess(env, { version: 1, unknown: "ask", workspaces: [dir], external_approval: true });
+    await saveAccess(env, {
+      version: 1,
+      unknown: "ask",
+      workspaces: [dir],
+      external_approval: true,
+    });
     env["ACKIT_LOCAL_MANAGED"] = "1";
     env["ACKIT_LOCAL_TUNNEL_SESSION"] = "1";
     env["ACKIT_LOCAL_APPROVAL_DIR"] = approval;
@@ -183,7 +190,9 @@ describe("ackit local-tools policy core (isolated)", () => {
     expect(consent).toHaveBeenCalledTimes(6);
     consent.mockRestore();
     env["ACKIT_LOCAL_AUTO_READ_UNTIL"] = String(Date.now() + 60000);
-    await expect(core.authorize("READ FILE", path.join(dir, "id_rsa"), "fixture")).rejects.toThrow();
+    await expect(
+      core.authorize("READ FILE", path.join(dir, "id_rsa"), "fixture"),
+    ).rejects.toThrow();
     await saveCategories(env, {
       version: 1,
       categories: { read: "deny", write: "ask", network: "ask", danger: "deny", other: "ask" },

@@ -69,14 +69,20 @@ export async function registerManagedFileTools(
       {
         path: z.string().max(1024),
         content: z.string().max(100_000),
-        expected_sha256: z.string().regex(/^[a-f0-9]{64}$/).nullable(),
+        expected_sha256: z
+          .string()
+          .regex(/^[a-f0-9]{64}$/)
+          .nullable(),
       },
       async (args) => {
         try {
           const core = await coreFor(tools, root, env);
           return ok(await core.writeText(args.path, args.content, args.expected_sha256));
         } catch (error) {
-          return fail((error as { code?: string }).code ?? "WRITE_FAILED", (error as Error).message);
+          return fail(
+            (error as { code?: string }).code ?? "WRITE_FAILED",
+            (error as Error).message,
+          );
         }
       },
     );
@@ -94,7 +100,10 @@ export async function registerManagedFileTools(
             }),
           );
         } catch (error) {
-          return fail((error as { code?: string }).code ?? "MKDIR_FAILED", (error as Error).message);
+          return fail(
+            (error as { code?: string }).code ?? "MKDIR_FAILED",
+            (error as Error).message,
+          );
         }
       },
     );
@@ -133,12 +142,14 @@ export async function registerManagedFileTools(
             if (args.mode !== "rewrite") {
               return fail("UNSUPPORTED_DOCUMENT_MODE", "Use rewrite for DOCX and XLSX.");
             }
-            if (tools.sensitivePattern.test(args.content)) return fail("INVALID_ARGUMENT", "Sensitive content refused");
+            if (tools.sensitivePattern.test(args.content))
+              return fail("INVALID_ARGUMENT", "Sensitive content refused");
             const target = await core.safePath(args.path, { absolute: true, write: true });
             const digest = await core.digest(target);
             if (lower.endsWith(".docx")) {
               const lines = args.content.split(/\r?\n/);
-              const title = (lines.shift() ?? "Document").replace(/^#{1,6}\s+/, "").slice(0, 200) || "Document";
+              const title =
+                (lines.shift() ?? "Document").replace(/^#{1,6}\s+/, "").slice(0, 200) || "Document";
               if (lines.length > 200 || lines.some((line) => line.length > 2000)) {
                 return fail("INVALID_ARGUMENT", "Document exceeds paragraph limits");
               }
@@ -146,22 +157,33 @@ export async function registerManagedFileTools(
               return ok(await tools.writeDocxGated(core, args.path, bytes, digest));
             }
             const raw: unknown = JSON.parse(args.content);
-            const sheetSchema = z.array(z.array(z.union([z.string(), z.number(), z.boolean(), z.null()])).max(100)).max(1000);
-            const bookSchema = z.union([sheetSchema, z.record(z.string().min(1).max(31), sheetSchema)]);
+            const sheetSchema = z
+              .array(z.array(z.union([z.string(), z.number(), z.boolean(), z.null()])).max(100))
+              .max(1000);
+            const bookSchema = z.union([
+              sheetSchema,
+              z.record(z.string().min(1).max(31), sheetSchema),
+            ]);
             const parsed = bookSchema.parse(raw);
             const sheets = Array.isArray(parsed)
               ? [{ name: "Sheet1", rows: parsed }]
               : Object.entries(parsed).map(([name, rows]) => ({ name, rows }));
-            if (sheets.length < 1 || sheets.length > 8) return fail("INVALID_ARGUMENT", "Use one to eight sheets");
+            if (sheets.length < 1 || sheets.length > 8)
+              return fail("INVALID_ARGUMENT", "Use one to eight sheets");
             return ok(await tools.createWorkbookGated(core, args.path, sheets, digest));
           }
-          return ok(await tools.filePolicy(core, {
-            op: "file-operation",
-            name: "write_file",
-            arguments: args,
-          }));
+          return ok(
+            await tools.filePolicy(core, {
+              op: "file-operation",
+              name: "write_file",
+              arguments: args,
+            }),
+          );
         } catch (error) {
-          return fail((error as { code?: string }).code ?? "WRITE_FAILED", (error as Error).message);
+          return fail(
+            (error as { code?: string }).code ?? "WRITE_FAILED",
+            (error as Error).message,
+          );
         }
       },
     );
@@ -179,20 +201,29 @@ export async function registerManagedFileTools(
         try {
           const core = await coreFor(tools, root, env);
           if (args.file_path.toLowerCase().endsWith(".docx")) {
-            if (/[<>&]/.test(args.old_string + args.new_string) || tools.sensitivePattern.test(args.new_string)) {
+            if (
+              /[<>&]/.test(args.old_string + args.new_string) ||
+              tools.sensitivePattern.test(args.new_string)
+            ) {
               return fail("INVALID_ARGUMENT", "Use plain text for connected DOCX edits");
             }
-            return ok(await tools.editDocxGated(core, args.file_path, {
-              oldString: args.old_string,
-              newString: args.new_string,
-              ...(args.expected_replacements === undefined ? {} : { expectedReplacements: args.expected_replacements }),
-            }));
+            return ok(
+              await tools.editDocxGated(core, args.file_path, {
+                oldString: args.old_string,
+                newString: args.new_string,
+                ...(args.expected_replacements === undefined
+                  ? {}
+                  : { expectedReplacements: args.expected_replacements }),
+              }),
+            );
           }
-          return ok(await tools.filePolicy(core, {
-            op: "file-operation",
-            name: "edit_block",
-            arguments: args,
-          }));
+          return ok(
+            await tools.filePolicy(core, {
+              op: "file-operation",
+              name: "edit_block",
+              arguments: args,
+            }),
+          );
         } catch (error) {
           return fail((error as { code?: string }).code ?? "EDIT_FAILED", (error as Error).message);
         }
@@ -204,7 +235,8 @@ export async function registerManagedFileTools(
       { path: z.string().max(1024), content: z.string().max(60000) },
       async (args) => {
         try {
-          if (tools.sensitivePattern.test(args.content)) return fail("INVALID_ARGUMENT", "Sensitive content refused");
+          if (tools.sensitivePattern.test(args.content))
+            return fail("INVALID_ARGUMENT", "Sensitive content refused");
           const lines = args.content.split(/\r?\n/);
           if (lines.length > 500 || lines.some((line) => line.length > 120)) {
             return fail("INVALID_ARGUMENT", "Use at most 500 lines of 120 characters");
@@ -213,7 +245,10 @@ export async function registerManagedFileTools(
           const target = await core.safePath(args.path, { absolute: true, write: true });
           return ok(await tools.createPdfGated(core, args.path, lines, await core.digest(target)));
         } catch (error) {
-          return fail((error as { code?: string }).code ?? "PDF_WRITE_FAILED", (error as Error).message);
+          return fail(
+            (error as { code?: string }).code ?? "PDF_WRITE_FAILED",
+            (error as Error).message,
+          );
         }
       },
     );
@@ -231,28 +266,41 @@ export async function registerManagedFileTools(
       },
       async (args) => {
         try {
-          if (args.range !== undefined) return fail("UNSUPPORTED_RANGE", "Use the typed workbook reader for the full workbook");
+          if (args.range !== undefined)
+            return fail("UNSUPPORTED_RANGE", "Use the typed workbook reader for the full workbook");
           const core = await coreFor(tools, root, env);
           const lower = args.path.toLowerCase();
           const target = await core.approvedPath(args.path);
           const digest = await core.digest(target);
-          const authorized = await tools.filePolicy(core, {
+          const authorized = (await tools.filePolicy(core, {
             op: "authorize-read",
             name: "read_file",
             arguments: { path: args.path },
-          }) as string[];
-          if (!authorized[0] || !tools.equal(authorized[0], target) || await core.digest(target) !== digest) {
+          })) as string[];
+          if (
+            !authorized[0] ||
+            !tools.equal(authorized[0], target) ||
+            (await core.digest(target)) !== digest
+          ) {
             return fail("POLICY_DENIED", "File changed after authorization");
           }
           if (lower.endsWith(".docx")) {
-            if (args.offset !== undefined && args.offset !== 0) return fail("UNSUPPORTED_RANGE", "Only the document outline is available");
-            return ok({ kind: "docx", path: args.path, ...tools.outlineDocx(await tools.boundedBytes(target, tools.MAX_DOC)) });
+            if (args.offset !== undefined && args.offset !== 0)
+              return fail("UNSUPPORTED_RANGE", "Only the document outline is available");
+            return ok({
+              kind: "docx",
+              path: args.path,
+              ...tools.outlineDocx(await tools.boundedBytes(target, tools.MAX_DOC)),
+            });
           }
           if (lower.endsWith(".xlsx")) {
             const book = await tools.readWorkbook(target);
-            const sheets = args.sheet === undefined
-              ? book.sheets
-              : book.sheets.filter((sheet, index) => sheet.name === args.sheet || String(index) === args.sheet);
+            const sheets =
+              args.sheet === undefined
+                ? book.sheets
+                : book.sheets.filter(
+                    (sheet, index) => sheet.name === args.sheet || String(index) === args.sheet,
+                  );
             return ok({ kind: "xlsx", path: args.path, sheets, sheetCount: sheets.length });
           }
           if (lower.endsWith(".pdf")) {
@@ -263,7 +311,13 @@ export async function registerManagedFileTools(
           const text = await core.readText(target);
           const lines = text.split(/\r?\n/);
           const offset = args.offset ?? 0;
-          return ok({ path: args.path, text: (offset < 0 ? lines.slice(offset) : lines.slice(offset, offset + (args.length ?? 1000))).join("\n") });
+          return ok({
+            path: args.path,
+            text: (offset < 0
+              ? lines.slice(offset)
+              : lines.slice(offset, offset + (args.length ?? 1000))
+            ).join("\n"),
+          });
         } catch (error) {
           return fail((error as { code?: string }).code ?? "READ_FAILED", (error as Error).message);
         }
@@ -294,7 +348,10 @@ export async function registerManagedFileTools(
             }),
           );
         } catch (error) {
-          return fail((error as { code?: string }).code ?? "SEARCH_FAILED", (error as Error).message);
+          return fail(
+            (error as { code?: string }).code ?? "SEARCH_FAILED",
+            (error as Error).message,
+          );
         }
       },
     );
