@@ -13,6 +13,15 @@ let branchListLoading = false;
 let branchListRemoteFailed = false;
 let branchOptionsKey = "";
 const extra = {
+  "Tünel işlemi": ["Tunnel process", "Tunnelprozess"],
+  "Yerel işlem hazır": ["Local process ready", "Lokaler Prozess bereit"],
+  "Başlatılıyor": ["Starting", "Wird gestartet"],
+  "Yerel kaynak kodu": ["Local source checkout", "Lokaler Quellcode"],
+  "Yerel Git güncel": ["Local Git is current", "Lokales Git ist aktuell"],
+  "Yerel commit": ["Local commit", "Lokaler Commit"],
+  "Kaynak kod kurulumu": ["Source checkout", "Quellcode-Installation"],
+  "Yönetilen kurulum": ["Managed installation", "Verwaltete Installation"],
+  "Kurulum türü bilinmiyor": ["Installation type unknown", "Installationstyp unbekannt"],
   "Okuma izni etkin, bitiş": ["Read grant active until", "Lesefreigabe aktiv bis"],
   "İptal etmek için bağlantıyı kesin": ["Disconnect to revoke", "Zum Widerrufen Verbindung trennen"],
   "Kesin zaman bilinmiyor": ["Exact time unknown", "Genaue Zeit unbekannt"],
@@ -695,6 +704,10 @@ function go(next) {
     }
   }
 }
+function paintStatus(id, status) {
+  const card = $(id);
+  if (card) card.dataset.status = status;
+}
 function statusView(current) {
   const grant = $("read-grant-status");
   const until = current.readGrantUntil;
@@ -713,11 +726,23 @@ function statusView(current) {
           : T("Kapalı");
   // Honest labels: broker PID running is never reported as live-connected.
   // The tunnel pill shows process state; live verification is disclaimed.
-  $("broker-state").textContent = current.running ? T("Süreç çalışıyor") : T("Kapalı");
-  $("broker-detail").textContent = current.running
-    ? T("İşlem başlatıldı, canlı bağlantı doğrulanmadı")
-    : T("Süreç durumu, canlı MCP doğrulaması değildir.");
+  const brokerStatus = current.running ? (current.ready ? "ok" : "warn") : "neutral";
+  const transportStatus = { running: "ok", starting: "warn", failed: "bad" }[transport] ?? "neutral";
+  paintStatus("broker-card", brokerStatus);
+  paintStatus("transport-card", transportStatus);
+  paintStatus("connection-pill", transportStatus);
+  paintStatus("pending-card", (current.pending ?? 0) > 0 ? "warn" : "ok");
+  $("broker-state").textContent = current.running
+    ? T(current.ready ? "Süreç çalışıyor" : "Başlatılıyor")
+    : T("Kapalı");
+  $("broker-detail").textContent = T(
+    current.ready ? "Yerel işlem hazır" : current.running ? "Başlatılıyor" : "Kapalı",
+  );
   $("transport-state").textContent = text;
+  const detail = $("transport-detail");
+  if (detail) detail.textContent = transport === "running"
+    ? T("İşlem başlatıldı, canlı bağlantı doğrulanmadı")
+    : text;
   $("connection-pill").textContent = text;
   $("pending-count").textContent = String(current.pending ?? 0);
   $("transport-message").textContent = [
@@ -1039,7 +1064,12 @@ function renderProduct(pu) {
   renderIntervalOptions();
   $("pu-autorestart").checked = pu.autoRestart === true;
   const channelText = T({ stable: "Kararlı", preview: "Önizleme", development: "Geliştirme" }[pu.channel] ?? pu.channel);
-  const parts = [`${pu.version} · ${channelText} · ${pu.installationKind}`];
+  const installationText = T({
+    "source-checkout": "Kaynak kod kurulumu",
+    managed: "Yönetilen kurulum",
+  }[pu.installationKind] ?? "Kurulum türü bilinmiyor");
+  const parts = [`${pu.version} · ${channelText} · ${installationText}`];
+  if (pu.localCheckoutCommit) parts.push(`${T("Yerel commit")}: ${pu.localCheckoutCommit.slice(0, 12)}`);
   if (pu.candidate) {
     parts.push(
       `${T("Aday")}: ${pu.candidate.tag || pu.candidate.commit.slice(0, 12)}${pu.candidate.downgrade ? " (downgrade)" : ""}`,
@@ -1048,6 +1078,7 @@ function renderProduct(pu) {
   if (pu.developmentObservation) {
     const observed = pu.developmentObservation;
     parts.push(`${T("Uzak commit")}: ${observed.commit.slice(0, 12)}`);
+    if (pu.localCheckoutCommit === observed.commit) parts.push(T("Yerel Git güncel"));
     parts.push(developmentCiText(observed));
   } else if (pu.checkFailed) {
     parts.push(productCheckReason(pu.checkFailed));

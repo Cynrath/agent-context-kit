@@ -918,3 +918,102 @@ body[data-sidebar="compact"] .sidebar-toggle::before {
     grid-column: auto;
   }
 }
+
+/* Semantic status surfaces: text and a status dot accompany color. */
+:root {
+  --status-ok: #12673d;
+  --status-ok-bg: #edf8f0;
+  --status-ok-line: #a3d5b3;
+  --status-warn: #82520a;
+  --status-warn-bg: #fff7e7;
+  --status-warn-line: #e5c689;
+  --status-bad: #a52740;
+  --status-bad-bg: #fff0f2;
+  --status-bad-line: #e5a6b0;
+  --status-neutral: #586575;
+}
+:root[data-theme="Dark"] {
+  --status-ok: #79e4a3;
+  --status-ok-bg: #142d22;
+  --status-ok-line: #356d4d;
+  --status-warn: #ffcf78;
+  --status-warn-bg: #302717;
+  --status-warn-line: #80602e;
+  --status-bad: #ff9cab;
+  --status-bad-bg: #351e28;
+  --status-bad-line: #824354;
+  --status-neutral: #b4bdc8;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="System"] {
+    --status-ok: #79e4a3;
+    --status-ok-bg: #142d22;
+    --status-ok-line: #356d4d;
+    --status-warn: #ffcf78;
+    --status-warn-bg: #302717;
+    --status-warn-line: #80602e;
+    --status-bad: #ff9cab;
+    --status-bad-bg: #351e28;
+    --status-bad-line: #824354;
+    --status-neutral: #b4bdc8;
+  }
+}
+.metric[data-status],
+.pill[data-status] {
+  --status-fg: var(--status-neutral);
+  --status-bg: var(--surface);
+  --status-line: var(--line);
+  background: var(--status-bg);
+  border: 1px solid var(--status-line);
+}
+.metric[data-status="ok"],
+.pill[data-status="ok"] {
+  --status-fg: var(--status-ok);
+  --status-bg: var(--status-ok-bg);
+  --status-line: var(--status-ok-line);
+}
+.metric[data-status="warn"],
+.pill[data-status="warn"] {
+  --status-fg: var(--status-warn);
+  --status-bg: var(--status-warn-bg);
+  --status-line: var(--status-warn-line);
+}
+.metric[data-status="bad"],
+.pill[data-status="bad"] {
+  --status-fg: var(--status-bad);
+  --status-bg: var(--status-bad-bg);
+  --status-line: var(--status-bad-line);
+}
+.metric[data-status] {
+  border-left: 4px solid var(--status-line);
+  min-height: 108px;
+}
+.metric[data-status] strong,
+.pill[data-status] {
+  color: var(--status-fg);
+}
+.metric[data-status] strong {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 22px;
+}
+.metric[data-status] strong::before,
+.pill[data-status]::before {
+  content: "";
+  display: inline-block;
+  flex: 0 0 8px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--status-fg);
+}
+.pill[data-status] {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.metric[data-status] span,
+.metric[data-status] small {
+  color: var(--text);
+}

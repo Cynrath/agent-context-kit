@@ -31,6 +31,7 @@ export interface ProductPanelSnapshot {
   } | null;
   checkFailed: string | null;
   developmentObservation?: DevelopmentObservation;
+  localCheckoutCommit?: string;
   lastCheck: { at: string; result: string } | null;
   lastResult: { state: string; at: string; version: string | null } | null;
   activeSlot: string | null;
@@ -60,13 +61,14 @@ export interface ProductPanelContext {
   restartHandoff: (slotId: string) => Promise<{ active: string }>;
   isBusy: () => boolean;
   markBusy: (busy: boolean) => void;
-  lastCandidate: { result: CheckResult } | null;
+  lastCandidate: { result: CheckResult; localCheckoutCommit?: string } | null;
   listBranches?: (remote: boolean) => Promise<DevelopmentBranches>;
+  readCheckoutCommit?: () => Promise<string | null>;
 }
 
 export async function buildProductSnapshot(
   controller: Pick<ProductController, "status">,
-  lastCandidate: { result: CheckResult } | null,
+  lastCandidate: { result: CheckResult; localCheckoutCommit?: string } | null,
   actionInFlight: boolean,
 ): Promise<ProductPanelSnapshot> {
   const status: ProductStatus = await controller.status();
@@ -87,6 +89,9 @@ export async function buildProductSnapshot(
         }
       : null,
     checkFailed: lastCandidate?.result.noGo ?? null,
+    ...(lastCandidate?.localCheckoutCommit
+      ? { localCheckoutCommit: lastCandidate.localCheckoutCommit }
+      : {}),
     ...(lastCandidate?.result.developmentObservation
       ? { developmentObservation: lastCandidate.result.developmentObservation }
       : {}),
@@ -130,12 +135,16 @@ export async function dispatchProductAction(
       try {
         const allowDowngrade = input["allowDowngrade"] === true;
         const result = await ctx.controller.check({ allowDowngrade });
-        ctx.lastCandidate = { result };
+        const localCheckoutCommit = result.developmentObservation
+          ? await ctx.readCheckoutCommit?.().catch(() => null)
+          : null;
+        ctx.lastCandidate = { result, ...(localCheckoutCommit ? { localCheckoutCommit } : {}) };
         if (result.developmentObservation) {
           return {
             ok: true,
             developmentObservation: result.developmentObservation,
             activationBlocked: true,
+            ...(localCheckoutCommit ? { localCheckoutCommit } : {}),
           };
         }
         if (result.noGo || !result.candidate) {

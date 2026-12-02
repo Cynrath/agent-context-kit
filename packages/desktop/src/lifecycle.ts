@@ -1883,14 +1883,23 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
     return { active: result.active };
   }
 
+  const productCheckoutDir = async (): Promise<string | null> => {
+    const root = await resolveEnclosingProductRoot(process.argv[1] ?? "");
+    const git = root ? await lstat(path.join(root, ".git")).catch(() => null) : null;
+    return git && !git.isSymbolicLink() && (git.isDirectory() || git.isFile()) ? root : null;
+  };
   const productCtx: ProductPanelContext = {
     controller: productController,
     listBranches: async (remote) => {
-      const root = await resolveEnclosingProductRoot(process.argv[1] ?? "");
-      const git = root ? await lstat(path.join(root, ".git")).catch(() => null) : null;
-      const checkoutDir =
-        git && !git.isSymbolicLink() && (git.isDirectory() || git.isFile()) ? root : null;
+      const checkoutDir = await productCheckoutDir();
       return listDevelopmentBranches(runGit, { stateDir: p.stateDir, checkoutDir, remote });
+    },
+    readCheckoutCommit: async () => {
+      const dir = await productCheckoutDir();
+      if (!dir) return null;
+      const result = await runGit({ dir, args: ["rev-parse", "HEAD"], timeoutMs: 5000 });
+      const sha = result.stdout.trim();
+      return result.code === 0 && /^[a-f0-9]{40}$/.test(sha) ? sha : null;
     },
     quiescence: productQuiescence,
     restartHandoff,

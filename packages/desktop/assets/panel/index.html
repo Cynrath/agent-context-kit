@@ -38,13 +38,13 @@
       <div id="content" hidden>
         <section id="page-settings" class="page">
           <div class="metrics">
-            <article class="metric"><span data-t="Yerel broker işlemi">Local broker process</span><strong id="broker-state">—</strong><small id="broker-detail" data-t="Süreç durumu, canlı MCP doğrulaması değildir.">Process state is not live MCP verification.</small></article>
-            <article class="metric"><span data-t="Tünel bağlantısı">Tunnel connection</span><strong id="transport-state">—</strong><small data-t="Süreç çalışıyor, canlı bağlantı demek değildir.">Process running does not mean live-connected.</small></article>
-            <article class="metric"><span data-t="Bekleyen onaylar">Pending approvals</span><strong id="pending-count">0</strong><small data-t="Onaylar yerel güvenlik penceresinde verilir.">Approve in the native security window.</small></article>
+            <article class="metric" id="broker-card" data-status="neutral"><span data-t="Yerel broker işlemi">Local broker process</span><strong id="broker-state">—</strong><small id="broker-detail">—</small></article>
+            <article class="metric" id="transport-card" data-status="neutral"><span data-t="Tünel işlemi">Tunnel connection</span><strong id="transport-state">—</strong><small id="transport-detail" data-t="Süreç çalışıyor, canlı bağlantı demek değildir.">Process running does not mean live-connected.</small></article>
+            <article class="metric" id="pending-card" data-status="neutral"><span data-t="Bekleyen onaylar">Pending approvals</span><strong id="pending-count">0</strong><small data-t="Onaylar yerel güvenlik penceresinde verilir.">Approve in the native security window.</small></article>
           </div>
           <article class="card">
             <div class="card-head"><div><h2 data-t="Yerel broker işlemi">Local broker process</h2><p data-t="Yerel broker sürecini başlatın veya durdurun. Süreç durumu canlı bağlantı demek değildir.">Start or stop the local broker process. Process state is not a live-connection claim.</p></div></div>
-            <div class="actions"><button type="button" id="start" class="secondary" data-t="Broker sürecini başlat">Start broker process</button><button type="button" id="stop" class="secondary" data-t="Broker sürecini durdur">Stop broker process</button></div>
+            <div class="actions"><button type="button" id="start" class="positive" data-t="Broker sürecini başlat">Start broker process</button><button type="button" id="stop" class="danger" data-t="Broker sürecini durdur">Stop broker process</button></div>
           </article>
           <article class="card">
             <div class="card-head"><div><h2>Secure MCP Tunnel</h2><p data-t="Bağlantı yalnızca açık onay ile başlatılır.">Connection is explicitly opt-in.</p></div><span id="connection-pill" class="pill">—</span></div>

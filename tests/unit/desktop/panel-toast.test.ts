@@ -401,6 +401,8 @@ describe("Phase-1 panel simplification: transient toast + single-connect", () =>
     });
     expect(byId.get("connect")?.disabled).toBe(false);
     expect(byId.get("disconnect")?.disabled).toBe(true);
+    expect(byId.get("broker-card")?.dataset.status).toBe("ok");
+    expect(byId.get("transport-card")?.dataset.status).toBe("neutral");
     // Active tunnel: connect disabled, disconnect enabled (no double-start).
     hook.statusView({
       running: true,
@@ -417,6 +419,7 @@ describe("Phase-1 panel simplification: transient toast + single-connect", () =>
     // Honest pill: process state, never a live-connected claim.
     // Sandbox locale defaults to en (no state), so T() returns English.
     expect(byId.get("connection-pill")?.textContent).toBe("Process running");
+    expect(byId.get("transport-card")?.dataset.status).toBe("ok");
     expect(byId.get("broker-state")?.textContent).toBe("Process running");
     hook.clearToasts();
   });
