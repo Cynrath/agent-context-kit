@@ -36,6 +36,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { access, constants, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
+import { MAX_AUTO_READ_GRANT_MS } from "@cynrath/ackit-local-tools";
 
 export type TunnelState = "stopped" | "starting" | "running" | "failed";
 
@@ -208,11 +209,13 @@ export async function connectTunnel(options: TunnelConnectOptions): Promise<Tunn
     if (options.enableSearch === true) childEnv["ACKIT_LOCAL_ENABLE_SEARCH"] = "1";
     const expires = options.readGrantUntil;
     const now = Date.now();
+    // Bounded by the shared policy constant (15-minute / 1-hour / 24-hour
+    // presets); anything beyond fails closed (flag not set).
     if (
       expires !== undefined &&
       Number.isSafeInteger(expires) &&
       expires > now &&
-      expires <= now + 30 * 60_000
+      expires <= now + MAX_AUTO_READ_GRANT_MS
     ) {
       childEnv["ACKIT_LOCAL_AUTO_READ_UNTIL"] = String(expires);
     }

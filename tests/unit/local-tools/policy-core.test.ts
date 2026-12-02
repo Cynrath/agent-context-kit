@@ -260,6 +260,38 @@ describe("ackit local-tools policy core (isolated)", () => {
     consent3.mockRestore();
   });
 
+  it("timed read grants cover the 15-minute, 1-hour, and 24-hour presets", async () => {
+    const { saveAccess } = await import("../../../packages/local-tools/src/policy/settings.js");
+    const env = envFor(dir, {}, fakeAppData);
+    const approval = path.join(dir, "approval-timed");
+    await mkdir(approval);
+    await writeFile(path.join(approval, "active"), "ok");
+    await saveAccess(env, {
+      version: 1,
+      unknown: "ask",
+      workspaces: [dir],
+      external_approval: true,
+    });
+    env["ACKIT_LOCAL_MANAGED"] = "1";
+    env["ACKIT_LOCAL_TUNNEL_SESSION"] = "1";
+    env["ACKIT_LOCAL_APPROVAL_DIR"] = approval;
+    const core = await LocalCore.open(env);
+    const file = path.join(dir, "timed.txt");
+    await writeFile(file, "fictional");
+    // 15 minutes, 1 hour, and just under 24 hours all authorize.
+    for (const ms of [15 * 60_000, 60 * 60_000, 24 * 60 * 60_000 - 1000]) {
+      env["ACKIT_LOCAL_AUTO_READ_UNTIL"] = String(Date.now() + ms);
+      await expect(core.authorize("READ FILE", file, "fixture")).resolves.toBeUndefined();
+    }
+    // Beyond 24 hours fails closed (falls through to consent, which denies).
+    const consent = vi.spyOn(core, "consent").mockResolvedValue("deny");
+    env["ACKIT_LOCAL_AUTO_READ_UNTIL"] = String(Date.now() + 25 * 60 * 60_000);
+    await expect(core.authorize("READ FILE", file, "fixture")).rejects.toThrow("APPROVAL_DENIED");
+    expect(consent).toHaveBeenCalledTimes(1);
+    consent.mockRestore();
+    delete env["ACKIT_LOCAL_AUTO_READ_UNTIL"];
+  });
+
   it("authorize fails closed without an active approval broker", async () => {
     const core = await LocalCore.open(envFor(dir, {}, fakeAppData));
     const target = path.join(dir, "ask.txt");

@@ -264,6 +264,63 @@ describe("ackit desktop secure tunnel adapter (explicit opt-in)", () => {
     await handle2.stop();
   });
 
+  it("bounds explicit timed read grants to the shared 24-hour maximum", async () => {
+    const { writeFile, chmod } = await import("node:fs/promises");
+    const exe = clientExe();
+    await writeFile(exe, "fixture");
+    try {
+      await chmod(exe, 0o755);
+    } catch {
+      // Windows ACLs ignore POSIX modes.
+    }
+    const seen: { options: { env: NodeJS.ProcessEnv } }[] = [];
+    const child = new FakeTunnelChild();
+    const hour = Date.now() + 60 * 60_000;
+    const handle = await connectTunnel({
+      cwd: dir,
+      profile: "local-readonly",
+      mcpCommand: { node: process.execPath, entry: path.join(dir, "mcp.js") },
+      root: path.join(dir, "proj"),
+      approvalDir: path.join(dir, "approval"),
+      localStateDir: path.join(dir, "policy"),
+      readGrantUntil: hour,
+      env: { LOCAL_MCP_TUNNEL_CLIENT: exe },
+      spawnFn: ((runExe: string, args: string[], options: { env: NodeJS.ProcessEnv }) => {
+        void runExe;
+        void args;
+        seen.push({ options });
+        return child;
+      }) as never,
+      report: () => {},
+    });
+    expect(await handle.whenReady).toBe("running");
+    expect(seen[0]?.options.env["ACKIT_LOCAL_AUTO_READ_UNTIL"]).toBe(String(hour));
+    await handle.stop();
+    // Beyond 24 hours the flag is dropped fail-closed (never propagated).
+    const seen2: { options: { env: NodeJS.ProcessEnv } }[] = [];
+    const child2 = new FakeTunnelChild();
+    const handle2 = await connectTunnel({
+      cwd: dir,
+      profile: "local-readonly",
+      mcpCommand: { node: process.execPath, entry: path.join(dir, "mcp.js") },
+      root: path.join(dir, "proj"),
+      approvalDir: path.join(dir, "approval"),
+      localStateDir: path.join(dir, "policy"),
+      readGrantUntil: Date.now() + 25 * 60 * 60_000,
+      env: { LOCAL_MCP_TUNNEL_CLIENT: exe },
+      spawnFn: ((runExe: string, args: string[], options: { env: NodeJS.ProcessEnv }) => {
+        void runExe;
+        void args;
+        seen2.push({ options });
+        return child2;
+      }) as never,
+      report: () => {},
+    });
+    expect(await handle2.whenReady).toBe("running");
+    expect(seen2[0]?.options.env["ACKIT_LOCAL_AUTO_READ_UNTIL"]).toBeUndefined();
+    await handle2.stop();
+  });
+
   it("validates credential shape and classifies only redacted diagnostics", () => {
     expect(validTunnelCredential("")).toBe(false);
     expect(validTunnelCredential("not a credential")).toBe(false);

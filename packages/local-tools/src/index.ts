@@ -24,6 +24,7 @@ export {
   keys,
   LocalCore,
   localFlag,
+  MAX_AUTO_READ_GRANT_MS,
   MAX_DOC,
   MAX_TEXT,
   noLinks,

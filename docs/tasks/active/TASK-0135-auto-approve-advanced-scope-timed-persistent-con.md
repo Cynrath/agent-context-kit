@@ -143,3 +143,16 @@ Evidence: `policy-core` 9/9 (new session-grant test: no re-prompt in scope,
 out-of-scope op re-asks, revoke immediate, session death fail-closed),
 `tunnel` 9/9 (new session-flag propagation + absent-by-default tests).
 `pnpm lint` / `format:check` green; `tsc` (local-tools, desktop) clean.
+
+Phase 1b landed 2026-12-02 (same HEAD line): timed-grant duration presets.
+Shared bound `MAX_AUTO_READ_GRANT_MS = 24h` (exported from
+`@cynrath/ackit-local-tools`, mirrored by the tunnel adapter; the resident
+keeps issuing its 30-minute P0 default unchanged) covering the 15-minute /
+1-hour / 24-hour presets; beyond-24h timestamps fail closed (flag never
+propagated). Process note: cross-package imports resolve via built `dist`,
+so `pnpm build` must precede focused tests after export changes (first run
+failed only on the stale dist, green after rebuild — no product change
+between runs).
+Evidence: `policy-core` 10/10 (new 15m/1h/24h authorize + 25h refusal test),
+`tunnel` 10/10 (new 1h propagation + 25h drop test). `pnpm lint` /
+`format:check` green; `tsc` clean.

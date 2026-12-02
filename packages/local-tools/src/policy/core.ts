@@ -47,6 +47,16 @@ export const sensitivePattern =
 export const MAX_TEXT = 100_000;
 export const MAX_DOC = 20 * 1024 * 1024;
 
+/**
+ * Upper bound for an explicit session read grant timestamp
+ * (`ACKIT_LOCAL_AUTO_READ_UNTIL`). Covers the 15-minute / 1-hour / 24-hour
+ * duration presets (TASK-0135): the grant is always an explicit opt-in with
+ * per-operation revalidation, never ambient. The resident keeps issuing its
+ * 30-minute default; longer presets arrive only through explicit caller
+ * options (tunnel/panel) and fail closed beyond this bound.
+ */
+export const MAX_AUTO_READ_GRANT_MS = 24 * 60 * 60_000;
+
 export const BLOCKED_DIRS = new Set(
   "node_modules __pycache__ secrets credentials private vendor dist build".split(" "),
 );
@@ -656,8 +666,10 @@ export class LocalCore {
 
   /**
    * Session vs timed grant kind for read auto-approval (TASK-0135 Phase 1).
-   * `timed` = explicit `ACKIT_LOCAL_AUTO_READ_UNTIL` timestamp (≤30m, set by
-   * the tunnel adapter from an explicit caller arg, never by MCP).
+   * `timed` = explicit `ACKIT_LOCAL_AUTO_READ_UNTIL` timestamp (bounded by
+   * `MAX_AUTO_READ_GRANT_MS`, covering the 15-minute / 1-hour / 24-hour
+   * presets; set by the tunnel adapter from an explicit caller arg, never by
+   * MCP).
    * `session` = explicit `ACKIT_LOCAL_AUTO_READ_SESSION=1` (set by the tunnel
    * adapter from an explicit caller opt-in or a recorded explicit session
    * consent, never by MCP); dies with the session/restart via requireSession
@@ -675,7 +687,8 @@ export class LocalCore {
     const session = this.env["ACKIT_LOCAL_AUTO_READ_SESSION"] === "1";
     const expires = Number(this.env["ACKIT_LOCAL_AUTO_READ_UNTIL"]);
     const now = Date.now();
-    const timed = Number.isSafeInteger(expires) && expires > now && expires <= now + 30 * 60_000;
+    const timed =
+      Number.isSafeInteger(expires) && expires > now && expires <= now + MAX_AUTO_READ_GRANT_MS;
     if (!session && !timed) return null;
     // Re-read authorization on every automatic operation. A grant never
     // survives revocation of its exact selected workspace or explicit deny.
