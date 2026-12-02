@@ -33,6 +33,12 @@ export interface ObservedReleaseLike {
 }
 
 export interface CheckResultLike {
+  developmentObservation?: {
+    branch: string;
+    commit: string;
+    ciStatus: "success" | "failure" | "queued" | "unknown" | "missing";
+    rateLimited: boolean;
+  };
   candidate: ProductCandidateLike | null;
   release: ObservedReleaseLike | null;
   downgrade: boolean;
