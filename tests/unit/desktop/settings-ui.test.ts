@@ -55,6 +55,11 @@ describe("ackit desktop native settings UI", () => {
   let stateDir = "";
   let localEnv: NodeJS.ProcessEnv;
 
+  // Turkish-pinned env for tests asserting localized Turkish report text.
+  // Without it the suite follows the host OS language and fails on non-TR
+  // hosts. Stored-pref tests (e.g. explicit "de") keep using localEnv.
+  const trEnv = (): NodeJS.ProcessEnv => ({ ...localEnv, ACKIT_DESKTOP_UI_LANGUAGE: "tr" });
+
   beforeEach(async () => {
     dir = await mkdtemp(path.join(tmpdir(), "ackit-settings-ui-"));
     stateDir = path.join(dir, "state");
@@ -390,7 +395,7 @@ describe("ackit desktop native settings UI", () => {
     expect(
       launchSettingsForm({
         paths,
-        env: localEnv,
+        env: trEnv(),
         platform: "win32",
         exe: "settings-test-fixture.exe",
         isGuiExecutable: () => true,
@@ -408,7 +413,7 @@ describe("ackit desktop native settings UI", () => {
     expect(
       launchSettingsForm({
         paths,
-        env: localEnv,
+        env: trEnv(),
         platform: "win32",
         exe: "settings-test-fixture.exe",
         isGuiExecutable: () => true,
@@ -436,7 +441,7 @@ describe("ackit desktop native settings UI", () => {
     const first = new FakeChild();
     launchSettingsForm({
       paths,
-      env: localEnv,
+      env: trEnv(),
       platform: "win32",
       exe: "settings-test-fixture.exe",
       isGuiExecutable: () => true,
@@ -455,7 +460,7 @@ describe("ackit desktop native settings UI", () => {
     const second = new FakeChild();
     launchSettingsForm({
       paths,
-      env: localEnv,
+      env: trEnv(),
       platform: "win32",
       exe: "settings-test-fixture.exe",
       isGuiExecutable: () => true,
@@ -493,7 +498,7 @@ describe("ackit desktop native settings UI", () => {
       expect(
         launchSettingsForm({
           paths,
-          env: localEnv,
+          env: trEnv(),
           platform: "win32",
           exe: "settings-test-fixture.exe",
           isGuiExecutable: () => true,
@@ -512,7 +517,7 @@ describe("ackit desktop native settings UI", () => {
         expect(
           launchSettingsForm({
             paths,
-            env: localEnv,
+            env: trEnv(),
             platform: "win32",
             exe: "settings-test-fixture.exe",
             isGuiExecutable: () => true,
@@ -1087,7 +1092,7 @@ describe("ackit desktop native settings UI", () => {
     const first = new FakeChild();
     launchSettingsForm({
       paths,
-      env: localEnv,
+      env: trEnv(),
       platform: "win32",
       exe: "settings-test-fixture.exe",
       isGuiExecutable: () => true,
@@ -1106,7 +1111,7 @@ describe("ackit desktop native settings UI", () => {
     expect(
       launchSettingsForm({
         paths,
-        env: localEnv,
+        env: trEnv(),
         platform: "win32",
         exe: "settings-test-fixture.exe",
         isGuiExecutable: () => true,

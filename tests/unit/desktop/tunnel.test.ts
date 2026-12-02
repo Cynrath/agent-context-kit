@@ -32,6 +32,11 @@ describe("ackit desktop secure tunnel adapter (explicit opt-in)", () => {
   afterEach(async () => {
     await rm(dir, { recursive: true, force: true });
   });
+  // Fixture client name must match the platform's expected binary name
+  // (`tunnel-client` vs `tunnel-client.exe`); the locate tests below pass an
+  // explicit platform instead.
+  const clientExe = (): string =>
+    path.join(dir, process.platform === "win32" ? "tunnel-client.exe" : "tunnel-client");
 
   it("resolves nothing without executing when the client is absent", async () => {
     const emptyEnv = { PATH: dir, HOME: dir, USERPROFILE: dir, SYSTEMROOT: "C:\\Windows" };
@@ -85,7 +90,7 @@ describe("ackit desktop secure tunnel adapter (explicit opt-in)", () => {
 
   it("spawns the exact reference argv and answers running, then stops owned-only", async () => {
     const { writeFile, chmod } = await import("node:fs/promises");
-    const exe = path.join(dir, "tunnel-client.exe");
+    const exe = clientExe();
     await writeFile(exe, "fixture");
     try {
       await chmod(exe, 0o755);
@@ -144,7 +149,7 @@ describe("ackit desktop secure tunnel adapter (explicit opt-in)", () => {
 
   it("passes an explicit key only to the child env and never to reports", async () => {
     const { writeFile, chmod } = await import("node:fs/promises");
-    const exe = path.join(dir, "tunnel-client.exe");
+    const exe = clientExe();
     await writeFile(exe, "fixture");
     try {
       await chmod(exe, 0o755);
@@ -176,7 +181,7 @@ describe("ackit desktop secure tunnel adapter (explicit opt-in)", () => {
 
   it("never retains tunnel output and reports exits with fixed strings", async () => {
     const { writeFile, chmod } = await import("node:fs/promises");
-    const exe = path.join(dir, "tunnel-client.exe");
+    const exe = clientExe();
     await writeFile(exe, "fixture");
     try {
       await chmod(exe, 0o755);
@@ -213,7 +218,7 @@ describe("ackit desktop secure tunnel adapter (explicit opt-in)", () => {
 
   it("rejects quoted executable paths instead of building shell text", async () => {
     const { writeFile, chmod } = await import("node:fs/promises");
-    const exe = path.join(dir, "tunnel-client.exe");
+    const exe = clientExe();
     await writeFile(exe, "fixture");
     try {
       await chmod(exe, 0o755);

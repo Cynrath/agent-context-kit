@@ -70,6 +70,15 @@ function fakeTransport(
   };
 }
 
+// Fixture artifacts must name the HOST platform: the engine resolves
+// candidates for process.platform/process.arch, so hardcoded win32/x64
+// fixtures can never match on Linux/macOS runners.
+const HOST_OS = process.platform;
+const HOST_ARCH = process.arch;
+function hostAsset(version: string): { name: string; os: string; arch: string } {
+  return { name: `ackit-${version}-${HOST_OS}-${HOST_ARCH}.tar.gz`, os: HOST_OS, arch: HOST_ARCH };
+}
+
 describe("product-update controller (one lock, journaled, fail-closed)", () => {
   let dir = "";
   beforeEach(async () => {
@@ -82,9 +91,7 @@ describe("product-update controller (one lock, journaled, fail-closed)", () => {
   it("resolves a stable candidate from release metadata", async () => {
     const transport = fakeTransport([
       release({
-        assets: [
-          { name: "ackit-0.5.6-win32-x64.tar.gz", os: "win32", arch: "x64", size: 10, url: "u" },
-        ],
+        assets: [{ ...hostAsset("0.5.6"), size: 10, url: "u" }],
       }),
     ]);
     const ctrl = new ProductController({ stateDir: dir, version: "0.5.5", transport });
@@ -136,9 +143,7 @@ describe("product-update controller (one lock, journaled, fail-closed)", () => {
       release({
         tag: "v0.5.4",
         commit: "b".repeat(40),
-        assets: [
-          { name: "ackit-0.5.4-win32-x64.tar.gz", os: "win32", arch: "x64", size: 10, url: "u" },
-        ],
+        assets: [{ ...hostAsset("0.5.4"), size: 10, url: "u" }],
       }),
     ]);
     const ctrl = new ProductController({ stateDir: dir, version: "0.5.5", transport });
@@ -155,10 +160,10 @@ describe("product-update controller (one lock, journaled, fail-closed)", () => {
       commit: "a".repeat(40),
       tag: "v0.5.6",
       channel: "stable",
-      os: "win32",
-      arch: "x64",
+      os: HOST_OS,
+      arch: HOST_ARCH,
       minimumRuntime: "node>=22",
-      artifactFilename: "ackit-0.5.6-win32-x64.tar.gz",
+      artifactFilename: `ackit-0.5.6-${HOST_OS}-${HOST_ARCH}.tar.gz`,
       artifactSize: payload.length,
       artifactDigest: sha256Hex(payload),
       components: { cli: "0.5.6", desktop: "0.5.6", mcp: "0.5.6", helper: "0.5.6" },
@@ -169,15 +174,15 @@ describe("product-update controller (one lock, journaled, fail-closed)", () => {
       assets: [
         {
           name: "ackit-manifest.json",
-          os: "win32",
-          arch: "x64",
+          os: HOST_OS,
+          arch: HOST_ARCH,
           size: manifestBytes.length,
           url: "manifest-url",
         },
         {
-          name: "ackit-0.5.6-win32-x64.tar.gz",
-          os: "win32",
-          arch: "x64",
+          name: `ackit-0.5.6-${HOST_OS}-${HOST_ARCH}.tar.gz`,
+          os: HOST_OS,
+          arch: HOST_ARCH,
           size: payload.length,
           url: "payload-url",
         },

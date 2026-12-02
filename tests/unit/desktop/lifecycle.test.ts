@@ -17,6 +17,13 @@ import {
 } from "../../../packages/desktop/src/lifecycle.js";
 import { currentNativeDigest } from "../../../packages/desktop/src/native-build.js";
 
+// Fixture client name must match the platform's expected binary name
+// (`tunnel-client` vs `tunnel-client.exe`); otherwise locateTunnelClient
+// honestly reports it absent on non-Windows hosts.
+function fixtureTunnelClient(dir: string): string {
+  return path.join(dir, process.platform === "win32" ? "tunnel-client.exe" : "tunnel-client");
+}
+
 describe("ackit desktop lifecycle (isolated state, owned processes only)", () => {
   let dir = "";
   let stateDir = "";
@@ -471,7 +478,7 @@ describe("ackit desktop lifecycle (isolated state, owned processes only)", () =>
         return true;
       }
     }
-    const exe = path.join(dir, "tunnel-client.exe");
+    const exe = fixtureTunnelClient(dir);
     await writeFile(exe, "fixture");
     const fakeEnv = {
       ...process.env,
@@ -544,7 +551,7 @@ describe("ackit desktop lifecycle (isolated state, owned processes only)", () =>
         return true;
       }
     }
-    const exe = path.join(dir, "tunnel-client.exe");
+    const exe = fixtureTunnelClient(dir);
     await writeFile(exe, "fixture");
     const fakeEnv = {
       ...process.env,
@@ -606,7 +613,7 @@ describe("ackit desktop lifecycle (isolated state, owned processes only)", () =>
         return true;
       }
     }
-    const exe = path.join(dir, "tunnel-client.exe");
+    const exe = fixtureTunnelClient(dir);
     await writeFile(exe, "fixture");
     const fakeEnv = {
       ...process.env,
