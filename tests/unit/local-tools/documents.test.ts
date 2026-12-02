@@ -6,16 +6,20 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   createDocx,
   createPdfGated,
+  createPptx,
   createWorkbookGated,
   editDocxGated,
+  editPptxGated,
   extractPdfText,
   LocalCore,
   outlineDocx,
+  outlinePptx,
   PolicyFault,
   readPdfMeta,
   readWorkbook,
   withHeaderFooterParts,
   writeDocxGated,
+  writePptxGated,
 } from "../../../packages/local-tools/src/index.js";
 
 function scratchRoot(): string {
@@ -208,6 +212,134 @@ describe("ackit local-tools documents (isolated, fictional)", () => {
     expect(edited.part).toBe("word/header4.xml");
     const after = outlineDocx(await readFile(path.join(root, "examples/sections.docx")));
     expect(after.headersFooters.some((h) => h.text.includes("header revised"))).toBe(true);
+  });
+
+  it("creates, outlines and edits a fictional PPTX, preserving originals on failure", async () => {
+    const core = await LocalCore.open(envFor(root, approval, state));
+    const content = createPptx({
+      title: "Quarterly Garden Review",
+      slides: [
+        ["North beds yielded 42 crates", "Rainfall was 31 mm"],
+        ["South beds plan", "Order seeds"],
+      ],
+    });
+    const created = await writePptxGated(core, "examples/review.pptx", content, null);
+    expect(created.sha256).toHaveLength(64);
+    const abs = path.join(root, "examples/review.pptx");
+    const outline = outlinePptx(await readFile(abs));
+    expect(outline.slides).toBe(2);
+    expect(outline.slideTexts[0]).toContain("North beds");
+    expect(outline.slideTexts[1]).toContain("Order seeds");
+    expect(outline.bodyText).toContain("Quarterly Garden Review");
+    // Re-open proves ZIP integrity; PK magic, no raw-text container.
+    expect((await readFile(abs)).subarray(0, 2).toString("ascii")).toBe("PK");
+
+    const edited = await editPptxGated(core, "examples/review.pptx", {
+      oldString: "North beds",
+      newString: "East beds",
+      expectedReplacements: 1,
+    });
+    expect(edited.part).toBe("ppt/slides/slide1.xml");
+    const afterOutline = outlinePptx(await readFile(abs));
+    expect(afterOutline.slideTexts[0]).toContain("East beds");
+
+    // Failed overwrite (wrong expected count) preserves the original bytes.
+    const doomed = await readFile(abs);
+    await expect(
+      editPptxGated(core, "examples/review.pptx", {
+        oldString: "East beds",
+        newString: "West beds",
+        expectedReplacements: 5,
+      }),
+    ).rejects.toThrow(/Expected 5 occurrence/);
+    expect((await readFile(abs)).equals(doomed)).toBe(true);
+  });
+
+  it("refuses malformed, oversized and out-of-contract PPTX inputs", async () => {
+    const core = await LocalCore.open(envFor(root, approval, state));
+    expect(() => outlinePptx(Buffer.from("not a zip"))).toThrow(/Invalid PPTX/);
+    expect(() => outlinePptx(createPptx({ title: "T", slides: [[]] }))).not.toThrow();
+    // No slide parts at all: a ZIP that is not a presentation fails closed.
+    // Built by hand (stored entries, node:zlib CRC) so the test never
+    // depends on a ZIP library outside the product code.
+    const { crc32 } = await import("node:zlib");
+    const storedZip = (files: Array<{ name: string; data: string }>): Buffer => {
+      const chunks: Buffer[] = [];
+      const central: Buffer[] = [];
+      let offset = 0;
+      for (const f of files) {
+        const name = Buffer.from(f.name, "utf8");
+        const data = Buffer.from(f.data, "utf8");
+        const crc = crc32(data);
+        const local = Buffer.alloc(30 + name.length);
+        local.writeUInt32LE(0x04034b50, 0);
+        local.writeUInt16LE(20, 4);
+        local.writeUInt16LE(0, 6);
+        local.writeUInt16LE(0, 8);
+        local.writeUInt16LE(0, 10);
+        local.writeUInt16LE(0, 12);
+        local.writeUInt32LE(crc >>> 0, 14);
+        local.writeUInt32LE(data.length, 18);
+        local.writeUInt32LE(data.length, 22);
+        local.writeUInt16LE(name.length, 26);
+        local.writeUInt16LE(0, 28);
+        name.copy(local, 30);
+        const cd = Buffer.alloc(46 + name.length);
+        cd.writeUInt32LE(0x02014b50, 0);
+        cd.writeUInt16LE(20, 4);
+        cd.writeUInt16LE(20, 6);
+        cd.writeUInt16LE(0, 8);
+        cd.writeUInt16LE(0, 10);
+        cd.writeUInt16LE(0, 12);
+        cd.writeUInt16LE(0, 14);
+        cd.writeUInt32LE(crc >>> 0, 16);
+        cd.writeUInt32LE(data.length, 20);
+        cd.writeUInt32LE(data.length, 24);
+        cd.writeUInt16LE(name.length, 28);
+        cd.writeUInt16LE(0, 30);
+        cd.writeUInt16LE(0, 32);
+        cd.writeUInt16LE(0, 34);
+        cd.writeUInt16LE(0, 36);
+        cd.writeUInt32LE(0, 38);
+        cd.writeUInt32LE(offset, 42);
+        name.copy(cd, 46);
+        chunks.push(local, data);
+        central.push(cd);
+        offset += local.length + data.length;
+      }
+      const cdStart = offset;
+      const cdSize = central.reduce((n, b) => n + b.length, 0);
+      const end = Buffer.alloc(22);
+      end.writeUInt32LE(0x06054b50, 0);
+      end.writeUInt16LE(0, 4);
+      end.writeUInt16LE(0, 6);
+      end.writeUInt16LE(central.length, 8);
+      end.writeUInt16LE(central.length, 10);
+      end.writeUInt32LE(cdSize, 12);
+      end.writeUInt32LE(cdStart, 16);
+      end.writeUInt16LE(0, 20);
+      return Buffer.concat([...chunks, ...central, end]);
+    };
+    const noSlides = storedZip([
+      { name: "[Content_Types].xml", data: "<Types/>" },
+      { name: "ppt/presentation.xml", data: "<p:presentation/>" },
+    ]);
+    expect(() => outlinePptx(noSlides)).toThrow(/no slide parts/);
+    // Bounds enforced before approval, not after.
+    expect(() => createPptx({ title: "", slides: [["x"]] })).toThrow(PolicyFault);
+    expect(() => createPptx({ title: "T", slides: [] })).toThrow(PolicyFault);
+    expect(() => createPptx({ title: "T", slides: [new Array(201).fill("b")] })).toThrow(
+      PolicyFault,
+    );
+    // Digest mismatch on write fails before approval is consumed.
+    await expect(
+      writePptxGated(
+        core,
+        "examples/refused.pptx",
+        createPptx({ title: "T", slides: [["x"]] }),
+        "0".repeat(64),
+      ),
+    ).rejects.toThrow();
   });
 
   it("creates and reads a fictional PDF with renderer network guard", async () => {

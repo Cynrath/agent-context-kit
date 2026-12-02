@@ -130,7 +130,7 @@ describe("managed document tools over real SDK transport (isolated, fictional)",
     await rm(approval, { recursive: true, force: true }).catch(() => undefined);
   });
 
-  it("advertises 43 tools and round-trips fictional XLSX/DOCX/PDF/TXT", async () => {
+  it("advertises 45 tools and round-trips fictional XLSX/DOCX/PDF/PPTX/TXT", async () => {
     const { server } = await createAckitMcpServer(repo);
     const [clientT, serverT] = InMemoryTransport.createLinkedPair();
     const client = new Client({ name: "t", version: "0" }, { capabilities: {} });
@@ -138,8 +138,8 @@ describe("managed document tools over real SDK transport (isolated, fictional)",
     try {
       const list = await client.listTools();
       const names = list.tools.map((t) => t.name).sort();
-      // 22 project + 3 workflow/task + 7 document/text + 5 file/search + 6 process.
-      expect(names).toHaveLength(43);
+      // 22 project + 3 workflow/task + 9 document/text + 5 file/search + 6 process.
+      expect(names).toHaveLength(45);
       for (const name of [
         "ackit_text_read",
         "ackit_text_write",
@@ -147,7 +147,9 @@ describe("managed document tools over real SDK transport (isolated, fictional)",
         "ackit_doc_write_xlsx",
         "ackit_doc_write_docx",
         "ackit_doc_write_pdf",
+        "ackit_doc_write_pptx",
         "ackit_doc_edit_docx",
+        "ackit_doc_edit_pptx",
       ]) {
         expect(names).toContain(name);
       }
@@ -210,6 +212,43 @@ describe("managed document tools over real SDK transport (isolated, fictional)",
       );
       expect(edit.error).toBeUndefined();
       expect(edit.data?.["part"]).toBe("word/document.xml");
+
+      const pptx = parse(
+        (await client.callTool({
+          name: "ackit_doc_write_pptx",
+          arguments: {
+            path: "examples/review.pptx",
+            title: "Garden Review",
+            slides: [["North beds yielded 42 crates", "Rainfall was 31 mm"], ["South beds plan"]],
+            expectedSha256: null,
+          },
+        })) as TextResult,
+      );
+      expect(pptx.error).toBeUndefined();
+      expect(pptx.data?.["sha256"]).toMatch(/^[a-f0-9]{64}$/);
+
+      const pptxRead = parse(
+        (await client.callTool({
+          name: "ackit_doc_read",
+          arguments: { path: "examples/review.pptx" },
+        })) as TextResult,
+      );
+      expect(pptxRead.error).toBeUndefined();
+      expect(JSON.stringify(pptxRead.data)).toContain("North beds");
+
+      const pptxEdit = parse(
+        (await client.callTool({
+          name: "ackit_doc_edit_pptx",
+          arguments: {
+            path: "examples/review.pptx",
+            oldString: "North beds",
+            newString: "East beds",
+            expectedReplacements: 1,
+          },
+        })) as TextResult,
+      );
+      expect(pptxEdit.error).toBeUndefined();
+      expect(pptxEdit.data?.["part"]).toBe("ppt/slides/slide1.xml");
 
       const pdf = parse(
         (await client.callTool({
@@ -277,6 +316,11 @@ describe("managed document tools over real SDK transport (isolated, fictional)",
           content: '[["Item","Count"],["Fictional sheet marker",2]]',
           mode: "rewrite",
         },
+        {
+          path: "examples/connected.pptx",
+          content: "# Deck\nFictional slide marker",
+          mode: "rewrite",
+        },
       ]) {
         expect((await call("write_file", fixture)).error).toBeUndefined();
       }
@@ -297,22 +341,43 @@ describe("managed document tools over real SDK transport (isolated, fictional)",
           })
         ).error,
       ).toBeUndefined();
+      expect(
+        (
+          await call("edit_block", {
+            file_path: "examples/connected.pptx",
+            old_string: "Fictional slide marker",
+            new_string: "Edited slide marker",
+          })
+        ).error,
+      ).toBeUndefined();
       for (const [file, marker] of [
         ["connected.docx", "Edited word marker"],
         ["connected.xlsx", "Fictional sheet marker"],
         ["connected.pdf", "Fictional PDF marker"],
+        ["connected.pptx", "Edited slide marker"],
       ] as const) {
         const result = await call("read_file", { path: `examples/${file}` });
         expect(result.error).toBeUndefined();
         expect(JSON.stringify(result.data)).toContain(marker);
       }
       expect((await call("read_file", { path: "../outside.pdf" })).error).toBeDefined();
+      // Legacy binary .ppt stays refused (only OOXML .pptx is supported).
       expect(
         (
           await call("write_file", {
-            path: "examples/unsupported.pptx",
+            path: "examples/unsupported.ppt",
             content: "Not a supported format",
             mode: "rewrite",
+          })
+        ).error,
+      ).toBeDefined();
+      // PPTX is rewrite-only like DOCX/XLSX.
+      expect(
+        (
+          await call("write_file", {
+            path: "examples/append.pptx",
+            content: "append mode refused",
+            mode: "append",
           })
         ).error,
       ).toBeDefined();

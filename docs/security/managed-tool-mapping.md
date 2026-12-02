@@ -2,8 +2,8 @@
 
 Status: working record for TASK-0112. Counts are observed via `tools/list`
 over the real SDK transport (InMemoryTransport pair, same protocol as stdio):
-direct profile **22 tools**, managed profile **43 tools**
-(22 project + 3 workflow/task + 7 document/text + 5 file/search + 6 process).
+direct profile **22 tools**, managed profile **45 tools**
+(22 project + 3 workflow/task + 9 document/text + 5 file/search + 6 process).
 
 Source reference: `chatgpt-local-mcp` isolated baseline — 26 advertised
 capabilities (25 static `allTools` + 1 legacy policy-driven slot), exercised
@@ -16,6 +16,11 @@ fixtures, isolated approval/state dirs): built `dist/mcp/stdio.js` child
 process over real stdio (`ACKIT_ROOT` + managed env) lists **43 tools** and
 `ackit_task_doctor` returns without error; without managed env the same entry
 lists the 22 project tools (existing `stdio-smoke` suite).
+Round-04 (2026-12-02): PPTX capability added (`ackit_doc_write_pptx`,
+`ackit_doc_edit_pptx`; `ackit_doc_read`/`write_file`/`edit_block`/`read_file`
+handle `.pptx`) — managed profile now lists **45 tools**. Minimal
+presentation packages only (title/bullet text shapes; masters, layouts,
+themes, media, notes, embeddings unsupported by explicit error).
 
 ## Retained with permission gating (16 full, 2 partial)
 
@@ -25,6 +30,7 @@ lists the 22 project tools (existing `stdio-smoke` suite).
 | `read_multiple_files` | `ackit_fs_read_many` | max 16 files, same gates |
 | `write_file` (text) | `ackit_text_write` | expected SHA-256 digest, atomic staging, original preserved on failure |
 | `write_file` (docx/xlsx) | `ackit_doc_write_docx`, `ackit_doc_write_xlsx` | format-specific integrity re-open before publication |
+| `write_file` (pptx) | `ackit_doc_write_pptx` | minimal package (title/bullets); masters/layouts/themes/media unsupported by explicit error |
 | `write_pdf` | `ackit_doc_write_pdf` | self-contained `pdf-lib` output only; no Chromium/`md-to-pdf` renderer download by design (ADR-0036) |
 | `create_directory` | `ackit_fs_mkdir` | parent must exist; `examples/` reserved for flat fixtures |
 | `list_directory` | `ackit_fs_list` | paginated, cost-budgeted, approval-bound even for reads |
@@ -33,6 +39,7 @@ lists the 22 project tools (existing `stdio-smoke` suite).
 | `get_file_info` | `ackit_doc_read` | metadata for txt/xlsx/docx/pdf; other extensions refused by `READ_EXT` |
 | `edit_block` (text) | `ackit_text_write` | full-content digest gate instead of substring sessions |
 | `edit_block` (docx) | `ackit_doc_edit_docx` | exhausts **all** header/footer parts incl. `header4+` (regression covered) |
+| `edit_block` (pptx) | `ackit_doc_edit_pptx` | exhausts **all** slide parts in numeric order with expected-count enforcement |
 | `start_process` | `ackit_process_start` | exact argv tokens (`shell: false`), PATH-resolved program, controlled env, wait ceiling |
 | `read_process_output` | `ackit_process_read` | owned sessions only, paginated, origin revalidated |
 | `interact_with_process` | `ackit_process_interact` | bounded input, origin + permission rechecked, no shell |

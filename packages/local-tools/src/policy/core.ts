@@ -92,7 +92,7 @@ const PROTECTED_SEGMENTS = new Set([
   "documents and settings",
 ]);
 
-const EXAMPLE_EXT = new Set([".md", ".txt", ".xlsx", ".docx", ".pdf"]);
+const EXAMPLE_EXT = new Set([".md", ".txt", ".xlsx", ".docx", ".pdf", ".pptx"]);
 const DOC_NAMES = new Set([
   "AGENTS.md",
   "CLAUDE.md",

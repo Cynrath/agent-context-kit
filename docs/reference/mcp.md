@@ -86,7 +86,7 @@ Advertised only when `ACKIT_LOCAL_ENABLE_MANAGED=1` and an active approval
 directory (`ACKIT_LOCAL_APPROVAL_DIR` holding a fresh `active` marker) is
 present; `ACKIT_LOCAL_ENABLE_WRITE=1` gates file/document mutations and
 `ACKIT_LOCAL_ENABLE_SEARCH=1` gates search. Without all of these, `tools/list`
-shows exactly the 22 direct tools above (43 total with the profile enabled,
+shows exactly the 22 direct tools above (45 total with the profile enabled,
 verified over real stdio). Implementation lives in the isolated workspace
 packages `packages/local-tools` (policy, files, processes, search, documents)
 and `packages/desktop` (native approval, tray, shortcut, vault, locale);
@@ -97,9 +97,11 @@ the root install downloads no browser and compiles no native code.
 | `ackit_workflow_advance`, `ackit_workflow_verify` | Typed forward-only workflow transitions via the same canonical stores and gates as the CLI (no `force`, no generic CLI bridge) |
 | `ackit_task_doctor` | Managed task-integrity check (same gate as `ackit task doctor`) |
 | `ackit_text_read`, `ackit_text_write` | UTF-8 read; digest-bound write with atomic staging (original preserved on failure) |
-| `ackit_doc_read` | Outline/metadata for txt/xlsx/docx/pdf |
+| `ackit_doc_read` | Outline/metadata for txt/xlsx/docx/pdf/pptx |
 | `ackit_doc_write_xlsx`, `ackit_doc_write_docx`, `ackit_doc_write_pdf` | Create with integrity re-open before publication (`pdf-lib` only, no renderer download) |
+| `ackit_doc_write_pptx` | Create a minimal presentation (title/bullet text shapes; no masters/layouts/themes/media) with the same approval/digest/atomicity contract |
 | `ackit_doc_edit_docx` | Edit body and every header/footer part |
+| `ackit_doc_edit_pptx` | Edit slide text across every slide part (numeric order) |
 | `ackit_fs_list`, `ackit_fs_read_many` | Approval-bound listing (paginated) and up-to-16-file reads |
 | `ackit_fs_mkdir`, `ackit_fs_move` | Approval-bound directory creation; atomic same-extension moves |
 | `ackit_search` | Bounded one-shot literal search (no persistent sessions) |

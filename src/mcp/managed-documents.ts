@@ -96,7 +96,7 @@ export async function registerManagedDocumentTools(
 
   registry.tool(
     "ackit_doc_read",
-    "Read a document outline (txt/xlsx/docx/pdf) in the authorized workspace",
+    "Read a document outline (txt/xlsx/docx/pdf/pptx) in the authorized workspace",
     { path: z.string().max(1024) },
     async (args) => {
       try {
@@ -125,7 +125,13 @@ export async function registerManagedDocumentTools(
           const text = await tools.extractPdfText(p);
           return ok({ kind: "pdf", path: args.path, ...meta, text: text.text });
         }
-        return fail("UNSUPPORTED_DOCUMENT", "Use a .txt, .xlsx, .docx or .pdf path.");
+        if (lower.endsWith(".pptx")) {
+          const core = await tools.LocalCore.open(scopedEnv(root, env));
+          const p = await core.safePath(args.path, { absolute: true });
+          const { readFile } = await import("node:fs/promises");
+          return ok({ kind: "pptx", path: args.path, ...tools.outlinePptx(await readFile(p)) });
+        }
+        return fail("UNSUPPORTED_DOCUMENT", "Use a .txt, .xlsx, .docx, .pdf or .pptx path.");
       } catch (error) {
         return fail(
           (error as { code?: string }).code ?? "DOC_READ_FAILED",
@@ -240,6 +246,62 @@ export async function registerManagedDocumentTools(
     },
   );
 
+  registry.tool(
+    "ackit_doc_write_pptx",
+    "Create a PPTX presentation with approval (fictional data only; minimal package without masters/layouts/themes/media)",
+    {
+      path: z.string().max(1024),
+      title: z.string().min(1).max(200),
+      slides: z
+        .array(z.array(z.string().max(2000)).max(200))
+        .min(1)
+        .max(100),
+      expectedSha256: SHA256,
+    },
+    async (args) => {
+      try {
+        const core = await tools.LocalCore.open(scopedEnv(root, env));
+        const content = tools.createPptx({ title: args.title, slides: args.slides });
+        return ok(await tools.writePptxGated(core, args.path, content, args.expectedSha256));
+      } catch (error) {
+        return fail(
+          (error as { code?: string }).code ?? "DOC_WRITE_FAILED",
+          (error as Error).message,
+        );
+      }
+    },
+  );
+
+  registry.tool(
+    "ackit_doc_edit_pptx",
+    "Edit PPTX slide text (every slide part, numeric order) with approval",
+    {
+      path: z.string().max(1024),
+      oldString: z.string().min(1).max(9000),
+      newString: z.string().max(9000),
+      expectedReplacements: z.number().int().min(1).max(100).optional(),
+    },
+    async (args) => {
+      try {
+        const core = await tools.LocalCore.open(scopedEnv(root, env));
+        return ok(
+          await tools.editPptxGated(core, args.path, {
+            oldString: args.oldString,
+            newString: args.newString,
+            ...(args.expectedReplacements !== undefined
+              ? { expectedReplacements: args.expectedReplacements }
+              : {}),
+          }),
+        );
+      } catch (error) {
+        return fail(
+          (error as { code?: string }).code ?? "DOC_EDIT_FAILED",
+          (error as Error).message,
+        );
+      }
+    },
+  );
+
   return {
     registered: [
       "ackit_text_read",
@@ -248,7 +310,9 @@ export async function registerManagedDocumentTools(
       "ackit_doc_write_xlsx",
       "ackit_doc_write_docx",
       "ackit_doc_write_pdf",
+      "ackit_doc_write_pptx",
       "ackit_doc_edit_docx",
+      "ackit_doc_edit_pptx",
     ],
     reason: "managed",
   };

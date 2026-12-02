@@ -88,15 +88,15 @@ describe("managed MCP protocol over real SDK transport (isolated)", () => {
     }
   });
 
-  it("managed profile advertises 10 gated tools and enforces typed gates", async () => {
+  it("managed profile advertises 12 gated tools and enforces typed gates", async () => {
     process.env["ACKIT_LOCAL_ENABLE_MANAGED"] = "1";
     process.env["ACKIT_LOCAL_APPROVAL_DIR"] = approval;
     const { client, cleanup } = await connect();
     try {
       const list = await client.listTools();
       const names = list.tools.map((t) => t.name).sort();
-      // 22 project + 3 workflow/task + 7 document/text + 5 file/search + 6 process.
-      expect(names).toHaveLength(43);
+      // 22 project + 3 workflow/task + 9 document/text + 5 file/search + 6 process.
+      expect(names).toHaveLength(45);
       expect(names).toContain("ackit_workflow_advance");
       expect(names).toContain("ackit_workflow_verify");
       expect(names).toContain("ackit_doc_write_xlsx");

@@ -127,7 +127,7 @@ export async function registerManagedFileTools(
     );
     registry.tool(
       "write_file",
-      "Write UTF-8 text or create/replace DOCX and XLSX with native approval",
+      "Write UTF-8 text or create/replace DOCX, XLSX and PPTX with native approval",
       {
         path: z.string().max(1024),
         content: z.string().max(100_000),
@@ -138,9 +138,9 @@ export async function registerManagedFileTools(
         try {
           const core = await coreFor(tools, root, env);
           const lower = args.path.toLowerCase();
-          if (lower.endsWith(".docx") || lower.endsWith(".xlsx")) {
+          if (lower.endsWith(".docx") || lower.endsWith(".xlsx") || lower.endsWith(".pptx")) {
             if (args.mode !== "rewrite") {
-              return fail("UNSUPPORTED_DOCUMENT_MODE", "Use rewrite for DOCX and XLSX.");
+              return fail("UNSUPPORTED_DOCUMENT_MODE", "Use rewrite for DOCX, XLSX and PPTX.");
             }
             if (tools.sensitivePattern.test(args.content))
               return fail("INVALID_ARGUMENT", "Sensitive content refused");
@@ -155,6 +155,17 @@ export async function registerManagedFileTools(
               }
               const bytes = tools.createDocx({ title, heading: "Content", paragraphs: lines });
               return ok(await tools.writeDocxGated(core, args.path, bytes, digest));
+            }
+            if (lower.endsWith(".pptx")) {
+              const lines = args.content.split(/\r?\n/);
+              const title =
+                (lines.shift() ?? "Presentation").replace(/^#{1,6}\s+/, "").slice(0, 200) ||
+                "Presentation";
+              if (lines.length > 200 || lines.some((line) => line.length > 2000)) {
+                return fail("INVALID_ARGUMENT", "Presentation exceeds slide limits");
+              }
+              const bytes = tools.createPptx({ title, slides: [lines] });
+              return ok(await tools.writePptxGated(core, args.path, bytes, digest));
             }
             const raw: unknown = JSON.parse(args.content);
             const sheetSchema = z
@@ -217,6 +228,23 @@ export async function registerManagedFileTools(
               }),
             );
           }
+          if (args.file_path.toLowerCase().endsWith(".pptx")) {
+            if (
+              /[<>&]/.test(args.old_string + args.new_string) ||
+              tools.sensitivePattern.test(args.new_string)
+            ) {
+              return fail("INVALID_ARGUMENT", "Use plain text for connected PPTX edits");
+            }
+            return ok(
+              await tools.editPptxGated(core, args.file_path, {
+                oldString: args.old_string,
+                newString: args.new_string,
+                ...(args.expected_replacements === undefined
+                  ? {}
+                  : { expectedReplacements: args.expected_replacements }),
+              }),
+            );
+          }
           return ok(
             await tools.filePolicy(core, {
               op: "file-operation",
@@ -254,7 +282,7 @@ export async function registerManagedFileTools(
     );
     registry.tool(
       "read_file",
-      "Read authorized UTF-8, DOCX, XLSX or PDF content; no URL or raw XML reads",
+      "Read authorized UTF-8, DOCX, XLSX, PPTX or PDF content; no URL or raw XML reads",
       {
         path: z.string().max(1024),
         isUrl: z.literal(false).optional(),
@@ -307,6 +335,15 @@ export async function registerManagedFileTools(
             const meta = await tools.readPdfMeta(target);
             const extracted = await tools.extractPdfText(target);
             return ok({ kind: "pdf", path: args.path, ...meta, text: extracted.text });
+          }
+          if (lower.endsWith(".pptx")) {
+            if (args.offset !== undefined && args.offset !== 0)
+              return fail("UNSUPPORTED_RANGE", "Only the document outline is available");
+            return ok({
+              kind: "pptx",
+              path: args.path,
+              ...tools.outlinePptx(await tools.boundedBytes(target, tools.MAX_DOC)),
+            });
           }
           const text = await core.readText(target);
           const lines = text.split(/\r?\n/);

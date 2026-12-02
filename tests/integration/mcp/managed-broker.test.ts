@@ -96,7 +96,7 @@ describe("managed MCP profile through the real Desktop broker (isolated)", () =>
     return client;
   }
 
-  it("lists 43 tools and runs approval-bound file/process calls end to end", {
+  it("lists 45 tools and runs approval-bound file/process calls end to end", {
     timeout: 60000,
   }, async () => {
     ctrl = await launch({ stateDir: desktopState, noTray: true, show: approveOnce });
@@ -104,7 +104,7 @@ describe("managed MCP profile through the real Desktop broker (isolated)", () =>
     const client = await connect();
     try {
       const names = (await client.listTools()).tools.map((t) => t.name);
-      expect(names).toHaveLength(43);
+      expect(names).toHaveLength(45);
       const listed = parse(
         (await client.callTool({ name: "ackit_fs_list", arguments: { path: "." } })) as TextResult,
       );
