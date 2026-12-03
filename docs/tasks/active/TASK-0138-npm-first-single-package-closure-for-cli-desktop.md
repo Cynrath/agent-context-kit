@@ -166,3 +166,23 @@ Planned 2026-12-03 before implementation (task-first). Gap reproduced
 workspace/font entries; manifest deps without the two workspace
 packages). Status stays pending (TASK-0135 holds the single active
 slot) — no force-complete, no implementation in this task yet.
+
+Round-02 inventory 2026-12-03 (HEAD `c4078d6`, read-only, no mutation):
+- `%LOCALAPPDATA%\ACKit`: `local-tools\` + empty `mcp-setup\` only; 20
+  files, 48.5 KB total, zero `*.exe/*.cmd/*.ps1/*.node`; no
+  `product-slots\`, no payload, no `node_modules`. `local-tools\
+  ackit-desktop\` holds state (access/categories/command-rules JSON,
+  audit JSONL, broker active/lock/audit, native/session/transport/tray/
+  tunnel/prefs JSON, DPAPI credential, resident log) — a state dir
+  despite its name, not a second runtime. `ACKIT_DESKTOP_STATE_DIR`
+  unset in this shell (test scratch dirs are never production).
+- CLI help: `desktop [args...]` (optional, delegates to
+  `ackit-desktop --help`), `mcp` (official SDK, stdio), `update`
+  (Stable/Preview/Development channels) — public commands intact.
+- ADR-0039: managed slots/launcher/pointer assumed; npm appears only
+  for version identity + foreign-package protection — the npm-first
+  closure needs the planned addendum, no governance removal.
+- Release chain (`release.yml`): tag-gated, full gate + VSIX audit +
+  MANUAL Marketplace gate before npm (OIDC), then GitHub Release;
+  parity verified 0.5.5 = 0.5.5, publisher `Cynrath`, ext
+  `ackit-vscode`. No tag/publish attempted.
