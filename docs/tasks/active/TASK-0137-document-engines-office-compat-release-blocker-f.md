@@ -370,3 +370,16 @@ the owner's cleanup commit; no local push was made by this session):
     Commit `ff30934` local-only, not pushed (acceptance + exact-head CI
     still pending). Untracked `examples/ackit-product-designed-v2.*`
     untouched. Task stays pending; NO complete/merge/release.
+  - Exact-head CI triage 2026-12-03 (pushed base `f1d4343`, PR run
+    `47110401520`, checked once via `gh`, no polling): completed,
+    conclusion FAILURE — `verify windows-latest/node-22` Tests step:
+    1 failed / 1270 passed / 3 skipped;
+    `tests/unit/desktop/lifecycle.test.ts > restarts a detached
+    resident from idle and from running with a new pid`,
+    `AssertionError: expected 1 to be +0` (42.5 s, timing-sensitive,
+    untouched by this round's document-only diff);
+    `verify macos-latest/node-24` failed on runner capacity
+    (`not acquired by Runner`, infra, no test verdict); all other
+    matrix jobs green, Dogfood run `47110401600` success. No rerun or
+    dispatch by this session (prohibited); re-verification belongs to
+    the single bulk push after user Office acceptance.
