@@ -175,6 +175,9 @@ export async function startTray(options: {
   let uiState: TrayUiState = "starting";
   let publishFailures = 0;
   let stderrTail = "";
+  // Last pre-ready helper line (e.g. `tray-boot`): attached to the startup
+  // timeout report so a silent helper can be localized without guessing.
+  let startupNote = "";
   let settle: (state: TrayUiState) => void = () => {};
   const whenReady = new Promise<TrayUiState>((resolve) => {
     settle = resolve;
@@ -293,6 +296,10 @@ export async function startTray(options: {
         report(t("System tray ready"));
       } else if (line === "tray-error") {
         report(t("Tray helper reported an error; use the CLI for details"));
+      } else if (uiState === "starting" && line !== "") {
+        // Pre-ready progress (e.g. `tray-boot`): not user-facing, but kept
+        // for the startup-timeout diagnostic below.
+        startupNote = line.slice(0, 80);
       } else if (uiState === "ready" && isTrayAction(line) && !closed) {
         Promise.resolve(action(line)).catch(() => report(t("Tray action failed; use the CLI")));
       }
@@ -321,7 +328,8 @@ export async function startTray(options: {
   timer.unref();
   const startup = setTimeout(() => {
     if (uiState === "starting") {
-      finishWithError(t("System tray startup timed out; use the CLI"));
+      const note = startupNote !== "" ? ` (last: ${startupNote})` : " (no helper output)";
+      finishWithError(`${t("System tray startup timed out; use the CLI")}${note}`);
     }
   }, startupTimeoutMs);
   startup.unref();

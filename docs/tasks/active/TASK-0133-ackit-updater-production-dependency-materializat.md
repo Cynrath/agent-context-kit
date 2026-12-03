@@ -194,6 +194,20 @@ Round-07 (2026-12-02, HEAD 82b1a52 + working tree; status stays pending until AC
   rationale comment) and includes tray reports in the failure message for
   future diagnosis. Writer backoff kept as publication-race robustness with
   a corrected comment.
+- Tray/consumer-install CI follow-up (run `47061567497`, HEAD `ab753ab`):
+  helper stays silent past the 30 s budget on CI runners while local cold
+  start is ~2 s, so the failure is a headless-startup hang, not marginal
+  slowness. Added a permanent `tray-boot` progress marker (normal path only;
+  ValidateOnly/TestDispatch exact-stdout contracts untouched) plus host-side
+  last-pre-ready-line capture attached to the startup-timeout report — the
+  next CI cycle localizes the hang to init (no marker) vs message-loop entry
+  (marker, no ready). Also fixed two real harness bugs the CI failure
+  exposed: the soak leaked its owned helper on assertion failure (stop was
+  skipped), tripping the 10 s teardown budget — now `stop()` in finally; and
+  `consumer-install`'s body passed but its `afterEach` rm of a packed+installed
+  tree exceeded the 10 s hook budget under parallel load — now an explicit
+  60 s hook timeout (assertions unchanged). Bonus catch: the file edit had
+  dropped the ps1 UTF-8 BOM and the BOM test failed locally before push.
 - CI blockers fixed at root cause (TASK-0133 AC-004 scope): settings-ui
   per-call env-aware `ui` (was global cached `systemUi`, hence TR passes
   locally / EN fails on CI) + `asciiJson` shared for snapshot/responses/

@@ -125,6 +125,12 @@ $timer.Add_Tick({
         try { if($parent.HasExited){$context.ExitThread()} } catch {$context.ExitThread()}
     }
 })
+# Progress marker (normal path only; ValidateOnly/TestDispatch exit above and
+# keep their exact stdout contracts). The host records the last pre-ready
+# line and attaches it to the startup-timeout report, so a silent helper can
+# be localized to init (no marker: Add-Type/menu/icon creation) vs tick loop
+# entry (marker present, no ready: Visible/timer/ready or the message loop).
+[Console]::WriteLine('tray-boot');[Console]::Out.Flush()
 try{
     $icon.Visible=$true
     $timer.Start()

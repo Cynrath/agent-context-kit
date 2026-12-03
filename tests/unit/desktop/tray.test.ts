@@ -244,30 +244,38 @@ describe("ackit desktop tray host", () => {
           await handle?.whenReady,
           `tray startup reports: ${reports.join(" | ").slice(0, 800)}`,
         ).toBe("ready");
+        // From here on the helper owns the state file; guarantee its stop on
+        // any later failure so no owned child leaks into teardown (a leaked
+        // helper holds the dir and tripped the 10 s teardown budget on CI).
         const names = readdirSync(dir).filter((f) => /^tray-[0-9a-f]+\.json$/.test(f));
-        expect(names).toHaveLength(1);
-        const file = (await import("node:path")).join(dir, names[0] as string);
-        let reads = 0;
-        let valid = 0;
-        const deadline = Date.now() + 10000;
-        while (Date.now() < deadline) {
-          reads += 1;
-          try {
-            JSON.parse(readFileSync(file, "utf8"));
-            valid += 1;
-          } catch {
-            // Counted by the assertion below; never swallowed silently.
+        try {
+          expect(names).toHaveLength(1);
+          const file = (await import("node:path")).join(dir, names[0] as string);
+          let reads = 0;
+          let valid = 0;
+          const deadline = Date.now() + 10000;
+          while (Date.now() < deadline) {
+            reads += 1;
+            try {
+              JSON.parse(readFileSync(file, "utf8"));
+              valid += 1;
+            } catch {
+              // Counted by the assertion below; never swallowed silently.
+            }
+            await new Promise((r) => setTimeout(r, 250));
           }
-          await new Promise((r) => setTimeout(r, 250));
+          await handle?.stop();
+          expect(valid).toBe(reads);
+          expect(reports.filter((m) => m.includes("publication failing"))).toEqual([]);
+          expect(existsSync(file)).toBe(false);
+          // Reader-side transient errors stay visible in reports; the soak only
+          // passes while the helper keeps rendering instead of going stale.
+          const readerErrors = reports.filter((m) => m.includes("helper reported an error")).length;
+          expect(readerErrors).toBeLessThanOrEqual(2);
+        } finally {
+          // Best-effort stop first (covers assertion failures above).
+          await handle?.stop().catch(() => {});
         }
-        await handle?.stop();
-        expect(valid).toBe(reads);
-        expect(reports.filter((m) => m.includes("publication failing"))).toEqual([]);
-        expect(existsSync(file)).toBe(false);
-        // Reader-side transient errors stay visible in reports; the soak only
-        // passes while the helper keeps rendering instead of going stale.
-        const readerErrors = reports.filter((m) => m.includes("helper reported an error")).length;
-        expect(readerErrors).toBeLessThanOrEqual(2);
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }

@@ -39,9 +39,13 @@ describe("optional desktop distribution from local packed tarballs", () => {
     await mkdir(offlineConsumer, { recursive: true });
   });
 
+  // Heavy cleanup: the work tree holds packed tarballs plus a full offline
+  // install (hundreds of MB). The global 10 s teardown budget is routinely
+  // exceeded on loaded CI runners; the test's assertions already ran, so only
+  // the cleanup gets the larger bound (no gate weakened).
   afterEach(async () => {
     await rm(work, { recursive: true, force: true });
-  });
+  }, 60000);
 
   it("packs, installs offline, launches and stops with isolated state", {
     timeout: 300000,
