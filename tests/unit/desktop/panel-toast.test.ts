@@ -94,6 +94,7 @@ type ToastHook = {
   notice: (m: string, k?: string) => void;
   go: (next: string) => void;
   statusView: (c: Record<string, unknown>) => void;
+  matchingWorkspace: (selected: string, roots: string[], platform: string) => string | null;
   activeCount: number;
   lastPoll: string;
 };
@@ -105,6 +106,7 @@ function loadPanelInSandbox(): {
   timers: Array<{ fn: () => void; ms: number } | null>;
   region: FakeEl;
   renderProduct: (pu: Record<string, unknown>) => void;
+  renderProfile: (snapshot: Record<string, unknown>) => void;
   setBranches: (branches: string[], current: string) => void;
 } {
   const source = readPanel("panel.js");
@@ -235,10 +237,48 @@ function loadPanelInSandbox(): {
     "(branches, current) => { productBranchList = branches; currentProductBranch = current; branchListLoaded = true; branchListLoading = false; }",
     ctx,
   ) as (branches: string[], current: string) => void;
-  return { hook, byId, keyHandlers, timers, region, renderProduct, setBranches };
+  const renderProfile = vm.runInContext("(snapshot) => { state = snapshot; renderProfile(); }", ctx) as (
+    snapshot: Record<string, unknown>,
+  ) => void;
+  return { hook, byId, keyHandlers, timers, region, renderProduct, setBranches, renderProfile };
 }
 
 describe("Phase-1 panel simplification: transient toast + single-connect", () => {
+  it("uses the first validated workspace when the saved profile has no root", () => {
+    const { byId, renderProfile, hook } = loadPanelInSandbox();
+    const root = "/workspace/first";
+    const other = "/workspace/second";
+    const snapshot = {
+      workspaces: [root, other],
+      startDir: root,
+      startDirValid: true,
+      tunnelProfileValid: true,
+      tunnelProfile: { profile: "local-readonly", root: null, cwd: null, enableWrite: true },
+    };
+    renderProfile(snapshot);
+    expect(byId.get("tunnel-root")?.value).toBe(root);
+    expect(byId.get("tunnel-cwd")?.value).toBe(root);
+    expect(byId.get("enable-write")?.checked).toBe(true);
+    hook.statusView({ running: true, ready: true, transport: "stopped", pending: 0 });
+    expect(byId.get("connect")?.disabled).toBe(false);
+    renderProfile({
+      ...snapshot,
+      tunnelProfile: { profile: "local-readonly", root: other, cwd: other + "/src" },
+    });
+    expect(byId.get("tunnel-cwd")?.value).toBe(other + "/src");
+    renderProfile({ ...snapshot, startDirValid: false, tunnelProfileValid: false });
+    expect(byId.get("tunnel-root")?.value).toBe("");
+  });
+
+  it("matches picked directories only inside an authorized root", () => {
+    const { hook } = loadPanelInSandbox();
+    const roots = ["C:\\fixture\\first", "C:\\fixture\\second"];
+    expect(hook.matchingWorkspace("c:\\fixture\\SECOND\\src", roots, "win32")).toBe(roots[1]);
+    expect(hook.matchingWorkspace("C:\\fixture\\second-other", roots, "win32")).toBeNull();
+    expect(hook.matchingWorkspace("/fixture/one/sub", ["/fixture/one"], "linux")).toBe("/fixture/one");
+    expect(hook.matchingWorkspace("/fixture/ONE", ["/fixture/one"], "linux")).toBeNull();
+  });
+
   it("keeps an unsaved development branch visible across status polling", () => {
     const { byId, renderProduct, setBranches } = loadPanelInSandbox();
     const stable = {
