@@ -24,6 +24,9 @@
  */
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+import fontkit from "@pdf-lib/fontkit";
+import { PDFDocument, type PDFFont } from "pdf-lib";
 import PizZip from "pizzip";
 import pptxgen from "pptxgenjs";
 import {
@@ -35,6 +38,7 @@ import {
   sensitivePattern,
   uniqueStagePath,
 } from "../policy/core.js";
+import { linesHeightIn, wrapText } from "./measure.js";
 
 /**
  * Minimal structural surface of the `pptxgenjs` producer used here. The
@@ -70,7 +74,48 @@ const MAX_PPTX_TABLE_ROWS = 50;
 const MAX_PPTX_TABLE_COLS = 12;
 const MAX_PPTX_CARDS = 6;
 const MAX_PPTX_FLOW_STEPS = 8;
-const MAX_RENDER_BULLETS_PER_SLIDE = 8;
+
+// 16:9 content geometry (inches). Body copy lives between CONTENT_TOP and
+// CONTENT_BOTTOM; every frame height below is DERIVED from measured text so
+// rendered glyphs never overflow their frame.
+const CONTENT_X = 0.6;
+const CONTENT_W = 12.1;
+const CONTENT_TOP = 1.8;
+const CONTENT_BOTTOM = 6.9;
+const CONTENT_H = CONTENT_BOTTOM - CONTENT_TOP;
+const BOX_PAD = 0.3;
+
+/**
+ * Noto Sans metrics as a conservative measuring proxy for the sites'
+ * Office fonts (Calibri/Arial): Noto runs slightly wider, so text that fits
+ * by Noto metrics always fits in the rendered Office font. Loaded once from
+ * the vendored OFL bytes (offline, no system fonts).
+ */
+type MeasureFonts = { regular: PDFFont; bold: PDFFont };
+let measureCache: MeasureFonts | null = null;
+async function measureFonts(): Promise<MeasureFonts> {
+  if (measureCache) return measureCache;
+  const doc = await PDFDocument.create();
+  doc.registerFontkit(fontkit);
+  const base = path.dirname(
+    fileURLToPath(new URL("../../assets/fonts/NotoSans-Regular.ttf", import.meta.url)),
+  );
+  const regular = await doc.embedFont(await fs.readFile(path.join(base, "NotoSans-Regular.ttf")));
+  const bold = await doc.embedFont(await fs.readFile(path.join(base, "NotoSans-Bold.ttf")));
+  measureCache = { regular, bold };
+  return measureCache;
+}
+
+function measureLines(
+  fonts: MeasureFonts,
+  text: string,
+  size: number,
+  bold: boolean,
+  widthIn: number,
+): string[] {
+  const font = bold ? fonts.bold : fonts.regular;
+  return wrapText(text, size, Math.max(0.5, widthIn), (s) => font.widthOfTextAtSize(s, size) / 72);
+}
 
 export type PptxOutline = {
   slides: number;
@@ -356,13 +401,41 @@ export function validatePptxOfficePackage(buf: Buffer): void {
 
 type NormalizedSlide = ReturnType<typeof normalizeSlides>[number];
 
-function paginateBullets(bullets: string[]): string[][] {
-  if (bullets.length <= MAX_RENDER_BULLETS_PER_SLIDE) return [bullets];
-  const pages: string[][] = [];
-  for (let i = 0; i < bullets.length; i += MAX_RENDER_BULLETS_PER_SLIDE) {
-    pages.push(bullets.slice(i, i + MAX_RENDER_BULLETS_PER_SLIDE));
+/**
+ * Greedy line-budget pagination: bullets are wrapped with real font metrics
+ * and packed so no rendered slide exceeds the measured content zone. A single
+ * overlong bullet is split across continuation slides; nothing is clipped.
+ * Only true bullet starts carry the bullet glyph; wrapped continuation lines
+ * render plain and indented.
+ */
+type RenderLine = { text: string; bullet: boolean };
+function paginateBullets(wrapped: string[][], capacity: number): RenderLine[][] {
+  const pages: RenderLine[][] = [[]];
+  let used = 0;
+  const pushLine = (line: RenderLine): void => {
+    let page = pages[pages.length - 1];
+    if (used >= capacity) {
+      pages.push([]);
+      page = pages[pages.length - 1];
+      used = 0;
+    }
+    page?.push(line);
+    used += 1;
+  };
+  for (const lines of wrapped) {
+    if (lines.length === 0) continue;
+    if (used + lines.length <= capacity || used === 0) {
+      for (const [li, text] of lines.entries()) pushLine({ text, bullet: li === 0 });
+    } else if (lines.length >= capacity) {
+      // Oversized bullet: own continuation run.
+      for (const [li, text] of lines.entries()) pushLine({ text, bullet: li === 0 && used === 0 });
+    } else {
+      pages.push([]);
+      used = 0;
+      for (const [li, text] of lines.entries()) pushLine({ text, bullet: li === 0 });
+    }
   }
-  return pages;
+  return pages.filter((p) => p.length > 0);
 }
 
 export async function createPptx(input: PptxCreateInput): Promise<Buffer> {
@@ -375,6 +448,19 @@ export async function createPptx(input: PptxCreateInput): Promise<Buffer> {
   ) {
     invalid();
   }
+  const fonts = await measureFonts();
+  const titleSize = design.titleSize;
+  const bodySize = design.bodySize;
+  const bulletLineH = linesHeightIn(1, bodySize) * 1.35;
+  const bulletCapacity = Math.max(4, Math.floor((CONTENT_H - BOX_PAD) / bulletLineH));
+  const measureTitle = (t: string, size: number, width: number): string[] =>
+    measureLines(fonts, t, size, true, width);
+  // Titles live in a fixed 1.0" band (up to 2 measured lines). Longer titles
+  // are an explicit error, never silent clipping.
+  const deckTitleLines = measureTitle(deckTitle, titleSize, CONTENT_W - 0.2);
+  if (deckTitleLines.length > 2) {
+    throw new Error("Title too long for the title band; shorten it.");
+  }
 
   const pres = new PptxGenJSClass();
   pres.defineLayout({ name: "ACKIT_WIDE", width: 13.33, height: 7.5 });
@@ -384,19 +470,22 @@ export async function createPptx(input: PptxCreateInput): Promise<Buffer> {
   pres.title = deckTitle;
 
   const renderTitleSlide = (slide: PptxSlideApi, title: string, continued: boolean): void => {
+    const shown = continued ? `${title} (continued)` : title;
+    const lines = measureTitle(shown, titleSize, CONTENT_W - 0.2);
+    if (lines.length > 2) throw new Error("Title too long for the title band; shorten it.");
     slide.background = { color: design.background };
-    slide.addText(continued ? `${title} (continued)` : title, {
-      x: 0.6,
+    slide.addText(shown, {
+      x: CONTENT_X,
       y: 0.4,
-      w: 12.1,
+      w: CONTENT_W,
       h: 1.0,
-      fontSize: design.titleSize,
+      fontSize: titleSize,
       bold: true,
       color: design.titleColor,
       fontFace: design.fontFace,
     });
     slide.addShape(pres.ShapeType["rect"] ?? "rect", {
-      x: 0.6,
+      x: CONTENT_X,
       y: 1.45,
       w: 1.6,
       h: 0.08,
@@ -405,21 +494,33 @@ export async function createPptx(input: PptxCreateInput): Promise<Buffer> {
     });
   };
 
-  const renderBullets = (slide: PptxSlideApi, bullets: string[]): void => {
+  const renderBullets = (
+    slide: PptxSlideApi,
+    lines: RenderLine[],
+    top: number,
+    width: number,
+    indent: number,
+    heightIn?: number,
+  ): void => {
+    const h = heightIn ?? Math.min(CONTENT_BOTTOM - top, lines.length * bulletLineH + BOX_PAD);
     slide.addText(
-      bullets.map((b) => ({ text: b, options: { bullet: true } })),
+      lines.map((line) => ({ text: line.text, options: { bullet: line.bullet } })),
       {
-        x: 0.6,
-        y: 1.8,
-        w: 12.1,
-        h: 4.9,
-        fontSize: design.bodySize,
+        x: CONTENT_X + indent,
+        y: top,
+        w: width,
+        h,
+        fontSize: bodySize,
         color: design.bodyColor,
         fontFace: design.fontFace,
         valign: "top",
+        fit: "resize",
       },
     );
   };
+
+  const toRenderLines = (wrapped: string[][]): RenderLine[] =>
+    wrapped.flatMap((lines) => lines.map((text, li) => ({ text, bullet: li === 0 })));
 
   let rendered = 0;
   const takeSlide = (): PptxSlideApi => {
@@ -432,65 +533,78 @@ export async function createPptx(input: PptxCreateInput): Promise<Buffer> {
     const fallbackTitle = index === 0 ? deckTitle : deckTitle;
     if (slide.kind === "bullets") {
       const title = slide.title ?? fallbackTitle;
-      const pages = paginateBullets(slide.bullets);
+      if (slide.bullets.length === 0) {
+        // Title-only slide (backward compatible with empty bullet lists).
+        const s = takeSlide();
+        renderTitleSlide(s, title, false);
+        return;
+      }
+      const wrapped = slide.bullets.map((b) =>
+        measureLines(fonts, b, bodySize, false, CONTENT_W - 0.7),
+      );
+      const pages = paginateBullets(wrapped, bulletCapacity);
       pages.forEach((page, pi) => {
         const s = takeSlide();
         renderTitleSlide(s, title, pi > 0);
-        renderBullets(s, page);
+        renderBullets(s, page, CONTENT_TOP, CONTENT_W, 0);
       });
       return;
     }
     if (slide.kind === "columns") {
       const title = slide.title ?? fallbackTitle;
+      const colW = 5.9;
+      const left = slide.left.map((b) => measureLines(fonts, b, bodySize, false, colW - 0.7));
+      const right = slide.right.map((b) => measureLines(fonts, b, bodySize, false, colW - 0.7));
+      const leftCount = left.reduce((n, l) => n + Math.max(1, l.length), 0);
+      const rightCount = right.reduce((n, l) => n + Math.max(1, l.length), 0);
+      const needH = Math.max(leftCount, rightCount) * bulletLineH + BOX_PAD;
+      if (needH > CONTENT_H) {
+        throw new Error(
+          "Two-column content too large for one slide; split it into bullets slides.",
+        );
+      }
       const s = takeSlide();
       renderTitleSlide(s, title, false);
-      s.addText(
-        slide.left.map((b) => ({ text: b, options: { bullet: true } })),
-        {
-          x: 0.6,
-          y: 1.8,
-          w: 5.9,
-          h: 4.9,
-          fontSize: design.bodySize,
-          color: design.bodyColor,
-          fontFace: design.fontFace,
-          valign: "top",
-        },
-      );
-      s.addText(
-        slide.right.map((b) => ({ text: b, options: { bullet: true } })),
-        {
-          x: 6.8,
-          y: 1.8,
-          w: 5.9,
-          h: 4.9,
-          fontSize: design.bodySize,
-          color: design.bodyColor,
-          fontFace: design.fontFace,
-          valign: "top",
-        },
-      );
+      renderBullets(s, toRenderLines(left), CONTENT_TOP, colW, 0, needH);
+      renderBullets(s, toRenderLines(right), CONTENT_TOP, colW, colW + 0.9, needH);
       return;
     }
     if (slide.kind === "cards") {
       const title = slide.title ?? fallbackTitle;
-      const s = takeSlide();
-      renderTitleSlide(s, title, false);
       const n = slide.cards.length;
       const gap = 0.3;
-      const cardW = (12.1 - gap * (n - 1)) / n;
+      const cardW = (CONTENT_W - gap * (n - 1)) / n;
+      // Measure against the real (narrow) card width so wrapped text always
+      // fits its frame; the row takes the tallest card's height uniformly.
+      const inner = Math.max(0.5, cardW - 0.5);
+      const cardLineH = linesHeightIn(1, bodySize - 1) * 1.3;
+      const measured = slide.cards.map((card) => {
+        const head = measureLines(fonts, card.heading, bodySize + 2, true, inner);
+        const body = measureLines(fonts, card.body, bodySize - 1, false, inner);
+        return { head, body, lines: head.length + body.length };
+      });
+      const cardH = Math.max(...measured.map((m) => m.lines)) * cardLineH + 0.6;
+      if (cardH > CONTENT_H) {
+        throw new Error("Card content too large for one slide; shorten bodies or split cards.");
+      }
+      const s = takeSlide();
+      renderTitleSlide(s, title, false);
       slide.cards.forEach((card, ci) => {
-        const x = 0.6 + ci * (cardW + gap);
+        const x = CONTENT_X + ci * (cardW + gap);
+        const m = measured[ci] ?? { head: [card.heading], body: [card.body] };
         s.addText(
           [
-            { text: card.heading, options: { bold: true, fontSize: design.bodySize + 2 } },
-            { text: `\n${card.body}`, options: { fontSize: design.bodySize - 1 } },
+            ...m.head.map((text) => ({ text, options: { bold: true, fontSize: bodySize + 2 } })),
+            ...m.body.flatMap((text, li) => [
+              ...(li === 0 ? [{ text: "", options: { fontSize: 6 } }] : []),
+              { text, options: { fontSize: bodySize - 1 } },
+            ]),
           ],
           {
             x,
-            y: 1.9,
+            y: CONTENT_TOP + 0.1,
             w: cardW,
-            h: 4.6,
+            h: cardH,
             fontFace: design.fontFace,
             color: design.bodyColor,
             valign: "top",
@@ -498,6 +612,7 @@ export async function createPptx(input: PptxCreateInput): Promise<Buffer> {
             shape: pres.ShapeType["roundRect"] ?? "roundRect",
             line: { color: design.accent, width: 1 },
             margin: 0.15,
+            fit: "resize",
           },
         );
       });
@@ -527,57 +642,75 @@ export async function createPptx(input: PptxCreateInput): Promise<Buffer> {
         })),
       );
       s.addTable([headerRow, ...bodyRows], {
-        x: 0.6,
-        y: 1.8,
-        w: 12.1,
+        x: CONTENT_X,
+        y: CONTENT_TOP,
+        w: CONTENT_W,
         fontSize: design.bodySize - 2,
         border: { pt: 1, color: design.accent },
+        autoPage: true,
+        autoPageRepeatHeader: true,
+        autoPageLineWeight: 0.5,
       });
       return;
     }
     if (slide.kind === "section") {
+      const bigTitle = measureTitle(slide.title, titleSize + 8, 11.5);
+      if (bigTitle.length > 2) throw new Error("Section title too long; shorten it.");
       const s = takeSlide();
       s.background = { color: design.accent };
       s.addText(slide.title, {
         x: 0.8,
-        y: 2.2,
+        y: 2.0,
         w: 11.7,
-        h: 1.4,
-        fontSize: design.titleSize + 8,
+        h: Math.min(2.4, bigTitle.length * linesHeightIn(1, titleSize + 8) * 1.2 + 0.4),
+        fontSize: titleSize + 8,
         bold: true,
         color: "FFFFFF",
         fontFace: design.fontFace,
         align: "center",
       });
       if (slide.body) {
+        const bodyLines = measureLines(fonts, slide.body, bodySize, false, 10.1);
+        const bodyH = bodyLines.length * linesHeightIn(1, bodySize) * 1.25 + 0.3;
+        if (3.9 + bodyH > 7.1) throw new Error("Section body too long; shorten it.");
         s.addText(slide.body, {
           x: 1.5,
           y: 3.9,
           w: 10.3,
-          h: 1.6,
-          fontSize: design.bodySize,
+          h: bodyH,
+          fontSize: bodySize,
           color: "FFFFFF",
           fontFace: design.fontFace,
           align: "center",
+          fit: "resize",
         });
       }
       return;
     }
     if (slide.kind === "flow") {
       const title = slide.title ?? fallbackTitle;
-      const s = takeSlide();
-      renderTitleSlide(s, title, false);
       const n = slide.steps.length;
       const gap = 0.5;
-      const boxW = (12.1 - gap * (n - 1)) / n;
+      const boxW = (CONTENT_W - gap * (n - 1)) / n;
+      const inner = Math.max(0.5, boxW - 0.5);
+      const stepLineH = linesHeightIn(1, bodySize) * 1.3;
+      const stepCounts = slide.steps.map((step) =>
+        Math.max(1, measureLines(fonts, step, bodySize, true, inner).length),
+      );
+      const boxH = Math.max(...stepCounts) * stepLineH + 0.7;
+      if (2.6 + boxH > CONTENT_BOTTOM) {
+        throw new Error("Flow steps too long for one slide; shorten steps or split the flow.");
+      }
+      const s = takeSlide();
+      renderTitleSlide(s, title, false);
       slide.steps.forEach((step, si) => {
-        const x = 0.6 + si * (boxW + gap);
+        const x = CONTENT_X + si * (boxW + gap);
         s.addText(step, {
           x,
           y: 2.6,
           w: boxW,
-          h: 2.2,
-          fontSize: design.bodySize,
+          h: boxH,
+          fontSize: bodySize,
           bold: true,
           color: design.bodyColor,
           fontFace: design.fontFace,
@@ -587,11 +720,12 @@ export async function createPptx(input: PptxCreateInput): Promise<Buffer> {
           shape: pres.ShapeType["roundRect"] ?? "roundRect",
           line: { color: design.accent, width: 2 },
           margin: 0.15,
+          fit: "resize",
         });
         if (si < n - 1) {
           s.addText("→", {
             x: x + boxW,
-            y: 3.3,
+            y: 2.6 + boxH / 2 - 0.4,
             w: gap,
             h: 0.8,
             fontSize: 28,

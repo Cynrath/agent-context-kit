@@ -346,6 +346,33 @@ describe("ackit local-tools documents (isolated, fictional)", () => {
     ).rejects.toThrow();
   });
 
+  it("paginates measured bullet overflow and rejects unframeable titles", async () => {
+    const core = await LocalCore.open(envFor(root, approval, state));
+    // 20 one-line bullets cannot fit one measured content zone: readable
+    // continuation slide(s), no clipping, every bullet still outlined.
+    const many = Array.from({ length: 20 }, (_, i) => `Measured bullet number ${i + 1}`);
+    const paged = await createPptx({ title: "Fit Test", slides: [many] });
+    validatePptxOfficePackage(paged);
+    const outline = outlinePptx(paged);
+    expect(outline.slides).toBeGreaterThan(1);
+    expect(outline.bodyText).toContain("Measured bullet number 20");
+    const created = await writePptxGated(core, "examples/fit.pptx", paged, null);
+    expect(created.sha256).toHaveLength(64);
+    // A title needing more than two measured title-band lines is an explicit
+    // error, never silent clipping (stays within the 200-char input bound).
+    await expect(
+      createPptx({ title: `Fit Test ${"uzun başlık metni ".repeat(10)}`, slides: [["x"]] }),
+    ).rejects.toThrow(/Title too long/);
+    // Two-column content larger than the measured zone fails explicitly.
+    const huge = Array.from(
+      { length: 60 },
+      (_, i) => `Column filler line ${i + 1} with padding text`,
+    );
+    await expect(
+      createPptx({ title: "Fit Test", slides: [{ kind: "columns", left: huge, right: ["ok"] }] }),
+    ).rejects.toThrow(/too large for one slide/);
+  });
+
   it("creates and reads a fictional PDF with renderer network guard", async () => {
     const core = await LocalCore.open(envFor(root, approval, state));
     const created = await createPdfGated(

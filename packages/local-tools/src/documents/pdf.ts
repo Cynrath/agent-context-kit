@@ -22,6 +22,7 @@ import { fileURLToPath } from "node:url";
 import fontkit from "@pdf-lib/fontkit";
 import { PDFDocument, type PDFFont, rgb } from "pdf-lib";
 import { equal, hash, invalid, type LocalCore, rel, uniqueStagePath } from "../policy/core.js";
+import { wrapText } from "./measure.js";
 
 const REMOTE_RE = /https?:\/\/|ftp:\/\/|www\.|\.js\b|javascript:/i;
 
@@ -121,35 +122,7 @@ function parseBlocks(lines: string[]): Block[] {
 }
 
 function wrapLine(text: string, font: PDFFont, size: number, maxWidth: number): string[] {
-  if (text === "") return [""];
-  const words = text.split(/\s+/);
-  const out: string[] = [];
-  let current = "";
-  for (const word of words) {
-    const candidate = current === "" ? word : `${current} ${word}`;
-    if (font.widthOfTextAtSize(candidate, size) <= maxWidth) {
-      current = candidate;
-      continue;
-    }
-    if (current !== "") out.push(current);
-    // Break an overlong single word by characters (no data loss, no overflow).
-    let rest = word;
-    let piece = "";
-    for (const ch of rest) {
-      const next = piece + ch;
-      if (font.widthOfTextAtSize(next, size) > maxWidth && piece !== "") {
-        out.push(piece);
-        piece = ch;
-      } else {
-        piece = next;
-      }
-    }
-    current = piece;
-    rest = "";
-    void rest;
-  }
-  if (current !== "" || out.length === 0) out.push(current);
-  return out;
+  return wrapText(text, size, maxWidth, (s) => font.widthOfTextAtSize(s, size));
 }
 
 export async function createPdfGated(
