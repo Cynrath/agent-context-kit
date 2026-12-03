@@ -184,3 +184,28 @@ refusal), C# `--validate` exit 0 on the rebuilt helper with all six read
 choices, desktop+local-tools suites 404 passed / 2 pre-existing skips,
 `pnpm typecheck` + `build` clean, biome clean on touched files.
 ADR-0036 Phase 1d addendum recorded.
+
+Phase 2a landed 2026-12-03 (local commit only, NOT pushed: remote CI
+`47085215248` is still running on `f234d5e` and a push now would cancel it
+under the new same-PR concurrency rule; panel CRUD rule-schema extension
+with exe/CWD/scope/expiry/last-used + multi-revoke + unified audit view
+stay open under AC-003/AC-004): the panel connect form now offers an
+explicit read-grant duration (`off/30m/session/15m/1h/24h`, default off)
+instead of the fixed 30-minute checkbox; the resident tracks the timed
+expiry AND the session flag through one `readGrantSnapshot()` source used
+by both controller status and the panel snapshot, passes them to the
+already-grant-aware tunnel adapter (`readGrantUntil`/`readGrantSession`),
+shows both in the status view (session row is new), and clears both on
+disconnect/failure. Legacy `autoApproveRead` boolean still maps to 30
+minutes; invalid durations fail closed at the panel action and again in
+the controller. No new permission system: the existing session/timed
+grant store + scope contract is reused, MCP still cannot self-grant,
+disconnect still revokes. Process note (Rule 9): slice implemented before
+this task-doc update; recorded here. Evidence: `lifecycle` grant test
+(invalid rejected pre-spawn, session flag + child env, 1h bound + child
+env, disconnect clears, legacy 30m preserved) + new `panel-grant` suite
+(4/4: form options, session/timed/off display, payload + confirm +
+reset, declined confirm sends nothing); affected desktop set 127/127
+(lifecycle/settings-ui/tunnel/web-panel/locale/broker/panel suites);
+`tunnel` adapter 10/10 unchanged. `typecheck` clean, biome clean,
+`node --check panel.js` + catalog JSON valid.

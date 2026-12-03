@@ -653,4 +653,128 @@ describe("ackit desktop lifecycle (isolated state, owned processes only)", () =>
       await ctrl.stop();
     }
   });
+
+  it("propagates explicit read-grant durations and clears them on disconnect", async () => {
+    const { EventEmitter } = await import("node:events");
+    const { realpathSync } = await import("node:fs");
+    class FakeTunnelChild extends EventEmitter {
+      exitCode: number | null = null;
+      signalCode: null = null;
+      killed: string[] = [];
+      stdout = Object.assign(new EventEmitter(), { resume: () => {} });
+      stderr = Object.assign(new EventEmitter(), { resume: () => {} });
+      kill(signal?: NodeJS.Signals): boolean {
+        this.killed.push(signal ?? "SIGTERM");
+        this.exitCode = 1;
+        this.emit("exit", 1, null);
+        return true;
+      }
+    }
+    // Policy roots reject home-nested paths (and tmpdir() sits under AppData
+    // on Windows), so the tunnel root lives on a machine-local scratch base
+    // outside the user profile — same pattern as the tunnel-profile suite.
+    const scratchBase = (() => {
+      const override = process.env["ACKIT_TEST_SCRATCH"];
+      if (override) return override;
+      if (process.platform === "win32") {
+        const runnerTemp = process.env["RUNNER_TEMP"];
+        if (runnerTemp) return runnerTemp;
+        return path.join(path.parse(tmpdir()).root, "Users", "Public");
+      }
+      return tmpdir();
+    })();
+    const exe = fixtureTunnelClient(dir);
+    await writeExecutableFixture(exe);
+    const wsRoot = realpathSync(await mkdtemp(path.join(scratchBase, "ackit-grant-ws-")));
+    const fakeAppData = await mkdtemp(path.join(scratchBase, "ackit-grant-appdata-"));
+    const fakeEnv = {
+      ...process.env,
+      LOCAL_MCP_TUNNEL_CLIENT: exe,
+      PATH: dir,
+      HOME: dir,
+      USERPROFILE: dir,
+      APPDATA: fakeAppData,
+      LOCALAPPDATA: fakeAppData,
+    };
+    const seenEnvs: Array<NodeJS.ProcessEnv | undefined> = [];
+    const { saveAccess } = await import("@cynrath/ackit-local-tools");
+    await saveAccess(fakeEnv, {
+      version: 1,
+      unknown: "ask",
+      workspaces: [wsRoot],
+      external_approval: true,
+    });
+    const apiKey = "sk-test-fixture-key-12345";
+    const realConnect = (spawn: never, extra: Record<string, unknown>) =>
+      ctrl.tunnelConnect({ root: wsRoot, cwd: wsRoot, apiKey, spawnFn: spawn, ...extra });
+    const ctrl = await launch({
+      stateDir,
+      env: fakeEnv,
+      noTray: true,
+      mcpEntry: path.join(dir, "mcp-stdio.js"),
+    });
+    try {
+      // Unknown durations fail closed before any child spawns.
+      await expect(
+        realConnect((() => new FakeTunnelChild()) as never, { readGrant: "9h" }),
+      ).rejects.toThrow(/Invalid read grant/);
+      expect(seenEnvs).toHaveLength(0);
+      // Session grant: flag in snapshot + child env, no timestamp.
+      const sessionSpawn = ((
+        _exe: string,
+        _args: string[],
+        options: { env?: NodeJS.ProcessEnv },
+      ) => {
+        seenEnvs.push(options.env);
+        return new FakeTunnelChild();
+      }) as never;
+      await realConnect(sessionSpawn, { readGrant: "session" });
+      const sessionUi = (await ctrl.status()).ui as {
+        readGrantSession: boolean;
+        readGrantUntil: number | null;
+      };
+      expect(sessionUi.readGrantSession).toBe(true);
+      expect(sessionUi.readGrantUntil).toBeNull();
+      expect(seenEnvs.at(-1)?.["ACKIT_LOCAL_AUTO_READ_SESSION"]).toBe("1");
+      expect(seenEnvs.at(-1)?.["ACKIT_LOCAL_AUTO_READ_UNTIL"]).toBeUndefined();
+      await ctrl.tunnelDisconnect();
+      // Timed grant: bounded timestamp in snapshot + child env.
+      const before = Date.now();
+      const timedSpawn = ((_exe: string, _args: string[], options: { env?: NodeJS.ProcessEnv }) => {
+        seenEnvs.push(options.env);
+        return new FakeTunnelChild();
+      }) as never;
+      await realConnect(timedSpawn, { readGrant: "1h" });
+      const timedUi = (await ctrl.status()).ui as {
+        readGrantSession: boolean;
+        readGrantUntil: number | null;
+      };
+      expect(timedUi.readGrantSession).toBe(false);
+      expect(typeof timedUi.readGrantUntil).toBe("number");
+      expect(timedUi.readGrantUntil as number).toBeGreaterThan(before + 59 * 60_000);
+      expect(timedUi.readGrantUntil as number).toBeLessThanOrEqual(Date.now() + 60 * 60_000);
+      expect(seenEnvs.at(-1)?.["ACKIT_LOCAL_AUTO_READ_UNTIL"]).toBe(String(timedUi.readGrantUntil));
+      expect(seenEnvs.at(-1)?.["ACKIT_LOCAL_AUTO_READ_SESSION"]).toBeUndefined();
+      await ctrl.tunnelDisconnect();
+      // Disconnect clears both grants from the snapshot.
+      const clearedUi = (await ctrl.status()).ui as {
+        readGrantSession: boolean;
+        readGrantUntil: number | null;
+      };
+      expect(clearedUi.readGrantSession).toBe(false);
+      expect(clearedUi.readGrantUntil).toBeNull();
+      // Legacy boolean still maps to the 30-minute grant.
+      await realConnect(timedSpawn, {
+        autoApproveRead: true,
+      });
+      const legacyUi = (await ctrl.status()).ui as { readGrantUntil: number | null };
+      expect(typeof legacyUi.readGrantUntil).toBe("number");
+      expect(legacyUi.readGrantUntil as number).toBeGreaterThan(before + 29 * 60_000);
+      await ctrl.tunnelDisconnect();
+    } finally {
+      await ctrl.stop();
+      await rm(wsRoot, { recursive: true, force: true }).catch(() => {});
+      await rm(fakeAppData, { recursive: true, force: true }).catch(() => {});
+    }
+  });
 });

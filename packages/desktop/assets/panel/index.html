@@ -56,7 +56,7 @@
             </div>
             <label class="check"><input type="checkbox" id="enable-write"><span data-t="Dosya yazma ve düzenleme (yerel onay gerekli)">File writes and edits (local approval required)</span></label>
             <label class="check"><input type="checkbox" id="enable-search"><span data-t="Dosya ve içerik araması (yerel onay gerekli)">File and content search (local approval required)</span></label>
-            <label class="check"><input type="checkbox" id="auto-approve-read"><span data-t="Bu oturumda okuma ve listelemeyi 30 dakika otomatik onayla">Auto-approve reads and directory listings for 30 minutes in this session</span></label>
+            <label class="wide"><span data-t="Okuma izni süresi">Read grant duration</span><select id="read-grant"><option value="off" data-t="Kapalı">Off</option><option value="30m" data-t="30 dakika">30 minutes</option><option value="session" data-t="Oturum boyunca">For this session</option><option value="15m" data-t="15 dakika">15 minutes</option><option value="1h" data-t="1 saat">1 hour</option><option value="24h" data-t="24 saat">24 hours</option></select></label>
             <small data-t="Yalnızca seçilen proje kökü. Yazma, arama ve komut izinleri değişmez.">Selected workspace only. Write, search and command permissions do not change.</small>
             <p id="read-grant-status" class="muted" role="status" hidden></p>
             <label class="check"><input type="checkbox" id="remember"><span data-t="Anahtarı Windows güvenli kasasında sakla">Remember in the Windows encrypted vault</span></label>

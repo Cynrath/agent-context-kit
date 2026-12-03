@@ -491,7 +491,14 @@ export async function countPending(brokerDir: string, now: number = Date.now()):
 export type DesktopTrayUi = TrayUiState | "disabled";
 /** Explicit Secure MCP Tunnel transport state; never inferred from broker readiness. */
 export type DesktopTransport = TunnelState;
-export type DesktopUiState = { tray: DesktopTrayUi; transport: DesktopTransport };
+export type DesktopUiState = {
+  tray: DesktopTrayUi;
+  transport: DesktopTransport;
+  /** Timed read grant expiry (null = none/expired); panel shows the countdown. */
+  readGrantUntil: number | null;
+  /** Session read grant flag (no timestamp; dies with the connection). */
+  readGrantSession: boolean;
+};
 /** In-memory controller status: broker state plus the explicit UI field. */
 export type ControllerStatus = TrayState & { ui: DesktopUiState };
 
@@ -668,7 +675,9 @@ export async function status(
     update: await readUpdateResult(p.stateDir).catch(() => null),
     productUpdate: await readProductSummary(p.stateDir).catch(() => null),
     session: session ? { pid: session.pid, startedAt: session.startedAt, live } : null,
-    ui: { tray, transport },
+    // Out-of-process view: memory-only grants live in the resident process
+    // and are never inferred here (unknown = none shown).
+    ui: { tray, transport, readGrantUntil: null, readGrantSession: false },
   };
 }
 
@@ -730,6 +739,13 @@ export type DesktopController = {
     enableWrite?: boolean;
     enableSearch?: boolean;
     autoApproveRead?: boolean;
+    /**
+     * Explicit tunnel read-grant duration (TASK-0135 Phase 2a). The browser
+     * panel sends one value from a bounded select; `autoApproveRead: true`
+     * stays as the legacy 30-minute alias when `readGrant` is absent.
+     * Unknown values fail closed at the panel action and again below.
+     */
+    readGrant?: "off" | "session" | "15m" | "30m" | "1h" | "24h";
     spawnFn?: TunnelSpawnFn;
   }) => Promise<void>;
   tunnelDisconnect: () => Promise<void>;
@@ -780,6 +796,14 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
   let tunnelGeneration = 0;
   let tunnelConnecting = false;
   let readGrantUntil: number | null = null;
+  // Session grant flag (no timestamp): visible in the panel snapshot while
+  // the connection that owns it is alive; cleared with the timed grant.
+  let readGrantSession = false;
+  /** Single source for grant visibility: controller status + panel snapshot. */
+  const readGrantSnapshot = (): Pick<DesktopUiState, "readGrantUntil" | "readGrantSession"> => ({
+    readGrantUntil: readGrantUntil && readGrantUntil > Date.now() ? readGrantUntil : null,
+    readGrantSession: readGrantSession === true,
+  });
   let tunnelSession: { dir: string; close: () => Promise<void> } | null = null;
   let tunnel: DesktopTransport = "stopped";
   // Persisted transitions are serialized: concurrent fire-and-forget writes
@@ -1035,7 +1059,8 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
       platform: process.platform,
       folderPicker: process.platform === "win32" && isGuiExecutable(settingsExecutable()),
       credentialStored: await hasSealed("tunnel-credential", env, p.stateDir).catch(() => false),
-      readGrantUntil: readGrantUntil && readGrantUntil > Date.now() ? readGrantUntil : null,
+      ...readGrantSnapshot(),
+      readGrantSession: readGrantSession === true,
       statusMessage: trayMessage?.text ?? "",
       customSoundUrl: loadCustomSound(p.stateDir)?.url ?? "",
       // Phase-3 sound upload (task-6): basename-only display for file
@@ -1179,6 +1204,12 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
         ) {
           throw new PanelFault("Invalid session read approval preference");
         }
+        if (
+          input["readGrant"] !== undefined &&
+          !["off", "session", "15m", "30m", "1h", "24h"].includes(input["readGrant"] as string)
+        ) {
+          throw new PanelFault("Invalid read grant duration");
+        }
         if (typeof input["remember"] !== "boolean") {
           throw new PanelFault("Invalid credential storage preference");
         }
@@ -1210,6 +1241,17 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
               const connection: Parameters<DesktopController["tunnelConnect"]>[0] = {
                 ...opts,
                 autoApproveRead: input["autoApproveRead"] === true,
+                ...(typeof input["readGrant"] === "string"
+                  ? {
+                      readGrant: input["readGrant"] as
+                        | "off"
+                        | "session"
+                        | "15m"
+                        | "30m"
+                        | "1h"
+                        | "24h",
+                    }
+                  : {}),
               };
               if (typeof supplied === "string" && supplied !== "") {
                 connection["apiKey"] = supplied;
@@ -1505,7 +1547,7 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
         updateBusy,
         ...(trayMessage ? { trayMessage } : {}),
         pending: await countPending(p.brokerDir),
-        ui: { tray, transport: tunnel },
+        ui: { tray, transport: tunnel, ...readGrantSnapshot() },
       };
     },
     action: async (action: TrayAction): Promise<void> => {
@@ -1738,14 +1780,31 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
           if (message === "Tunnel failed" || message.startsWith("Tunnel stopped")) {
             tunnelHandle = null;
             readGrantUntil = null;
+            readGrantSession = false;
             setTunnel("failed");
             const expired = tunnelSession;
             tunnelSession = null;
             void expired?.close();
           }
         };
+        // Grant duration: the explicit `readGrant` knob wins; the legacy
+        // 30-minute boolean stays as an alias when it is absent. Anything
+        // else fails closed here (the panel action validates first).
+        const grantDurations = {
+          "15m": 15 * 60_000,
+          "30m": 30 * 60_000,
+          "1h": 60 * 60_000,
+          "24h": 24 * 60 * 60_000,
+        } as const;
+        const grant = opts.readGrant ?? (opts.autoApproveRead === true ? "30m" : "off");
+        if (grant !== "off" && grant !== "session" && !(grant in grantDurations)) {
+          throw new Error("Invalid read grant");
+        }
+        readGrantSession = ownedSession != null && grant === "session";
         readGrantUntil =
-          ownedSession && opts.autoApproveRead === true ? Date.now() + 30 * 60_000 : null;
+          ownedSession != null && grant !== "off" && grant !== "session"
+            ? Date.now() + grantDurations[grant as keyof typeof grantDurations]
+            : null;
         const tunnelOpts = {
           cwd,
           profile: opts.profile,
@@ -1754,6 +1813,7 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
           enableWrite: opts.enableWrite === true,
           enableSearch: opts.enableSearch === true,
           ...(readGrantUntil === null ? {} : { readGrantUntil }),
+          ...(readGrantSession ? { readGrantSession: true as const } : {}),
           localStateDir: ownedSession ? stateBase(env) : undefined,
           mcpCommand: { node: process.execPath, entry: mcpEntry },
           env,
@@ -1776,7 +1836,10 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
         await connected.whenReady;
         if (tunnelHandle === connected) setTunnel(connected.state(), connected.pid);
       } catch (error) {
-        if (generation === tunnelGeneration) readGrantUntil = null;
+        if (generation === tunnelGeneration) {
+          readGrantUntil = null;
+          readGrantSession = false;
+        }
         if (tunnelSession === ownedSession) tunnelSession = null;
         await ownedSession?.close();
         if (generation === tunnelGeneration) setTunnel("failed");
@@ -1789,6 +1852,7 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
     tunnelDisconnect: async () => {
       ++tunnelGeneration;
       readGrantUntil = null;
+      readGrantSession = false;
       const running = tunnelHandle;
       const ownedSession = tunnelSession;
       tunnelHandle = null;

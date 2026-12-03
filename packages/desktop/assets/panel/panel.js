@@ -23,6 +23,9 @@ const extra = {
   "Yönetilen kurulum": ["Managed installation", "Verwaltete Installation"],
   "Kurulum türü bilinmiyor": ["Installation type unknown", "Installationstyp unbekannt"],
   "Okuma izni etkin, bitiş": ["Read grant active until", "Lesefreigabe aktiv bis"],
+  "Oturum boyunca etkin": ["Session grant active", "Sitzungsfreigabe aktiv"],
+  "Okuma izni süresi": ["Read grant duration", "Dauer der Lesefreigabe"],
+  "30 dakika": ["30 minutes", "30 Minuten"],
   "İptal etmek için bağlantıyı kesin": [
     "Disconnect to revoke",
     "Zum Widerrufen Verbindung trennen",
@@ -40,6 +43,11 @@ const extra = {
     [
       "Allowed file contents in the selected workspace may be sent to the connected MCP client without a prompt. Grant this permission for 30 minutes?",
       "Erlaubte Dateiinhalte im ausgewählten Projektordner können ohne Rückfrage an den verbundenen MCP-Client übertragen werden. Diese Berechtigung für 30 Minuten erteilen?",
+    ],
+  "Seçilen proje kökündeki izinli dosya içerikleri bağlı MCP istemcisine onay penceresi olmadan iletilebilir. Seçilen süre boyunca bu izni veriyor musunuz?":
+    [
+      "Allowed file contents in the selected workspace may be sent to the connected MCP client without a prompt. Grant this permission for the selected duration?",
+      "Erlaubte Dateiinhalte im ausgewählten Projektordner können ohne Rückfrage an den verbundenen MCP-Client übertragen werden. Diese Berechtigung für die ausgewählte Dauer erteilen?",
     ],
   "Erişim ve güvenlik": ["Access and security", "Zugriff und Sicherheit"],
   İzleme: ["Monitoring", "Überwachung"],
@@ -747,11 +755,17 @@ function paintStatus(id, status) {
 function statusView(current) {
   const grant = $("read-grant-status");
   const until = current.readGrantUntil;
+  const sessionGrant = current.readGrantSession === true;
   if (grant) {
-    grant.hidden = !until || until <= Date.now();
-    grant.textContent = grant.hidden
-      ? ""
-      : `${T("Okuma izni etkin, bitiş")}: ${fmtTime(new Date(until).toISOString())} · ${T("İptal etmek için bağlantıyı kesin")}`;
+    if (sessionGrant) {
+      grant.hidden = false;
+      grant.textContent = `${T("Oturum boyunca etkin")} · ${T("İptal etmek için bağlantıyı kesin")}`;
+    } else {
+      grant.hidden = !until || until <= Date.now();
+      grant.textContent = grant.hidden
+        ? ""
+        : `${T("Okuma izni etkin, bitiş")}: ${fmtTime(new Date(until).toISOString())} · ${T("İptal etmek için bağlantıyı kesin")}`;
+    }
   }
   const transport = current.transport ?? "stopped";
   const text =
@@ -810,7 +824,7 @@ function statusView(current) {
     "remember",
     "enable-write",
     "enable-search",
-    "auto-approve-read",
+    "read-grant",
     "browse-tunnel",
   ]) {
     $(id).disabled =
@@ -1406,12 +1420,14 @@ $("quit").addEventListener("click", () => {
 });
 $("disconnect").addEventListener("click", () => void run({ op: "disconnect" }));
 $("connect").addEventListener("click", () => {
-  const autoApproveRead = $("auto-approve-read").checked;
+  const grantSelect = $("read-grant");
+  const readGrant =
+    grantSelect && typeof grantSelect.value === "string" ? grantSelect.value : "off";
   if (
-    autoApproveRead &&
+    readGrant !== "off" &&
     !window.confirm(
       T(
-        "Seçilen proje kökündeki izinli dosya içerikleri bağlı MCP istemcisine onay penceresi olmadan iletilebilir. Bu izni 30 dakika için veriyor musunuz?",
+        "Seçilen proje kökündeki izinli dosya içerikleri bağlı MCP istemcisine onay penceresi olmadan iletilebilir. Seçilen süre boyunca bu izni veriyor musunuz?",
       ),
     )
   )
@@ -1423,9 +1439,9 @@ $("connect").addEventListener("click", () => {
     profile: profileValue(),
     credential: secret || undefined,
     remember: $("remember").checked,
-    autoApproveRead,
+    readGrant,
   });
-  $("auto-approve-read").checked = false;
+  if (grantSelect) grantSelect.value = "off";
 });
 $("forget").addEventListener("click", () => {
   void openForgetFlow();
