@@ -262,4 +262,102 @@ describe("product-update panel dispatch (typed ops, same controller)", () => {
     expect(busy).toBe(false);
     expect(vi.isMockFunction(ctx.controller.check)).toBe(false);
   });
+
+  it("stages development from a fresh green check (AC-005 guard removal)", async () => {
+    const sha = "d".repeat(40);
+    const staged: { branch: string; sha?: string }[] = [];
+    const ctx = context({
+      controller: {
+        status: async () => ({
+          version: "0.5.5",
+          state: state({ channel: "development", developmentBranch: "feat/unified-local-toolkit" }),
+          installationKind: "managed",
+          activeSlot: "slot-0",
+          pendingActivation: null,
+          legacyLocalPrepareAuto: false,
+        }),
+        check: async () => ({
+          candidate: {
+            version: "0.5.5",
+            tag: `dev-${sha.slice(0, 12)}`,
+            commit: sha,
+            channel: "development" as const,
+            downgrade: false,
+            draft: false,
+            prerelease: false,
+            os: "win32",
+            arch: "x64",
+          },
+          release: null,
+          downgrade: false,
+          noGo: null,
+          developmentObservation: {
+            branch: "feat/unified-local-toolkit",
+            commit: sha,
+            ciStatus: "success" as const,
+            rateLimited: false,
+          },
+        }),
+        stageRelease: async () => {
+          throw new Error("release staging must not run for development");
+        },
+        stageDevelopment: async (opts: { branch: string; sha?: string }) => {
+          staged.push(opts);
+          return "slot-dev";
+        },
+        setPending: async () => {
+          ctx.calls.push("setPending");
+        },
+        rollback: async () => ({ active: "slot-0" }),
+        setChannel: async () => state(),
+        setAuto: async () => state(),
+      },
+    });
+    const applied = (await dispatchProductAction("product-apply", {}, ctx)) as {
+      ok: boolean;
+      slotId: string;
+    };
+    expect(applied).toEqual({ ok: true, slotId: "slot-dev", pending: true });
+    expect(staged).toEqual([{ branch: "feat/unified-local-toolkit", sha }]);
+  });
+
+  it("refuses development apply when the fresh check is not green", async () => {
+    const ctx = context({
+      controller: {
+        status: async () => ({
+          version: "0.5.5",
+          state: state({ channel: "development", developmentBranch: "feat/x" }),
+          installationKind: "managed",
+          activeSlot: "slot-0",
+          pendingActivation: null,
+          legacyLocalPrepareAuto: false,
+        }),
+        check: async () => ({
+          candidate: null,
+          release: null,
+          downgrade: false,
+          noGo: "development-ci-not-green",
+          developmentObservation: {
+            branch: "feat/x",
+            commit: "e".repeat(40),
+            ciStatus: "failure" as const,
+            rateLimited: false,
+          },
+        }),
+        stageRelease: async () => {
+          throw new Error("must not stage");
+        },
+        stageDevelopment: async () => {
+          throw new Error("must not stage an unverified commit");
+        },
+        setPending: async () => {},
+        rollback: async () => ({ active: "slot-0" }),
+        setChannel: async () => state(),
+        setAuto: async () => state(),
+      },
+    });
+    await expect(dispatchProductAction("product-apply", {}, ctx)).rejects.toThrow(
+      /Development apply refused/,
+    );
+  });
 });

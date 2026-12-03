@@ -277,5 +277,22 @@ Round-07 (2026-12-02, HEAD 82b1a52 + working tree; status stays pending until AC
   isolated state (manual real-boot proof above is not the automated gate);
   Development guard stays (no bypass); no master/tag/release/publish.
 
+Round-08 (2026-12-03, HEAD + working tree; status stays pending until the
+final consolidated gate + live acceptance): the Development apply guard is
+removed by mechanism, not by review. `product-panel.ts` no longer refuses
+development applies: `product-apply` / `product-apply-restart` re-resolve
+the exact branch SHA + exact-SHA CI gate at apply time
+(`stageDevelopmentCandidate`: fresh `check`, branch/commit identity match,
+refuse on any NO-GO), then stage the verified materialized slot and share
+the pending-activation + supervisor-handoff + rollback path with releases.
+`ProductPanelContext` already carried `stageDevelopment`; the resident
+wiring passes the full controller. Scheduler auto-staging still skips
+development (manual apply only — conservative, unchanged). Evidence:
+`product-update-panel` 9/9 (2 new: green-check stages exact SHA via
+`stageDevelopment`; red-check refuses without staging),
+`product-update-boot` 2/2 real-process A→B→A + failed-B on isolated state,
+desktop typecheck clean. Live user acceptance (single checklist item in
+TASK-0126) still outstanding; no production update performed.
+
 Placeholder — work not started. Mechanism prerequisites landed 2026-12-02
 (see TASK-0128/TASK-0130/TASK-0131 Round-04 notes).

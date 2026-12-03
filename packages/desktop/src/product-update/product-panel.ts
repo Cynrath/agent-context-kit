@@ -118,6 +118,36 @@ export type ProductPanelOp =
   | "product-auto";
 
 /**
+ * Development staging for the panel (TASK-0133 AC-005): re-resolve the exact
+ * branch SHA + exact-SHA CI gate at apply time, then stage the verified
+ * materialized slot. Never trusts a stale check; refuses when CI is not
+ * green, rate-limited, or the observation is missing/mismatched. The
+ * supervisor handoff + rollback path is shared with release applies.
+ */
+async function stageDevelopmentCandidate(
+  ctx: ProductPanelContext,
+  allowDowngrade: boolean,
+): Promise<string> {
+  const status = await ctx.controller.status();
+  const branch = status.state.developmentBranch;
+  if (!branch) throw new Error("Development needs an explicit branch.");
+  const fresh = await ctx.controller.check({ allowDowngrade });
+  if (fresh.noGo || !fresh.candidate || !fresh.developmentObservation) {
+    throw new Error(`Development apply refused (${fresh.noGo ?? "no candidate"}).`);
+  }
+  const observed = fresh.developmentObservation;
+  if (observed.branch !== branch) {
+    throw new Error("Development branch changed since the check; re-check first.");
+  }
+  if (fresh.candidate.commit !== observed.commit) {
+    throw new Error("Development candidate identity mismatch; re-check first.");
+  }
+  const slotId = await ctx.controller.stageDevelopment({ branch, sha: observed.commit });
+  ctx.lastCandidate = { result: fresh };
+  return slotId;
+}
+
+/**
  * Dispatch one typed panel op. `product-apply-restart` returns
  * `{ restarting: true }` immediately after staging; the handoff itself
  * runs in the background (like `quit`) and the panel observes readiness
@@ -171,19 +201,20 @@ export async function dispatchProductAction(
       ctx.markBusy(true);
       try {
         const status = await ctx.controller.status();
-        if (status.state.channel === "development") {
-          throw new Error("Development packaging and restart are not yet verified.");
-        }
         let slotId = status.pendingActivation;
         if (!slotId) {
-          const checked = await ctx.controller.check({
-            allowDowngrade: input["allowDowngrade"] === true,
-          });
-          if (checked.noGo || !checked.candidate || !checked.release) {
-            throw new Error(`Nothing to apply (${checked.noGo ?? "no candidate"}).`);
+          if (status.state.channel === "development") {
+            slotId = await stageDevelopmentCandidate(ctx, input["allowDowngrade"] === true);
+          } else {
+            const checked = await ctx.controller.check({
+              allowDowngrade: input["allowDowngrade"] === true,
+            });
+            if (checked.noGo || !checked.candidate || !checked.release) {
+              throw new Error(`Nothing to apply (${checked.noGo ?? "no candidate"}).`);
+            }
+            slotId = await ctx.controller.stageRelease(checked.release, checked.candidate);
+            ctx.lastCandidate = { result: checked };
           }
-          slotId = await ctx.controller.stageRelease(checked.release, checked.candidate);
-          ctx.lastCandidate = { result: checked };
         }
         await ctx.controller.setPending(slotId);
         return { ok: true, slotId, pending: true };
@@ -198,19 +229,20 @@ export async function dispatchProductAction(
       ctx.markBusy(true);
       try {
         const status = await ctx.controller.status();
-        if (status.state.channel === "development") {
-          throw new Error("Development packaging and restart are not yet verified.");
-        }
         let slotId = status.pendingActivation;
         if (!slotId) {
-          const checked = await ctx.controller.check({
-            allowDowngrade: input["allowDowngrade"] === true,
-          });
-          if (checked.noGo || !checked.candidate || !checked.release) {
-            throw new Error(`Nothing to apply (${checked.noGo ?? "no candidate"}).`);
+          if (status.state.channel === "development") {
+            slotId = await stageDevelopmentCandidate(ctx, input["allowDowngrade"] === true);
+          } else {
+            const checked = await ctx.controller.check({
+              allowDowngrade: input["allowDowngrade"] === true,
+            });
+            if (checked.noGo || !checked.candidate || !checked.release) {
+              throw new Error(`Nothing to apply (${checked.noGo ?? "no candidate"}).`);
+            }
+            slotId = await ctx.controller.stageRelease(checked.release, checked.candidate);
+            ctx.lastCandidate = { result: checked };
           }
-          slotId = await ctx.controller.stageRelease(checked.release, checked.candidate);
-          ctx.lastCandidate = { result: checked };
         }
         await ctx.controller.setPending(slotId);
         const staged = slotId;
