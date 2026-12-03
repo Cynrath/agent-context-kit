@@ -184,4 +184,27 @@ describe("ackit desktop broker (private IPC, fail-closed)", () => {
     await expect(decide(h, id, stored?.nonce ?? "", "1h")).resolves.toBe("1h");
     await expect(result).resolves.toBe("1h");
   });
+
+  it("accepts persistent and block read choices and rejects forged ones", async () => {
+    const h = await open();
+    const { id, result } = await requestApproval(h, {
+      action: "READ FILE",
+      target: "fixture",
+      choices: ["deny", "once", "session", "persistent", "block"],
+      expires: t + 60000,
+    });
+    const stored = await readRequest(h, id);
+    await expect(decide(h, id, stored?.nonce ?? "", "always")).rejects.toThrow(BrokerError);
+    await expect(decide(h, id, stored?.nonce ?? "", "persistent")).resolves.toBe("persistent");
+    await expect(result).resolves.toBe("persistent");
+    const second = await requestApproval(h, {
+      action: "READ FILE",
+      target: "fixture",
+      choices: ["deny", "once", "block"],
+      expires: t + 60000,
+    });
+    const stored2 = await readRequest(h, second.id);
+    await expect(decide(h, second.id, stored2?.nonce ?? "", "block")).resolves.toBe("block");
+    await expect(second.result).resolves.toBe("block");
+  });
 });

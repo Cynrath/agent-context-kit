@@ -58,6 +58,7 @@ const ALLOWED_CHOICES = new Set([
   "15m",
   "1h",
   "24h",
+  "persistent",
   "ask",
   "always",
   "block",

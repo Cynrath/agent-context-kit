@@ -1,6 +1,9 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   type ApprovalItem,
+  approvalUiStrings,
   createApprovalNotifier,
   showNativeApproval,
 } from "../../../packages/desktop/src/native-approval.js";
@@ -136,6 +139,20 @@ describe("ackit desktop native approval channel", () => {
 
   it.runIf(process.platform !== "win32")("refuses to spawn without a verified helper", () => {
     expect(() => showNativeApproval(item("d".repeat(48)))).toThrow(/preparation/i);
+  });
+
+  it("labels the persistent read choice in every catalog language", () => {
+    const catalog = JSON.parse(
+      readFileSync(
+        path.resolve(__dirname, "../../../packages/desktop/assets/locales/catalog.json"),
+        "utf8",
+      ),
+    ) as { strings: Record<string, Record<string, string>> };
+    expect(catalog.strings["tr"]?.["Kalıcı oku"]).toBe("Kalıcı oku");
+    expect(catalog.strings["en"]?.["Kalıcı oku"]).toBe("Always read");
+    expect(catalog.strings["de"]?.["Kalıcı oku"]).toBe("Immer lesen");
+    // The key is wired into the approval UI string table.
+    expect(approvalUiStrings()["Kalıcı oku"]).toBeDefined();
   });
 
   it.runIf(process.platform === "win32")(

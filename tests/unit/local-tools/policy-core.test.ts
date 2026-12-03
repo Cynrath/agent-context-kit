@@ -404,7 +404,16 @@ describe("ackit local-tools policy core (isolated)", () => {
     // The native dialog offers the extended choice set for reads.
     const consent = vi.spyOn(core, "consent").mockResolvedValue("session");
     await expect(core.authorize("READ FILE", file, "fixture")).resolves.toBeUndefined();
-    expect(consent.mock.calls[0]?.[4]).toEqual(["deny", "once", "session", "15m", "1h", "24h"]);
+    expect(consent.mock.calls[0]?.[4]).toEqual([
+      "deny",
+      "once",
+      "session",
+      "15m",
+      "1h",
+      "24h",
+      "persistent",
+      "block",
+    ]);
     expect(env["ACKIT_LOCAL_AUTO_READ_SESSION"]).toBe("1");
     consent.mockRestore();
     // Same scope no longer re-asks: the grant is enforced with revalidation.
@@ -468,5 +477,155 @@ describe("ackit local-tools policy core (isolated)", () => {
           r.detail === "explicit expiring session read grant",
       ),
     ).toBe(true);
+  });
+});
+
+describe("ackit persistent read consent and blocks (isolated)", () => {
+  let dir = "";
+  let stateDir = "";
+  let fakeAppData = "";
+  let scratchBase = "";
+
+  function scratchRoot(): string {
+    const raw = (() => {
+      const override = process.env["ACKIT_TEST_SCRATCH"];
+      if (override) return override;
+      if (process.platform === "win32") {
+        const runnerTemp = process.env["RUNNER_TEMP"];
+        if (runnerTemp) return runnerTemp;
+        return path.join(path.parse(tmpdir()).root, "Users", "Public");
+      }
+      return tmpdir();
+    })();
+    try {
+      return realpathSync(raw);
+    } catch {
+      return raw;
+    }
+  }
+
+  beforeEach(async () => {
+    scratchBase = scratchRoot();
+    await mkdir(scratchBase, { recursive: true });
+    dir = await mkdtemp(path.join(scratchBase, "ackit-read-consent-"));
+    stateDir = path.join(dir, ".ackit-test-state");
+    await mkdir(stateDir, { recursive: true });
+    fakeAppData = await mkdtemp(path.join(scratchBase, "ackit-consent-appdata-"));
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+    await rm(fakeAppData, { recursive: true, force: true });
+  });
+
+  async function openManaged() {
+    const { saveAccess } = await import("../../../packages/local-tools/src/policy/settings.js");
+    const env = envFor(dir, {}, fakeAppData);
+    const approval = path.join(dir, "approval-consent");
+    await mkdir(approval);
+    await writeFile(path.join(approval, "active"), "ok");
+    await saveAccess(env, {
+      version: 1,
+      unknown: "ask",
+      workspaces: [dir],
+      external_approval: true,
+    });
+    env["ACKIT_LOCAL_MANAGED"] = "1";
+    env["ACKIT_LOCAL_TUNNEL_SESSION"] = "1";
+    env["ACKIT_LOCAL_APPROVAL_DIR"] = approval;
+    const core = await LocalCore.open(env);
+    const file = path.join(dir, "consent.txt");
+    await writeFile(file, "fictional");
+    return { core, env, file };
+  }
+
+  it("persistent read choice grants the session now and records a revocable preference", async () => {
+    const { loadReadConsents } = await import(
+      "../../../packages/local-tools/src/policy/settings.js"
+    );
+    const { readFile } = await import("node:fs/promises");
+    const { core, env, file } = await openManaged();
+    const consent = vi.spyOn(core, "consent").mockResolvedValue("persistent");
+    await expect(core.authorize("READ FILE", file, "fixture")).resolves.toBeUndefined();
+    expect(consent.mock.calls[0]?.[4]).toContain("persistent");
+    expect(consent.mock.calls[0]?.[4]).toContain("block");
+    expect(env["ACKIT_LOCAL_AUTO_READ_SESSION"]).toBe("1");
+    const store = await loadReadConsents(env);
+    expect(store.persistent).toHaveLength(1);
+    expect(store.persistent[0]?.grantedAt).toBeGreaterThan(0);
+    consent.mockRestore();
+    // The live grant applies without re-prompt, like a session grant.
+    const consent2 = vi.spyOn(core, "consent").mockResolvedValue("deny");
+    await expect(core.authorize("READ FILE", file, "fixture")).resolves.toBeUndefined();
+    expect(consent2).not.toHaveBeenCalled();
+    consent2.mockRestore();
+    const rows = (await readFile(path.join(stateBase(env), "audit.jsonl"), "utf8"))
+      .split("\n")
+      .filter((l) => l !== "")
+      .map((l) => JSON.parse(l) as { action: string; outcome: string; detail: string });
+    expect(
+      rows.some(
+        (r) =>
+          r.action === "READ FILE" &&
+          r.outcome === "approved" &&
+          r.detail === "explicit persistent read grant",
+      ),
+    ).toBe(true);
+  });
+
+  it("block records a persistent deny that auto-denies without a popup", async () => {
+    const { loadReadConsents } = await import(
+      "../../../packages/local-tools/src/policy/settings.js"
+    );
+    const { readFile } = await import("node:fs/promises");
+    const { core, env, file } = await openManaged();
+    const consent = vi.spyOn(core, "consent").mockResolvedValue("block");
+    await expect(core.authorize("READ FILE", file, "fixture")).rejects.toThrow();
+    const store = await loadReadConsents(env);
+    expect(store.blocked).toHaveLength(1);
+    consent.mockRestore();
+    // No popup anymore: the recorded block denies fail-closed with an audit row.
+    const consent2 = vi.spyOn(core, "consent").mockResolvedValue("deny");
+    await expect(core.authorize("READ FILE", file, "fixture")).rejects.toThrow();
+    expect(consent2).not.toHaveBeenCalled();
+    consent2.mockRestore();
+    const rows = (await readFile(path.join(stateBase(env), "audit.jsonl"), "utf8"))
+      .split("\n")
+      .filter((l) => l !== "")
+      .map((l) => JSON.parse(l) as { action: string; outcome: string; detail: string });
+    expect(
+      rows.some(
+        (r) =>
+          r.action === "READ FILE" &&
+          r.outcome === "denied" &&
+          r.detail === "explicit persistent read block",
+      ),
+    ).toBe(true);
+  });
+
+  it("a blocked root denies even with a live session grant present", async () => {
+    const { addReadBlock } = await import("../../../packages/local-tools/src/policy/settings.js");
+    const { core, env, file } = await openManaged();
+    env["ACKIT_LOCAL_AUTO_READ_SESSION"] = "1";
+    await addReadBlock(env, core.root);
+    const consent = vi.spyOn(core, "consent").mockResolvedValue("deny");
+    await expect(core.authorize("READ FILE", file, "fixture")).rejects.toThrow();
+    expect(consent).not.toHaveBeenCalled();
+    consent.mockRestore();
+  });
+
+  it("ineligible write choices never offer persistent/block and never mutate grant state", async () => {
+    const { loadReadConsents } = await import(
+      "../../../packages/local-tools/src/policy/settings.js"
+    );
+    const { core, env, file } = await openManaged();
+    const consent = vi.spyOn(core, "consent").mockResolvedValue("persistent");
+    await expect(core.authorize("WRITE FILE", file, "fixture")).rejects.toThrow("APPROVAL_DENIED");
+    expect(consent.mock.calls[0]?.[4]).toEqual(["deny", "once"]);
+    expect(env["ACKIT_LOCAL_AUTO_READ_SESSION"]).toBeUndefined();
+    expect(env["ACKIT_LOCAL_AUTO_READ_UNTIL"]).toBeUndefined();
+    expect((await loadReadConsents(env)).persistent).toHaveLength(0);
+    expect((await loadReadConsents(env)).blocked).toHaveLength(0);
+    consent.mockRestore();
   });
 });

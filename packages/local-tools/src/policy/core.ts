@@ -41,6 +41,45 @@ export const denied = (): never => {
   throw new PolicyFault("POLICY_DENIED");
 };
 
+/** Standalone audit append with the same hardening as LocalCore.audit, for
+ * resident-side events (grant auto-apply, revocation) that have no LocalCore. */
+export async function auditEvent(
+  env: Env,
+  action: string,
+  target: string,
+  outcome: string,
+  detail = "",
+): Promise<void> {
+  const base = stateBase(env, true);
+  await fs.mkdir(base, { recursive: true, mode: 0o700 });
+  await noLinks(base);
+  const file = path.join(base, "audit.jsonl");
+  const st = await statMaybe(file);
+  if (st && (!st.isFile() || st.isSymbolicLink() || st.nlink !== 1)) denied();
+  const h = await fs.open(
+    file,
+    constants.O_APPEND | constants.O_CREAT | constants.O_WRONLY | constants.O_NOFOLLOW || 0,
+    0o600,
+  );
+  try {
+    const actual = await h.stat();
+    if (!actual.isFile() || actual.nlink !== 1) denied();
+    await h.appendFile(
+      `${JSON.stringify({
+        utc: new Date().toISOString(),
+        id: randomBytes(16).toString("hex"),
+        action,
+        path: target,
+        outcome,
+        detail: detail.slice(0, 160),
+      })}\n`,
+      "utf8",
+    );
+  } finally {
+    await h.close();
+  }
+}
+
 export const sensitivePattern =
   /-----BEGIN (?:[A-Z ]*PRIVATE KEY|OPENSSH PRIVATE KEY)-----|\bsk-(?:proj-)?[A-Za-z0-9_-]{20,}/i;
 
@@ -555,34 +594,7 @@ export class LocalCore {
   }
 
   async audit(action: string, target: string, outcome: string, detail = ""): Promise<void> {
-    const base = stateBase(this.env, true);
-    await fs.mkdir(base, { recursive: true, mode: 0o700 });
-    await noLinks(base);
-    const file = path.join(base, "audit.jsonl");
-    const st = await statMaybe(file);
-    if (st && (!st.isFile() || st.isSymbolicLink() || st.nlink !== 1)) denied();
-    const h = await fs.open(
-      file,
-      constants.O_APPEND | constants.O_CREAT | constants.O_WRONLY | constants.O_NOFOLLOW || 0,
-      0o600,
-    );
-    try {
-      const actual = await h.stat();
-      if (!actual.isFile() || actual.nlink !== 1) denied();
-      await h.appendFile(
-        `${JSON.stringify({
-          utc: new Date().toISOString(),
-          id: randomBytes(16).toString("hex"),
-          action,
-          path: target,
-          outcome,
-          detail: detail.slice(0, 160),
-        })}\n`,
-        "utf8",
-      );
-    } finally {
-      await h.close();
-    }
+    await auditEvent(this.env, action, target, outcome, detail);
   }
 
   async consent(
@@ -709,6 +721,16 @@ export class LocalCore {
   async authorize(action: string, p: string, preview: string): Promise<void> {
     if (!within(this.root, p)) denied();
     const target = rel(this.root, p);
+    // Persistent read block (TASK-0135): a recorded block for this exact root
+    // auto-denies eligible managed reads without a popup (audited). It never
+    // widens anything: the default for unblocked roots is unchanged.
+    if (action === "READ FILE" || action === "LIST DIRECTORY") {
+      const { isReadBlocked, loadReadConsents } = await import("./settings.js");
+      if (isReadBlocked(await loadReadConsents(this.env), this.root)) {
+        await this.audit(action, target, "denied", "explicit persistent read block");
+        throw new PolicyFault("APPROVAL_DENIED");
+      }
+    }
     const kind = await this.readGrantKind(action, p);
     if (kind !== null) {
       await this.audit(
@@ -733,7 +755,11 @@ export class LocalCore {
     // genuinely eligible managed-tunnel reads (READ FILE / LIST DIRECTORY
     // via readGrantKind). Write/edit/search/process prompts offer deny/once
     // only, and an ineligible timed/session decision never mutates grant
-    // state first (fail closed before touching env).
+    // state first (fail closed before touching env). TASK-0135: `persistent`
+    // records a per-root session-class preference (listed and revocable in
+    // the panel, audited on every application; the live grant still dies
+    // with session/disconnect) and `block` records a per-root persistent
+    // deny (auto-deny without popup, audited, removable from the panel).
     const eligible =
       (action === "READ FILE" || action === "LIST DIRECTORY") &&
       this.env["ACKIT_LOCAL_MANAGED"] === "1" &&
@@ -743,8 +769,42 @@ export class LocalCore {
       action,
       p,
       preview,
-      eligible ? ["deny", "once", "session", "15m", "1h", "24h"] : ["deny", "once"],
+      eligible
+        ? ["deny", "once", "session", "15m", "1h", "24h", "persistent", "block"]
+        : ["deny", "once"],
     );
+    if (choice === "block") {
+      if (!eligible || this.env["ACKIT_LOCAL_MANAGED"] !== "1") {
+        await this.audit(action, target, "denied");
+        throw new PolicyFault("APPROVAL_DENIED");
+      }
+      await this.requireSession();
+      const { addReadBlock } = await import("./settings.js");
+      await addReadBlock(this.env, this.root);
+      await this.audit(action, target, "denied", "explicit persistent read block");
+      throw new PolicyFault("APPROVAL_DENIED");
+    }
+    if (choice === "persistent") {
+      if (!eligible || this.env["ACKIT_LOCAL_MANAGED"] !== "1") {
+        await this.audit(action, target, "denied");
+        throw new PolicyFault("APPROVAL_DENIED");
+      }
+      await this.requireSession();
+      const { addPersistentReadGrant } = await import("./settings.js");
+      const record = await addPersistentReadGrant(this.env, this.root);
+      try {
+        this.env["ACKIT_LOCAL_AUTO_READ_SESSION"] = "1";
+        await this.audit(action, target, "approved", "explicit persistent read grant");
+        if ((await this.readGrantKind(action, p)) === null)
+          throw new PolicyFault("APPROVAL_DENIED");
+      } catch (error) {
+        delete this.env["ACKIT_LOCAL_AUTO_READ_SESSION"];
+        const { removePersistentReadGrant } = await import("./settings.js");
+        await removePersistentReadGrant(this.env, record.id).catch(() => false);
+        throw error;
+      }
+      return;
+    }
     if (choice === "session" || choice === "15m" || choice === "1h" || choice === "24h") {
       if (!eligible || this.env["ACKIT_LOCAL_MANAGED"] !== "1") {
         await this.audit(action, target, "denied");

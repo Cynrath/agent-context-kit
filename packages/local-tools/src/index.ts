@@ -13,6 +13,7 @@ export {
 export type { Args, Env } from "./policy/core.js";
 export {
   atomicWrite,
+  auditEvent,
   BLOCKED_DIRS,
   boundedBytes,
   denied,
@@ -41,20 +42,37 @@ export {
   within,
 } from "./policy/core.js";
 export { filePolicy, handlesFilePolicy } from "./policy/files.js";
-export type { Access, Decision, Rule } from "./policy/settings.js";
+export type {
+  Access,
+  Decision,
+  ExactRuleOptions,
+  ReadConsentRecord,
+  ReadConsentStore,
+  Rule,
+  RuleMatchContext,
+  RuleScope,
+} from "./policy/settings.js";
 export {
   addExactRule,
+  addPersistentReadGrant,
+  addReadBlock,
   categories,
   classify,
+  clearPersistentReadGrants,
   evaluate,
+  isReadBlocked,
   loadAccess,
   loadCategories,
+  loadReadConsents,
   loadRules,
   normalizeAccess,
   normalizeCategories,
   normalizeRules,
   parsePattern,
   permission,
+  persistentReadGrant,
+  removePersistentReadGrant,
+  removeReadBlock,
   resolveCwd,
   saveAccess,
   saveCategories,

@@ -165,7 +165,7 @@ internal sealed class ApprovalForm : Form {
         for(int i=0;i<options.Length;i++) {
             row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100f/options.Length));
             string option=options[i];
-            var labels=new Dictionary<string,string>{{"deny","Reddet"},{"once","Bir kez izin ver"},{"session","Oturum boyunca"},{"15m","15 dakika"},{"1h","1 saat"},{"24h","24 saat"},{"ask","Her seferinde sor"},{"always","Kalıcı izin"},{"block","Kalıcı engelle"}};
+            var labels=new Dictionary<string,string>{{"deny","Reddet"},{"once","Bir kez izin ver"},{"session","Oturum boyunca"},{"15m","15 dakika"},{"1h","1 saat"},{"24h","24 saat"},{"persistent","Kalıcı oku"},{"ask","Her seferinde sor"},{"always","Kalıcı izin"},{"block","Kalıcı engelle"}};
             var button=new Button {Text=T(labels[option]),Dock=DockStyle.Fill,Margin=new Padding(i==0?0:3,0,i==options.Length-1?0:3,0),Tag=option,TabStop=true};
             if (!highContrast) {
                 button.FlatStyle=FlatStyle.Flat;button.FlatAppearance.BorderColor=border;
@@ -196,7 +196,7 @@ internal sealed class ApprovalForm : Form {
         Font=new Font("Segoe UI",9.5f); BackColor=bg;ForeColor=fg;
         area=Screen.FromPoint(Cursor.Position).WorkingArea;
         var main=new[]{"deny","once"}.Where(x=>r.choices.Contains(x)).ToArray();
-        var extra=new[]{"session","15m","1h","24h","ask","always","block"}.Where(x=>r.choices.Contains(x)).ToArray();
+        var extra=new[]{"session","15m","1h","24h","persistent","ask","always","block"}.Where(x=>r.choices.Contains(x)).ToArray();
         string full=((r.target??"")+"\n\n"+(r.displayPreview??r.preview??"")).Replace("\r\n","\n").Replace("\n","\r\n");
         // Compact for ordinary reads; scroll, never truncate the approved content.
         int detailHeight=Math.Min(150,Math.Max(76, (full.Split('\n').Length + full.Length/72)*17));
@@ -376,7 +376,7 @@ internal static class Program {
             if(raw.Length>1048576)return 2;
             var r=new JavaScriptSerializer().Deserialize<ApprovalRequest>(raw);
             if(r==null||!Regex.IsMatch(r.id??"","^[a-f0-9]{48}$")||r.choices==null||!r.choices.Contains("deny")||
-               r.choices.Distinct().Count()!=r.choices.Length||r.choices.Any(x=>!new[]{"deny","once","session","15m","1h","24h","ask","always","block"}.Contains(x)))return 2;
+               r.choices.Distinct().Count()!=r.choices.Length||r.choices.Any(x=>!new[]{"deny","once","session","15m","1h","24h","persistent","ask","always","block"}.Contains(x)))return 2;
             if(ApprovalForm.Now()>=r.expires){Console.WriteLine("deny");return 0;}
             Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
             using(var form=new ApprovalForm(r,theme,show)){

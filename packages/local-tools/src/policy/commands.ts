@@ -38,7 +38,15 @@ function sameRule(a: Rule | undefined, b: Rule | undefined): boolean {
   if (a === undefined) return b === undefined;
   if (b === undefined) return false;
   return (
-    a.id === b.id && a.pattern === b.pattern && a.decision === b.decision && a.enabled === b.enabled
+    a.id === b.id &&
+    a.pattern === b.pattern &&
+    a.decision === b.decision &&
+    a.enabled === b.enabled &&
+    a.exe === b.exe &&
+    a.cwd === b.cwd &&
+    a.scope === b.scope &&
+    a.expiresAt === b.expiresAt &&
+    a.lastUsedAt === b.lastUsedAt
   );
 }
 
@@ -111,13 +119,18 @@ export async function authorizeCommand(
   const before = await permission(core.env, tokens);
   const loc = await resolveCwd(core, raw, before.access);
   const argv = await resolveProgram(core, tokens);
+  // Scoped re-evaluation with the exact resolved executable + CWD: rules
+  // carrying exe/cwd/scope metadata only match here (fail closed without
+  // this context). Legacy rules without metadata behave exactly as before.
+  const ctx = { exe: argv[0] ?? "", cwd: loc.cwd };
+  const scoped = await permission(core.env, tokens, ctx);
   let choice: string | undefined;
-  if (before.decision === "deny") {
+  if (scoped.decision === "deny") {
     await core.audit("RUN COMMAND", loc.target, "denied");
     denied();
   }
-  if (before.decision === "ask") {
-    if (!before.rule) {
+  if (scoped.decision === "ask") {
+    if (!scoped.rule) {
       await core.audit("RUN COMMAND", loc.target, "requested");
       choice = await core.consent("command", "RUN COMMAND", loc.cwd, shown, [
         "deny",
@@ -127,7 +140,11 @@ export async function authorizeCommand(
         "block",
       ]);
       if (choice === "block") {
-        await addExactRule(core.env, tokens, "deny");
+        await addExactRule(core.env, tokens, "deny", {
+          exe: argv[0] ?? "",
+          cwd: loc.cwd,
+          scope: "persistent",
+        });
         await core.audit("RUN COMMAND", loc.target, "denied");
         denied();
       }
@@ -136,7 +153,11 @@ export async function authorizeCommand(
         throw new PolicyFault("APPROVAL_DENIED");
       }
       if (choice === "ask" || choice === "always") {
-        await addExactRule(core.env, tokens, choice === "always" ? "allow" : "ask");
+        await addExactRule(core.env, tokens, choice === "always" ? "allow" : "ask", {
+          exe: argv[0] ?? "",
+          cwd: loc.cwd,
+          scope: choice === "always" ? "persistent" : "session",
+        });
       }
       await core.audit("RUN COMMAND", loc.target, "approved");
     } else {
@@ -161,7 +182,7 @@ export async function authorizeCommand(
       await core.audit("RUN COMMAND", loc.target, "approved", "central command rule");
     }
   }
-  const after = await permission(core.env, tokens);
+  const after = await permission(core.env, tokens, ctx);
   const current = await resolveCwd(core, raw, after.access);
   if (
     !equal(loc.cwd, current.cwd) ||
@@ -178,8 +199,14 @@ export async function authorizeCommand(
     // change, revocation, disablement or a failed persist must deny rather
     // than run under a different permission than the user approved.
     const expected = choice === "always" ? "allow" : "ask";
-    if (after.rule?.decision !== expected || after.rule.pattern !== shown) denied();
-  } else if (before.decision !== after.decision || !sameRule(before.rule, after.rule)) {
+    const expectedScope = choice === "always" ? "persistent" : "session";
+    if (
+      after.rule?.decision !== expected ||
+      after.rule.pattern !== shown ||
+      after.rule.scope !== expectedScope
+    )
+      denied();
+  } else if (scoped.decision !== after.decision || !sameRule(scoped.rule, after.rule)) {
     denied();
   }
   const checked = await resolveProgram(core, tokens);

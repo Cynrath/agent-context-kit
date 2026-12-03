@@ -29,7 +29,16 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadAccess, stateBase } from "@cynrath/ackit-local-tools";
+import {
+  auditEvent,
+  clearPersistentReadGrants,
+  loadAccess,
+  loadReadConsents,
+  persistentReadGrant,
+  removePersistentReadGrant,
+  removeReadBlock,
+  stateBase,
+} from "@cynrath/ackit-local-tools";
 import {
   importCustomFile,
   importCustomSound,
@@ -749,6 +758,17 @@ export type DesktopController = {
     spawnFn?: TunnelSpawnFn;
   }) => Promise<void>;
   tunnelDisconnect: () => Promise<void>;
+  /**
+   * Revoke read grants with immediate effect. `"live"` clears the live
+   * session/timed grant; `"all"` additionally deletes every stored
+   * persistent grant preference.
+   */
+  revokeReadGrants: (scope: "live" | "all") => Promise<{ live: boolean; persistent: number }>;
+  /** Remove one stored persistent grant or block record (immediate). */
+  removeReadConsent: (
+    kind: "persistent" | "block",
+    id: string,
+  ) => Promise<{ removed: boolean; liveCleared: boolean }>;
 };
 
 /** Launch the resident approval producer with heartbeat, tray and session IPC. */
@@ -805,6 +825,8 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
     readGrantSession: readGrantSession === true,
   });
   let tunnelSession: { dir: string; close: () => Promise<void> } | null = null;
+  /** Canonical root of the live tunnel connection (null when disconnected). */
+  let tunnelRoot: string | null = null;
   let tunnel: DesktopTransport = "stopped";
   // Persisted transitions are serialized: concurrent fire-and-forget writes
   // could otherwise land out of order (a stale "starting" overwriting
@@ -1277,6 +1299,26 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
       case "disconnect":
         await ctrl.tunnelDisconnect();
         return { ok: true };
+      // --- TASK-0135 read-grant revocation (immediate effect). Single live
+      // --- revoke and multi revoke (live + every stored persistent grant)
+      // --- are explicit panel actions; removing a persistent deny stays a
+      // --- separate per-item action below.
+      case "revoke-read-grants": {
+        const scope = input["scope"];
+        if (scope !== "live" && scope !== "all") throw new PanelFault("Invalid revoke scope");
+        const result = await ctrl.revokeReadGrants(scope);
+        return { ok: true, ...result };
+      }
+      case "remove-read-consent": {
+        const kind = input["kind"];
+        const id = input["id"];
+        if ((kind !== "persistent" && kind !== "block") || typeof id !== "string") {
+          throw new PanelFault("Invalid consent reference");
+        }
+        const result = await ctrl.removeReadConsent(kind, id);
+        if (!result.removed) throw new PanelFault("Consent record not found");
+        return { ok: true, ...result };
+      }
       // --- Phase-2 guarded credential delete (task-4 owned; task-5: keep log
       // --- clear actions separate). Challenge + typed-phrase confirm only;
       // --- direct deletes are rejected. Tokens are never logged.
@@ -1650,7 +1692,7 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
             // settings stay manageable while the broker is down; quit shuts
             // the owned form down with everything else. Refresh never reaches
             // here (answered with a fresh snapshot in settings-ui).
-            act: async (op) => {
+            act: async (op, target) => {
               if (op === "tunnel-connect") {
                 await connectStoredProfile({
                   stateDir: p.stateDir,
@@ -1659,6 +1701,15 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
                 });
               } else if (op === "tunnel-disconnect") {
                 await ctrl.tunnelDisconnect();
+              } else if (op === "revoke-read-grants") {
+                await ctrl.revokeReadGrants("live");
+              } else if (op === "revoke-all-read-grants") {
+                await ctrl.revokeReadGrants("all");
+              } else if (op === "remove-read-consent") {
+                const m = /^(persistent|block):([a-f0-9]{32})$/.exec(target ?? "");
+                if (!m?.[1] || !m?.[2]) throw new Error("Invalid consent reference");
+                const removed = await ctrl.removeReadConsent(m[1] as "persistent" | "block", m[2]);
+                if (!removed.removed) throw new Error("Consent record not found");
               } else {
                 await ctrl.action(op);
               }
@@ -1779,6 +1830,7 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
           tell(message);
           if (message === "Tunnel failed" || message.startsWith("Tunnel stopped")) {
             tunnelHandle = null;
+            tunnelRoot = null;
             readGrantUntil = null;
             readGrantSession = false;
             setTunnel("failed");
@@ -1805,6 +1857,22 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
           ownedSession != null && grant !== "off" && grant !== "session"
             ? Date.now() + grantDurations[grant as keyof typeof grantDurations]
             : null;
+        // Persistent read consent (TASK-0135): an explicit connect to a root
+        // with a recorded persistent grant re-applies a session-class grant
+        // automatically. The connect click is the explicit user act; the live
+        // grant still dies with session/disconnect, and revoking the record
+        // stops re-application. A broken consent store never auto-applies.
+        let appliedPersistentRoot: string | null = null;
+        if (grant === "off" && ownedSession !== null && typeof root === "string") {
+          try {
+            if (persistentReadGrant(await loadReadConsents(env), root) !== undefined) {
+              readGrantSession = true;
+              appliedPersistentRoot = root;
+            }
+          } catch {
+            // Fail closed: no auto-apply.
+          }
+        }
         const tunnelOpts = {
           cwd,
           profile: opts.profile,
@@ -1832,13 +1900,28 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
           throw new Error("Tunnel process exited during startup");
         }
         tunnelHandle = connected;
+        tunnelRoot = typeof root === "string" ? root : null;
         setTunnel(connected.state(), connected.pid);
         await connected.whenReady;
         if (tunnelHandle === connected) setTunnel(connected.state(), connected.pid);
+        if (
+          appliedPersistentRoot !== null &&
+          tunnelHandle === connected &&
+          generation === tunnelGeneration
+        ) {
+          await auditEvent(
+            env,
+            "READ FILE",
+            appliedPersistentRoot,
+            "approved",
+            "explicit persistent read grant applied",
+          );
+        }
       } catch (error) {
         if (generation === tunnelGeneration) {
           readGrantUntil = null;
           readGrantSession = false;
+          tunnelRoot = null;
         }
         if (tunnelSession === ownedSession) tunnelSession = null;
         await ownedSession?.close();
@@ -1857,10 +1940,71 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
       const ownedSession = tunnelSession;
       tunnelHandle = null;
       tunnelSession = null;
+      tunnelRoot = null;
       await ownedSession?.close();
       if (running) await running.stop().catch(() => {});
       setTunnel("stopped");
       await flushTunnelUi();
+    },
+    /**
+     * Revoke read grants with immediate effect (TASK-0135 Phase 2/3). The
+     * live session/timed grant is always cleared, so the next read
+     * re-prompts. `"all"` additionally deletes every stored persistent
+     * grant preference. Block records are untouched: removing a persistent
+     * deny stays an explicit per-item panel action.
+     */
+    revokeReadGrants: async (
+      scope: "live" | "all",
+    ): Promise<{ live: boolean; persistent: number }> => {
+      const hadLive = readGrantUntil !== null || readGrantSession;
+      readGrantUntil = null;
+      readGrantSession = false;
+      let cleared = 0;
+      if (scope === "all") cleared = await clearPersistentReadGrants(env);
+      await auditEvent(
+        env,
+        "READ FILE",
+        tunnelRoot ?? env["ACKIT_LOCAL_ROOT"] ?? "desktop",
+        hadLive || cleared > 0 ? "revoked" : "revoke-empty",
+        scope === "all"
+          ? `explicit multi-revoke: live cleared, ${cleared} persistent preference(s) removed`
+          : "explicit revoke: live read grant cleared",
+      );
+      await flushTunnelUi();
+      return { live: hadLive, persistent: cleared };
+    },
+    /**
+     * Remove one stored persistent grant or block record. Clearing a live
+     * grant happens here too when the removed preference covers the
+     * currently connected root, so revocation is immediate.
+     */
+    removeReadConsent: async (
+      kind: "persistent" | "block",
+      id: string,
+    ): Promise<{ removed: boolean; liveCleared: boolean }> => {
+      if (!/^[a-f0-9]{32}$/.test(id)) throw new Error("Invalid consent identity");
+      const removed =
+        kind === "persistent"
+          ? await removePersistentReadGrant(env, id)
+          : await removeReadBlock(env, id);
+      let liveCleared = false;
+      if (removed && kind === "persistent" && tunnelRoot !== null) {
+        const store = await loadReadConsents(env);
+        if (persistentReadGrant(store, tunnelRoot) === undefined) {
+          readGrantUntil = null;
+          readGrantSession = false;
+          liveCleared = true;
+        }
+      }
+      await auditEvent(
+        env,
+        "READ FILE",
+        tunnelRoot ?? env["ACKIT_LOCAL_ROOT"] ?? "desktop",
+        removed ? "revoked" : "revoke-missing",
+        `explicit ${kind} read consent removed${liveCleared ? "; live grant cleared" : ""}`,
+      );
+      await flushTunnelUi();
+      return { removed, liveCleared };
     },
     stop: async () => {
       if (closed) return;

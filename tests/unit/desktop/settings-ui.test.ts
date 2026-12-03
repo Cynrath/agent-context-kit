@@ -1299,4 +1299,109 @@ describe("ackit desktop native settings UI", () => {
     fake.finish('{"action":"cancel"}', 0);
     await tick();
   });
+
+  it("carries scoped rule metadata and read consents in the snapshot", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const { addPersistentReadGrant, addReadBlock, saveRules } = await import(
+      "@cynrath/ackit-local-tools"
+    );
+    const paths = desktopPaths(stateDir);
+    const root = path.join(dir, "ws");
+    await mkdir(root, { recursive: true });
+    await saveRules(localEnv, [
+      {
+        id: "a".repeat(32),
+        pattern: "node --version",
+        decision: "allow",
+        enabled: true,
+        exe: "C:\\tools\\node.exe",
+        cwd: root,
+        scope: "persistent",
+        lastUsedAt: 123,
+      },
+    ]);
+    const pref = await addPersistentReadGrant(localEnv, root);
+    const blk = await addReadBlock(localEnv, root);
+    const snap = await settingsSnapshot(paths, localEnv, {
+      initialTab: "permissions",
+      pending: async () => [],
+    });
+    expect(snap.rules).toHaveLength(1);
+    expect(snap.rules[0]).toMatchObject({
+      pattern: "node --version",
+      scope: "persistent",
+      cwd: root,
+      lastUsedAt: 123,
+    });
+    expect(snap.readConsents.persistent).toHaveLength(1);
+    expect(snap.readConsents.persistent[0]?.id).toBe(pref.id);
+    expect(snap.readConsents.persistent[0]?.root).toBe(root);
+    expect(snap.readConsents.blocked).toHaveLength(1);
+    expect(snap.readConsents.blocked[0]?.id).toBe(blk.id);
+  });
+
+  it("dispatches revoke ops with target and answers with a fresh snapshot", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const { addPersistentReadGrant } = await import("@cynrath/ackit-local-tools");
+    const paths = desktopPaths(stateDir);
+    const root = path.join(dir, "ws2");
+    await mkdir(root, { recursive: true });
+    const pref = await addPersistentReadGrant(localEnv, root);
+    const fake = new FakeChild();
+    const acted: Array<{ op: string; target?: string }> = [];
+    launchSettingsForm({
+      paths,
+      env: localEnv,
+      platform: "win32",
+      exe: "settings-test-fixture.exe",
+      isGuiExecutable: () => true,
+      tab: "permissions",
+      active: { current: null },
+      pending: async () => [],
+      decide: async () => {},
+      report: () => {},
+      spawnFn: (() => fake) as unknown as Exclude<
+        Parameters<typeof launchSettingsForm>[0]["spawnFn"],
+        undefined
+      >,
+      act: (async (op: string, target?: string) => {
+        acted.push({ op, target });
+        return { message: "", state: { running: true, ready: true, pending: 0 } };
+      }) as never,
+    });
+    for (let i = 0; i < 40 && fake.stdinWrittenAll.length === 0; i++) await tick();
+    fake.stdout.emit("data", "shown\n");
+    const send = async (id: string, op: string, target?: string) => {
+      const req: Record<string, unknown> = { id, op };
+      if (target !== undefined) req["target"] = target;
+      fake.stdout.emit("data", `${JSON.stringify({ request: req })}\n`);
+      for (let i = 0; i < 40; i++) {
+        const line = fake.stdinWrittenAll.find((entry) => entry.includes(`"id":"${id}"`));
+        if (line) return JSON.parse(line).response as { ok: boolean; snapshot?: unknown };
+        await tick();
+      }
+      throw new Error(`No acknowledgement for ${id}`);
+    };
+    // Bad target fails closed without dispatching.
+    expect(await send("rv-bad", "remove-read-consent", "persistent:zzz")).toMatchObject({
+      ok: false,
+    });
+    expect(acted).toEqual([]);
+    // Revoke-all dispatches and answers with a snapshot carrying consents.
+    // (The act mock is a recorder: the stored preference is still present
+    // in this form-level test; controller removal is covered in lifecycle.)
+    const all = await send("rv-all", "revoke-all-read-grants");
+    expect(all).toMatchObject({ ok: true });
+    expect(acted).toEqual([{ op: "revoke-all-read-grants", target: undefined }]);
+    expect(all.snapshot).toMatchObject({
+      readConsents: { persistent: [{ id: pref.id }], blocked: [] },
+    });
+    // Per-item revoke carries the consent identity to the controller.
+    const one = await send("rv-one", "remove-read-consent", `persistent:${pref.id}`);
+    expect(one).toMatchObject({ ok: true });
+    expect(acted[1]).toEqual({ op: "remove-read-consent", target: `persistent:${pref.id}` });
+    expect(one.snapshot).toBeDefined();
+    fake.finish('{"action":"cancel"}', 0);
+    await tick();
+  });
 });

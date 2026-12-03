@@ -28,6 +28,7 @@ export type ApprovalChoice =
   | "15m"
   | "1h"
   | "24h"
+  | "persistent"
   | "ask"
   | "always"
   | "block";
@@ -51,6 +52,7 @@ const UI_KEYS = [
   "15 dakika",
   "1 saat",
   "24 saat",
+  "Kalıcı oku",
   "Her seferinde sor",
   "Kalıcı izin",
   "Kalıcı engelle",

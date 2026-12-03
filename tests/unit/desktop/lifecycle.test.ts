@@ -777,4 +777,129 @@ describe("ackit desktop lifecycle (isolated state, owned processes only)", () =>
       await rm(fakeAppData, { recursive: true, force: true }).catch(() => {});
     }
   });
+
+  it("applies recorded persistent read grants on connect and revokes them", async () => {
+    const { EventEmitter } = await import("node:events");
+    const { realpathSync } = await import("node:fs");
+    const { readFile } = await import("node:fs/promises");
+    class FakeTunnelChild extends EventEmitter {
+      exitCode: number | null = null;
+      signalCode: null = null;
+      killed: string[] = [];
+      stdout = Object.assign(new EventEmitter(), { resume: () => {} });
+      stderr = Object.assign(new EventEmitter(), { resume: () => {} });
+      kill(signal?: NodeJS.Signals): boolean {
+        this.killed.push(signal ?? "SIGTERM");
+        this.exitCode = 1;
+        this.emit("exit", 1, null);
+        return true;
+      }
+    }
+    const scratchBase = (() => {
+      const override = process.env["ACKIT_TEST_SCRATCH"];
+      if (override) return override;
+      if (process.platform === "win32") {
+        const runnerTemp = process.env["RUNNER_TEMP"];
+        if (runnerTemp) return runnerTemp;
+        return path.join(path.parse(tmpdir()).root, "Users", "Public");
+      }
+      return tmpdir();
+    })();
+    const exe = fixtureTunnelClient(dir);
+    await writeExecutableFixture(exe);
+    const wsRoot = realpathSync(await mkdtemp(path.join(scratchBase, "ackit-revoke-ws-")));
+    const fakeAppData = await mkdtemp(path.join(scratchBase, "ackit-revoke-appdata-"));
+    const fakeEnv = {
+      ...process.env,
+      LOCAL_MCP_TUNNEL_CLIENT: exe,
+      PATH: dir,
+      HOME: dir,
+      USERPROFILE: dir,
+      APPDATA: fakeAppData,
+      LOCALAPPDATA: fakeAppData,
+    };
+    const seenEnvs: Array<NodeJS.ProcessEnv | undefined> = [];
+    const { addPersistentReadGrant, loadReadConsents, saveAccess, stateBase } = await import(
+      "@cynrath/ackit-local-tools"
+    );
+    await saveAccess(fakeEnv, {
+      version: 1,
+      unknown: "ask",
+      workspaces: [wsRoot],
+      external_approval: true,
+    });
+    const apiKey = "sk-test-fixture-key-12345";
+    const spawnWithEnv = ((_exe: string, _args: string[], options: { env?: NodeJS.ProcessEnv }) => {
+      seenEnvs.push(options.env);
+      return new FakeTunnelChild();
+    }) as never;
+    const ctrl = await launch({
+      stateDir,
+      env: fakeEnv,
+      noTray: true,
+      mcpEntry: path.join(dir, "mcp-stdio.js"),
+    });
+    try {
+      const connectOff = () =>
+        ctrl.tunnelConnect({
+          root: wsRoot,
+          cwd: wsRoot,
+          apiKey,
+          spawnFn: spawnWithEnv,
+          readGrant: "off",
+        } as never);
+      const grantOf = async () =>
+        (await ctrl.status()).ui as { readGrantSession: boolean; readGrantUntil: number | null };
+      // No record yet: explicit "off" stays off.
+      await connectOff();
+      expect((await grantOf()).readGrantSession).toBe(false);
+      await ctrl.tunnelDisconnect();
+      // Recorded persistent grant: connect applies a session-class grant
+      // without a new popup, and the child env carries it.
+      const pref = await addPersistentReadGrant(fakeEnv, wsRoot);
+      expect(pref.id).toBeDefined();
+      await connectOff();
+      expect((await grantOf()).readGrantSession).toBe(true);
+      expect(seenEnvs.at(-1)?.["ACKIT_LOCAL_AUTO_READ_SESSION"]).toBe("1");
+      const auditPath = path.join(stateBase(fakeEnv), "audit.jsonl");
+      const auditText = await readFile(auditPath, "utf8");
+      expect(auditText).toContain("explicit persistent read grant applied");
+      // Single revoke clears the live grant immediately; the record persists
+      // so the next connect re-applies.
+      const revoked = await ctrl.revokeReadGrants("live");
+      expect(revoked).toMatchObject({ live: true, persistent: 0 });
+      expect((await grantOf()).readGrantSession).toBe(false);
+      expect((await loadReadConsents(fakeEnv)).persistent).toHaveLength(1);
+      await ctrl.tunnelDisconnect();
+      await connectOff();
+      expect((await grantOf()).readGrantSession).toBe(true);
+      await ctrl.tunnelDisconnect();
+      // Multi revoke clears live and every stored persistent preference.
+      const revokedAll = await ctrl.revokeReadGrants("all");
+      expect(revokedAll).toMatchObject({ live: false, persistent: 1 });
+      expect((await loadReadConsents(fakeEnv)).persistent).toHaveLength(0);
+      await connectOff();
+      expect((await grantOf()).readGrantSession).toBe(false);
+      await ctrl.tunnelDisconnect();
+      // Per-item removal revokes immediately when it covers the live root.
+      const pref2 = await addPersistentReadGrant(fakeEnv, wsRoot);
+      await connectOff();
+      expect((await grantOf()).readGrantSession).toBe(true);
+      const removed = await ctrl.removeReadConsent("persistent", pref2.id);
+      expect(removed).toMatchObject({ removed: true, liveCleared: true });
+      expect((await grantOf()).readGrantSession).toBe(false);
+      await expect(ctrl.removeReadConsent("persistent", pref2.id)).resolves.toMatchObject({
+        removed: false,
+      });
+      await expect(ctrl.removeReadConsent("persistent", "0".repeat(32))).resolves.toMatchObject({
+        removed: false,
+      });
+      await expect(ctrl.removeReadConsent("block", "not-an-id")).rejects.toThrow();
+      await ctrl.tunnelDisconnect();
+    } finally {
+      await ctrl.stop();
+      await rm(wsRoot, { recursive: true, force: true }).catch(() => {});
+      await rm(fakeAppData, { recursive: true, force: true }).catch(() => {});
+    }
+  });
 });

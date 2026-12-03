@@ -300,7 +300,8 @@
       "Saat biçimi": "Saat biçimi",
       "Sistem (dil varsayılanı)": "Sistem (dil varsayılanı)",
       "12 saat": "12 saat",
-      "24 saat": "24 saat"
+      "24 saat": "24 saat",
+      "Kalıcı oku": "Kalıcı oku"
     },
     "en": {
       "Kapat": "Close",
@@ -595,7 +596,8 @@
       "Saat biçimi": "Time format",
       "Sistem (dil varsayılanı)": "System (language default)",
       "12 saat": "12-hour",
-      "24 saat": "24-hour"
+      "24 saat": "24-hour",
+      "Kalıcı oku": "Always read"
     },
     "de": {
       "Kapat": "Schließen",
@@ -890,7 +892,8 @@
       "Saat biçimi": "Zeitformat",
       "Sistem (dil varsayılanı)": "System (Sprachstandard)",
       "12 saat": "12 Stunden",
-      "24 saat": "24 Stunden"
+      "24 saat": "24 Stunden",
+      "Kalıcı oku": "Immer lesen"
     }
   }
 }

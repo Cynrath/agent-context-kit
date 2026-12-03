@@ -23,9 +23,11 @@ import {
   type Decision,
   loadAccess,
   loadCategories,
+  loadReadConsents,
   loadRules,
   normalizeCategories,
   normalizeRules,
+  type ReadConsentRecord,
   saveAccess,
   saveCategories,
   saveRules,
@@ -96,7 +98,18 @@ export type SettingsSnapshot = {
   transport: DesktopTransport;
   accessText: string;
   categoriesText: string;
-  rules: { id: string; pattern: string; decision: string; enabled: boolean }[];
+  rules: {
+    id: string;
+    pattern: string;
+    decision: string;
+    enabled: boolean;
+    exe?: string;
+    cwd?: string;
+    scope?: string;
+    expiresAt?: number;
+    lastUsedAt?: number;
+  }[];
+  readConsents: { persistent: ReadConsentRecord[]; blocked: ReadConsentRecord[] };
   approvals: {
     id: string;
     action: string;
@@ -159,7 +172,10 @@ export type FormLifecycleOp =
   | "quit"
   | "refresh"
   | "tunnel-connect"
-  | "tunnel-disconnect";
+  | "tunnel-disconnect"
+  | "revoke-read-grants"
+  | "revoke-all-read-grants"
+  | "remove-read-consent";
 
 export type FormLifecycleState = {
   running: boolean;
@@ -194,12 +210,13 @@ export async function settingsSnapshot(
   // stored setting selects the language; "system" follows OS detection.
   const stored = loadUiPrefs(p.stateDir);
   const ui = uiFor(detectLocale(env, stored.language === "system" ? undefined : stored));
-  const [rules, access, categories, pending, audit] = await Promise.all([
+  const [rules, access, categories, pending, audit, consents] = await Promise.all([
     loadRules(env),
     loadAccess(env),
     loadCategories(env),
     options.pending().catch(() => [] as PendingSummary[]),
     readAuditFile(p.brokerDir, 50).catch(() => [] as string[]),
+    loadReadConsents(env).catch(() => ({ persistent: [], blocked: [] })),
   ]);
   const storedCwd = loadWorkspaceCwd(p.stateDir);
   const resolvedCwd = await resolveDefaultCwd(
@@ -268,7 +285,16 @@ export async function settingsSnapshot(
       pattern: r.pattern,
       decision: r.decision,
       enabled: r.enabled,
+      ...(r.exe === undefined ? {} : { exe: r.exe }),
+      ...(r.cwd === undefined ? {} : { cwd: r.cwd }),
+      ...(r.scope === undefined ? {} : { scope: r.scope }),
+      ...(r.expiresAt === undefined ? {} : { expiresAt: r.expiresAt }),
+      ...(r.lastUsedAt === undefined ? {} : { lastUsedAt: r.lastUsedAt }),
     })),
+    readConsents: {
+      persistent: consents.persistent,
+      blocked: consents.blocked,
+    },
     approvals: pending.slice(0, 20).map((r) => ({
       id: r.id,
       action: r.action,
@@ -605,7 +631,10 @@ export type LaunchSettingsOptions = {
    * is answered locally with a fresh snapshot and never reaches this
    * dispatcher. When absent, requests are answered unsupported.
    */
-  act?: (op: Exclude<FormLifecycleOp, "refresh">) => Promise<{
+  act?: (
+    op: Exclude<FormLifecycleOp, "refresh">,
+    target?: string,
+  ) => Promise<{
     message: string;
     state: FormLifecycleState;
   }>;
@@ -773,11 +802,12 @@ export function launchSettingsForm(options: LaunchSettingsOptions): { opened: bo
         if (id !== null) respond({ response: { id, ok: false, message } });
       };
       if (req === null || typeof req !== "object" || Array.isArray(req)) return;
-      const { id, op, profile, patch } = req as {
+      const { id, op, profile, patch, target } = req as {
         id?: unknown;
         op?: unknown;
         profile?: unknown;
         patch?: unknown;
+        target?: unknown;
       };
       if (typeof id !== "string" || id.length === 0 || id.length > 64) return;
       if (saving) {
@@ -820,10 +850,20 @@ export function launchSettingsForm(options: LaunchSettingsOptions): { opened: bo
         op !== "quit" &&
         op !== "refresh" &&
         op !== "tunnel-connect" &&
-        op !== "tunnel-disconnect"
+        op !== "tunnel-disconnect" &&
+        op !== "revoke-read-grants" &&
+        op !== "revoke-all-read-grants" &&
+        op !== "remove-read-consent"
       ) {
         bad("unknown lifecycle action", id);
         return;
+      }
+      // Per-item consent removal carries "persistent:<id>" / "block:<id>".
+      if (op === "remove-read-consent") {
+        if (typeof target !== "string" || !/^(persistent|block):[a-f0-9]{32}$/.test(target)) {
+          bad("invalid consent reference", id);
+          return;
+        }
       }
       const act = options.act;
       if (!act) {
@@ -837,6 +877,19 @@ export function launchSettingsForm(options: LaunchSettingsOptions): { opened: bo
             pending: options.pending,
           });
           respond({ response: { id, ok: true, message: "", snapshot: fresh } });
+          return;
+        }
+        if (
+          op === "revoke-read-grants" ||
+          op === "revoke-all-read-grants" ||
+          op === "remove-read-consent"
+        ) {
+          const done = await act(op, op === "remove-read-consent" ? (target as string) : undefined);
+          const fresh = await settingsSnapshot(paths, env, {
+            initialTab: active.tab ?? options.tab,
+            pending: options.pending,
+          });
+          respond({ response: { id, ok: true, message: done.message, snapshot: fresh } });
           return;
         }
         if (op === "tunnel-connect" && profile !== undefined) {

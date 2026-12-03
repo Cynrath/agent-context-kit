@@ -31,7 +31,30 @@ import {
 } from "./core.js";
 
 export type Decision = "allow" | "ask" | "deny";
-export type Rule = { id: string; pattern: string; decision: Decision; enabled: boolean };
+/** Consent class that created the rule. Display + panel filtering only: it
+ * never widens matching (see evaluate). `session` rules are re-confirmed
+ * per session by the consent flow; `persistent` rules survive restarts until
+ * revoked from the panel. Both classes are revocable and audited. */
+export type RuleScope = "session" | "persistent";
+export type Rule = {
+  id: string;
+  pattern: string;
+  decision: Decision;
+  enabled: boolean;
+  /** Resolved executable identity the consent was granted for (absolute path). */
+  exe?: string;
+  /** Working directory the consent was granted for (absolute path). */
+  cwd?: string;
+  scope?: RuleScope;
+  /** Epoch ms after which the rule no longer matches (fail closed). */
+  expiresAt?: number;
+  /** Epoch ms of the last explicit consent that created or edited the rule. */
+  lastUsedAt?: number;
+};
+/** Narrowing context for scoped rules. Absent fields mean "unscoped caller":
+ * rules carrying that field do NOT match (fail closed). Rules without the
+ * field match exactly as before (no silent widening, no behavior change). */
+export type RuleMatchContext = { exe?: string; cwd?: string; now?: number };
 export type Access = {
   version: 1;
   unknown: Decision;
@@ -66,6 +89,32 @@ const presets: Record<string, Record<Category, Decision>> = {
 function decision(value: unknown): Decision {
   if (typeof value !== "string" || !decisions.has(value)) return invalid();
   return value as Decision;
+}
+
+const scopes = new Set(["session", "persistent"]);
+function ruleScope(value: unknown): RuleScope {
+  if (typeof value !== "string" || !scopes.has(value)) return invalid();
+  return value as RuleScope;
+}
+function boundedPath(value: unknown, max: number): string {
+  if (typeof value !== "string" || value.length < 1 || value.length > max || value.includes("\0")) {
+    return invalid();
+  }
+  return value;
+}
+function boundedExe(value: unknown): string {
+  const p = boundedPath(value, 512);
+  if (!path.isAbsolute(p) || hasShellMeta(p)) return invalid();
+  return p;
+}
+function boundedCwd(value: unknown): string {
+  const p = boundedPath(value, 512);
+  if (!path.isAbsolute(p)) return invalid();
+  return p;
+}
+function epochMs(value: unknown): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) return invalid();
+  return value;
 }
 
 export function validateTokens(value: unknown): string[] {
@@ -147,11 +196,13 @@ export function showCommand(tokens: string[]): string {
   return tokens.map(quoteWord).join(" ");
 }
 
+const ruleKeys = ["id", "pattern", "decision", "enabled"];
+const ruleOptionalKeys = ["exe", "cwd", "scope", "expiresAt", "lastUsedAt"];
 export function normalizeRules(value: unknown): Rule[] {
   if (!Array.isArray(value) || value.length > 200) return invalid();
   const result = value.map((v: unknown): Rule => {
     if (!isObject(v)) return invalid();
-    keys(v, ["id", "pattern", "decision", "enabled"], ["id", "pattern", "decision", "enabled"]);
+    keys(v, [...ruleKeys, ...ruleOptionalKeys], ruleKeys);
     if (
       typeof v["id"] !== "string" ||
       !/^[a-f0-9]{32}$/.test(v["id"] as string) ||
@@ -162,12 +213,20 @@ export function normalizeRules(value: unknown): Rule[] {
     const words = parsePattern(v["pattern"]);
     const last = words[words.length - 1] ?? "";
     const pattern = last === "*" ? `${showCommand(words.slice(0, -1))} *` : showCommand(words);
-    return {
+    const rule: Rule = {
       id: v["id"] as string,
       pattern,
       decision: decision(v["decision"]),
       enabled: v["enabled"] as boolean,
     };
+    // Narrowing-only metadata: absent fields keep the exact legacy shape so
+    // previously stored rules behave byte-identically (migration-safe).
+    if (v["exe"] !== undefined) rule.exe = boundedExe(v["exe"]);
+    if (v["cwd"] !== undefined) rule.cwd = boundedCwd(v["cwd"]);
+    if (v["scope"] !== undefined) rule.scope = ruleScope(v["scope"]);
+    if (v["expiresAt"] !== undefined) rule.expiresAt = epochMs(v["expiresAt"]);
+    if (v["lastUsedAt"] !== undefined) rule.lastUsedAt = epochMs(v["lastUsedAt"]);
+    return rule;
   });
   if (new Set(result.map((r) => r.id)).size !== result.length) return invalid();
   return result;
@@ -220,10 +279,35 @@ export async function saveRules(env: Env, value: unknown): Promise<Rule[]> {
   return rules;
 }
 
-export function evaluate(tokens: string[], rules: Rule[]): Rule | undefined {
+function ruleApplies(r: Rule, ctx: RuleMatchContext | undefined, now: number): boolean {
+  // Every present narrowing field must hold; a field present on the rule but
+  // missing from the caller context fails closed (no match).
+  if (r.exe !== undefined) {
+    if (ctx?.exe === undefined) return false;
+    const want = win ? r.exe.toLowerCase() : r.exe;
+    const got = win ? ctx.exe.toLowerCase() : ctx.exe;
+    if (want !== got) return false;
+  }
+  if (r.cwd !== undefined) {
+    if (ctx?.cwd === undefined) return false;
+    const want = win ? r.cwd.toLowerCase() : r.cwd;
+    const got = win ? ctx.cwd.toLowerCase() : ctx.cwd;
+    if (want !== got) return false;
+  }
+  if (r.expiresAt !== undefined && !(now < r.expiresAt)) return false;
+  return true;
+}
+
+export function evaluate(
+  tokens: string[],
+  rules: Rule[],
+  ctx?: RuleMatchContext,
+): Rule | undefined {
   const command = validateTokens(tokens);
+  const now = ctx?.now ?? Date.now();
   const matches = rules.filter((r) => {
     if (!r.enabled) return false;
+    if (!ruleApplies(r, ctx, now)) return false;
     const words = parsePattern(r.pattern);
     const wild = words[words.length - 1] === "*";
     const n = words.length - (wild ? 1 : 0);
@@ -240,10 +324,14 @@ export function evaluate(tokens: string[], rules: Rule[]): Rule | undefined {
   return matches.filter((r) => r.decision === "deny").slice(-1)[0] ?? matches.slice(-1)[0];
 }
 
-export async function withRuleLock<T>(env: Env, fn: () => Promise<T>): Promise<T> {
+export async function withRuleLock<T>(
+  env: Env,
+  fn: () => Promise<T>,
+  lockFile = "command-rules.lock",
+): Promise<T> {
   const base = stateBase(env);
   await fs.mkdir(base, { recursive: true, mode: 0o700 });
-  const lock = path.join(base, "command-rules.lock");
+  const lock = path.join(base, lockFile);
   // Owner identity written at acquire time so stale recovery can probe the
   // owning PID and release only ever removes the lock this holder created.
   // A holder that never acquired ownership must never delete the lock.
@@ -306,19 +394,46 @@ export async function withRuleLock<T>(env: Env, fn: () => Promise<T>): Promise<T
   }
 }
 
-export async function addExactRule(env: Env, tokens: string[], desired: Decision): Promise<void> {
+export type ExactRuleOptions = {
+  exe?: string;
+  cwd?: string;
+  scope?: RuleScope;
+  expiresAt?: number;
+};
+export async function addExactRule(
+  env: Env,
+  tokens: string[],
+  desired: Decision,
+  opts?: ExactRuleOptions,
+): Promise<void> {
   if (tokens.some((x) => /[*?]/.test(x))) return invalid();
+  if (opts !== undefined && (typeof opts !== "object" || opts === null || Array.isArray(opts))) {
+    return invalid();
+  }
+  const meta: Pick<Rule, "exe" | "cwd" | "scope" | "expiresAt" | "lastUsedAt"> = {};
+  if (opts?.exe !== undefined) meta.exe = boundedExe(opts.exe);
+  if (opts?.cwd !== undefined) meta.cwd = boundedCwd(opts.cwd);
+  if (opts?.scope !== undefined) meta.scope = ruleScope(opts.scope);
+  if (opts?.expiresAt !== undefined) meta.expiresAt = epochMs(opts.expiresAt);
   const rows = await loadRules(env);
-  if (evaluate(tokens, rows)) denied();
-  const row = {
+  // Duplicate check WITH the new scope context: an identical scoped grant is
+  // denied, while the same pattern under a different scope stays allowed.
+  const checkCtx: RuleMatchContext =
+    meta.exe !== undefined || meta.cwd !== undefined
+      ? { exe: meta.exe, cwd: meta.cwd, now: Date.now() }
+      : {};
+  if (evaluate(tokens, rows, checkCtx)) denied();
+  const row: Rule = {
     id: randomBytes(16).toString("hex"),
     pattern: showCommand(tokens),
     decision: desired,
     enabled: true,
+    ...meta,
+    lastUsedAt: Date.now(),
   };
   await withRuleLock(env, async () => {
     const current = await loadRules(env);
-    if (evaluate(tokens, current)) denied();
+    if (evaluate(tokens, current, checkCtx)) denied();
     await saveRules(env, [...current, row]);
   });
 }
@@ -388,12 +503,174 @@ export async function resolveCwd(
 export async function permission(
   env: Env,
   tokens: string[],
+  ctx?: RuleMatchContext,
 ): Promise<{ decision: Decision; rule: Rule | undefined; access: Access }> {
   const rules = await loadRules(env);
   const access = await loadAccess(env);
-  const rule = evaluate(tokens, rules);
+  const rule = evaluate(tokens, rules, ctx);
   if (rule) return { decision: rule.decision, rule, access };
   return { decision: access.unknown, rule: undefined, access };
+}
+
+/** Durable read consents for managed-tunnel roots (TASK-0135 Phase 2/3).
+ * `persistent` records a per-root session-class auto-apply preference: it is
+ * created only from an explicit native/panel decision, is listed (and
+ * revocable) in the Permissions panel, is audited on every application, and
+ * the live grant it applies still dies with session/disconnect. `blocked`
+ * records a per-root persistent deny: eligible read prompts for that root
+ * auto-deny without a popup (audited), until removed from the panel. */
+export type ReadConsentRecord = { id: string; root: string; grantedAt: number };
+export type ReadConsentStore = {
+  version: 1;
+  persistent: ReadConsentRecord[];
+  blocked: ReadConsentRecord[];
+};
+
+const MAX_CONSENTS = 64;
+const READ_CONSENTS_FILE = "read-consents.json";
+const READ_CONSENTS_LOCK = "read-consents.lock";
+
+function consentRoot(value: unknown): string {
+  const p = boundedPath(value, 512);
+  if (!path.isAbsolute(p)) return invalid();
+  return p;
+}
+function consentId(value: unknown): string {
+  if (typeof value !== "string" || !/^[a-f0-9]{32}$/.test(value)) return invalid();
+  return value;
+}
+function normalizeConsentList(value: unknown): ReadConsentRecord[] {
+  if (!Array.isArray(value) || value.length > MAX_CONSENTS) return invalid();
+  const out = value.map((v: unknown): ReadConsentRecord => {
+    if (!isObject(v)) return invalid();
+    keys(v, ["id", "root", "grantedAt"], ["id", "root", "grantedAt"]);
+    return {
+      id: consentId(v["id"]),
+      root: consentRoot(v["root"]),
+      grantedAt: epochMs(v["grantedAt"]),
+    };
+  });
+  if (new Set(out.map((r) => r.id)).size !== out.length) return invalid();
+  return out;
+}
+function sameRoot(a: string, b: string): boolean {
+  return win ? a.toLowerCase() === b.toLowerCase() : a === b;
+}
+
+export async function loadReadConsents(env: Env): Promise<ReadConsentStore> {
+  const v = await readState(env, READ_CONSENTS_FILE, 64 * 1024);
+  if (v === null) return { version: 1, persistent: [], blocked: [] };
+  if (!isObject(v) || v["version"] !== 1) return invalid();
+  keys(v, ["version", "persistent", "blocked"], ["version", "persistent", "blocked"]);
+  return {
+    version: 1,
+    persistent: normalizeConsentList(v["persistent"]),
+    blocked: normalizeConsentList(v["blocked"]),
+  };
+}
+
+async function saveReadConsents(env: Env, store: ReadConsentStore): Promise<ReadConsentStore> {
+  const normalized: ReadConsentStore = {
+    version: 1,
+    persistent: normalizeConsentList(store.persistent),
+    blocked: normalizeConsentList(store.blocked),
+  };
+  await writeState(env, READ_CONSENTS_FILE, normalized, 64 * 1024);
+  return normalized;
+}
+
+export function isReadBlocked(store: ReadConsentStore, root: string): boolean {
+  return store.blocked.some((r) => sameRoot(r.root, root));
+}
+
+export function persistentReadGrant(
+  store: ReadConsentStore,
+  root: string,
+): ReadConsentRecord | undefined {
+  return store.persistent.find((r) => sameRoot(r.root, root));
+}
+
+export async function addPersistentReadGrant(env: Env, root: string): Promise<ReadConsentRecord> {
+  const clean = consentRoot(root);
+  return withRuleLock(
+    env,
+    async () => {
+      const store = await loadReadConsents(env);
+      const kept = store.persistent.filter((r) => !sameRoot(r.root, clean));
+      if (kept.length >= MAX_CONSENTS) return invalid();
+      const record: ReadConsentRecord = {
+        id: randomBytes(16).toString("hex"),
+        root: clean,
+        grantedAt: Date.now(),
+      };
+      await saveReadConsents(env, { ...store, persistent: [...kept, record] });
+      return record;
+    },
+    READ_CONSENTS_LOCK,
+  );
+}
+
+export async function removePersistentReadGrant(env: Env, id: string): Promise<boolean> {
+  const clean = consentId(id);
+  return withRuleLock(
+    env,
+    async () => {
+      const store = await loadReadConsents(env);
+      const kept = store.persistent.filter((r) => r.id !== clean);
+      if (kept.length === store.persistent.length) return false;
+      await saveReadConsents(env, { ...store, persistent: kept });
+      return true;
+    },
+    READ_CONSENTS_LOCK,
+  );
+}
+
+export async function clearPersistentReadGrants(env: Env): Promise<number> {
+  return withRuleLock(
+    env,
+    async () => {
+      const store = await loadReadConsents(env);
+      const n = store.persistent.length;
+      if (n > 0) await saveReadConsents(env, { ...store, persistent: [] });
+      return n;
+    },
+    READ_CONSENTS_LOCK,
+  );
+}
+
+export async function addReadBlock(env: Env, root: string): Promise<ReadConsentRecord> {
+  const clean = consentRoot(root);
+  return withRuleLock(
+    env,
+    async () => {
+      const store = await loadReadConsents(env);
+      const kept = store.blocked.filter((r) => !sameRoot(r.root, clean));
+      if (kept.length >= MAX_CONSENTS) return invalid();
+      const record: ReadConsentRecord = {
+        id: randomBytes(16).toString("hex"),
+        root: clean,
+        grantedAt: Date.now(),
+      };
+      await saveReadConsents(env, { ...store, blocked: [...kept, record] });
+      return record;
+    },
+    READ_CONSENTS_LOCK,
+  );
+}
+
+export async function removeReadBlock(env: Env, id: string): Promise<boolean> {
+  const clean = consentId(id);
+  return withRuleLock(
+    env,
+    async () => {
+      const store = await loadReadConsents(env);
+      const kept = store.blocked.filter((r) => r.id !== clean);
+      if (kept.length === store.blocked.length) return false;
+      await saveReadConsents(env, { ...store, blocked: kept });
+      return true;
+    },
+    READ_CONSENTS_LOCK,
+  );
 }
 
 export function normalizeCategories(value: unknown): CategoryPolicy {

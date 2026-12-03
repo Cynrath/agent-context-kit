@@ -33,6 +33,25 @@ public sealed class RuleRow {
     public string pattern { get; set; }
     public string decision { get; set; }
     public bool enabled { get; set; }
+    // Scoped consent metadata (TASK-0135). Absent on legacy/manual rules;
+    // always round-tripped verbatim so a panel save never silently strips
+    // (and thereby widens) an existing scoped grant.
+    public string exe { get; set; }
+    public string cwd { get; set; }
+    public string scope { get; set; }
+    public long expiresAt { get; set; }
+    public long lastUsedAt { get; set; }
+}
+
+public sealed class ConsentRow {
+    public string id { get; set; }
+    public string root { get; set; }
+    public long grantedAt { get; set; }
+}
+
+public sealed class ConsentLists {
+    public List<ConsentRow> persistent { get; set; }
+    public List<ConsentRow> blocked { get; set; }
 }
 
 public sealed class PendingRow {
@@ -79,6 +98,7 @@ public sealed class SettingsSnapshot {
     public List<RuleRow> rules { get; set; }
     public List<PendingRow> approvals { get; set; }
     public List<string> audit { get; set; }
+    public ConsentLists readConsents { get; set; }
     public string initialTab { get; set; }
     public SettingsUi ui { get; set; }
 }
@@ -260,6 +280,18 @@ internal sealed class SettingsForm : Form {
     Button delRuleBtn;
     TableLayoutPanel editorPanel;
     TextBox infoBox;
+    // Scoped-rule source of truth (TASK-0135): the ListView is only a
+    // filtered projection; saves serialize this list so filtering, column
+    // display and metadata (exe/cwd/scope/expiry) never drop data.
+    List<RuleRow> ruleSource = new List<RuleRow>();
+    TextBox ruleFilterBox;
+    Label ruleScopeValue;
+    ListView persistentView;
+    ListView blockedView;
+    Button revokeLiveBtn;
+    Button revokeAllBtn;
+    Button revokePersistentBtn;
+    Button removeBlockBtn;
     ListView approvalsView;
     TextBox approvalPreview;
     TableLayoutPanel bottomPanel;
@@ -979,11 +1011,12 @@ internal sealed class SettingsForm : Form {
         }
     }
 
-    void LifecycleRequest(string op, Dictionary<string, object> profile = null) {
+    void LifecycleRequest(string op, Dictionary<string, object> profile = null, string target = null) {
         string id = Guid.NewGuid().ToString("N");
         try {
             var request = new Dictionary<string, object> { { "id", id }, { "op", op } };
             if (profile != null) request["profile"] = profile;
+            if (!string.IsNullOrEmpty(target)) request["target"] = target;
             var envelope = new Dictionary<string, object> { { "request", request } };
             Console.WriteLine(AsciiJson(envelope));
             Console.Out.Flush();
@@ -1084,6 +1117,19 @@ internal sealed class SettingsForm : Form {
                 if (snapDoc.TryGetValue("categories", out v)) ApplyCategories(v as Dictionary<string, object>);
                 if (snapDoc.TryGetValue("defaultCwd", out v)) ApplyDefaultCwd(v as string);
                 if (snapDoc.TryGetValue("transport", out v)) ApplyTransport(v as string);
+                if (snapDoc.TryGetValue("readConsents", out v)) {
+                    try {
+                        var ser = new JavaScriptSerializer();
+                        string raw = ser.Serialize(v);
+                        var lists = ser.Deserialize<ConsentLists>(raw);
+                        if (lists != null) {
+                            if (lists.persistent == null) lists.persistent = new List<ConsentRow>();
+                            if (lists.blocked == null) lists.blocked = new List<ConsentRow>();
+                            snap.readConsents = lists;
+                        }
+                    } catch { }
+                    ReplaceConsents();
+                }
                 if (snapDoc.TryGetValue("tunnelProfile", out v)) ReplaceTunnelProfile(v as Dictionary<string, object>);
                 if (snapDoc.TryGetValue("tunnelProfileValid", out v) && v is bool) ApplyTunnelValidity((bool)v);
                 SyncWorkspaceChoices();
@@ -1101,10 +1147,30 @@ internal sealed class SettingsForm : Form {
         } catch { } finally { applyingSnapshot = false; }
     }
 
+    string ScopeText(RuleRow r) {
+        string s = r.scope ?? "";
+        if (s != "session" && s != "persistent") return "";
+        if (r.expiresAt > 0) return s + " " + T("(süreli)");
+        return s;
+    }
+
+    static string RuleTip(RuleRow r) {
+        var sb = new StringBuilder();
+        if (!string.IsNullOrEmpty(r.exe)) sb.Append("exe: ").Append(r.exe).Append("\r\n");
+        if (!string.IsNullOrEmpty(r.cwd)) sb.Append("cwd: ").Append(r.cwd).Append("\r\n");
+        if (!string.IsNullOrEmpty(r.scope)) sb.Append("scope: ").Append(r.scope);
+        if (r.expiresAt > 0) {
+            try { sb.Append(" until ").Append(new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMilliseconds(r.expiresAt).ToLocalTime().ToString("g")); } catch { }
+        }
+        if (r.lastUsedAt > 0) {
+            try { sb.Append("\r\nlast: ").Append(new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMilliseconds(r.lastUsedAt).ToLocalTime().ToString("g")); } catch { }
+        }
+        return sb.ToString();
+    }
+
     void ReplaceRules(System.Collections.ArrayList rows) {
         if (rulesView == null || rulesView.IsDisposed || rows == null) return;
-        rulesView.Items.Clear();
-        snap.rules = new List<RuleRow>();
+        ruleSource = new List<RuleRow>();
         foreach (object o in rows) {
             var r = o as Dictionary<string, object>;
             if (r == null) continue;
@@ -1114,9 +1180,41 @@ internal sealed class SettingsForm : Form {
             string decision = r.TryGetValue("decision", out v) ? v as string : "ask";
             bool enabled = !(r.TryGetValue("enabled", out v) && v is bool) || (bool)v;
             if (decision != "deny" && decision != "ask" && decision != "allow") decision = "ask";
-            snap.rules.Add(new RuleRow { id = pid, pattern = pattern, decision = decision, enabled = enabled });
-            rulesView.Items.Add(new ListViewItem(new string[] { "", decision ?? "", pattern ?? "" }) { Checked = enabled, Tag = pid ?? "" });
+            string scope = r.TryGetValue("scope", out v) ? v as string : null;
+            if (scope != "session" && scope != "persistent") scope = null;
+            long expires = 0;
+            long used = 0;
+            if (r.TryGetValue("expiresAt", out v)) { try { expires = Convert.ToInt64(v); } catch { } }
+            if (r.TryGetValue("lastUsedAt", out v)) { try { used = Convert.ToInt64(v); } catch { } }
+            if (expires < 0) expires = 0;
+            if (used < 0) used = 0;
+            ruleSource.Add(new RuleRow {
+                id = pid, pattern = pattern, decision = decision, enabled = enabled,
+                exe = r.TryGetValue("exe", out v) ? v as string : null,
+                cwd = r.TryGetValue("cwd", out v) ? v as string : null,
+                scope = scope, expiresAt = expires, lastUsedAt = used
+            });
         }
+        snap.rules = new List<RuleRow>(ruleSource);
+        ApplyRuleFilter();
+    }
+
+    void ApplyRuleFilter() {
+        if (rulesView == null || rulesView.IsDisposed) return;
+        string needle = "";
+        try { needle = (ruleFilterBox != null && !ruleFilterBox.IsDisposed ? ruleFilterBox.Text ?? "" : "").Trim(); } catch { }
+        rulesView.BeginUpdate();
+        try {
+            rulesView.Items.Clear();
+            foreach (RuleRow r in ruleSource) {
+                if (needle.Length > 0 && (r.pattern ?? "").IndexOf(needle, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                var item = new ListViewItem(new string[] { "", r.decision ?? "", r.pattern ?? "", ScopeText(r) }) { Checked = r.enabled, Tag = r };
+                string tip = RuleTip(r);
+                if (tip.Length > 0) item.ToolTipText = tip;
+                rulesView.Items.Add(item);
+            }
+        } finally { rulesView.EndUpdate(); }
+        if (ruleScopeValue != null && !ruleScopeValue.IsDisposed) ruleScopeValue.Text = "";
     }
 
     void ReplaceApprovals(System.Collections.ArrayList rows) {
@@ -1315,22 +1413,37 @@ internal sealed class SettingsForm : Form {
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 150));
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         root.Controls.Add(BuildWorkspaceGroup(), 0, 0);
         root.Controls.Add(BuildCategoryGroup(), 0, 1);
-        rulesView = new ListView { View = View.Details, CheckBoxes = true, FullRowSelect = true, Dock = DockStyle.Fill, MultiSelect = false, MinimumSize = new Size(0, 130) };
+        rulesView = new ListView { View = View.Details, CheckBoxes = true, FullRowSelect = true, Dock = DockStyle.Fill, MultiSelect = false, MinimumSize = new Size(0, 130), ShowItemToolTips = true };
         rulesView.Columns.Add("", 30);
         rulesView.Columns.Add(T("İzin"), 80);
-        rulesView.Columns.Add(T("Komut deseni"), 420);
-        foreach (RuleRow r in snap.rules ?? new List<RuleRow>()) {
-            var item = new ListViewItem(new string[] { "", r.decision ?? "", r.pattern ?? "" }) { Checked = r.enabled, Tag = r.id ?? "" };
-            rulesView.Items.Add(item);
-        }
-        rulesView.ItemChecked += (o, e) => { /* applied on save */ };
+        rulesView.Columns.Add(T("Komut deseni"), 380);
+        rulesView.Columns.Add(T("Kapsam"), 120);
+        ruleSource = new List<RuleRow>(snap.rules ?? new List<RuleRow>());
+        snap.rules = new List<RuleRow>(ruleSource);
+        rulesView.ItemChecked += (o, e) => {
+            var li = e.Item as ListViewItem;
+            if (li == null) return;
+            var row = li.Tag as RuleRow;
+            if (row != null) { row.enabled = li.Checked; }
+        };
         rulesView.SelectedIndexChanged += (o, e) => FillRuleEditor();
-        root.Controls.Add(rulesView, 0, 3);
+        var filterRow = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, FlowDirection = FlowDirection.LeftToRight, Margin = new Padding(0, 6, 0, 0) };
+        filterRow.Controls.Add(new Label { Text = T("Süz:"), AutoSize = true, Margin = new Padding(0, 6, 6, 0) });
+        ruleFilterBox = new TextBox { Width = 420 };
+        ruleFilterBox.TextChanged += (o, e) => ApplyRuleFilter();
+        filterRow.Controls.Add(ruleFilterBox);
+        root.Controls.Add(filterRow, 0, 3);
+        root.Controls.Add(rulesView, 0, 4);
+        ruleScopeValue = new Label { AutoSize = true, Dock = DockStyle.Top, MaximumSize = new Size(560, 0) };
+        root.Controls.Add(ruleScopeValue, 0, 5);
         // Editor row: pattern stretches, the rest sizes to content. Explicit
         // column styles plus Dock.Top/GrowAndShrink keep every control inside
         // the row at any page size (the old Dock.Fill + style-less grid
@@ -1367,10 +1480,57 @@ internal sealed class SettingsForm : Form {
             Text = (snap.accessText ?? "") + "\r\n" + (snap.categoriesText ?? "") + "\r\n" + T("Açık engelleme kuralları her zaman önceliklidir.") + "\r\n" + cwdNote,
             ReadOnly = true, BorderStyle = BorderStyle.FixedSingle, Multiline = true, Height = 80, Dock = DockStyle.Top, ScrollBars = ScrollBars.Vertical
         };
-        root.Controls.Add(infoBox, 0, 4);
+        root.Controls.Add(infoBox, 0, 6);
+        root.Controls.Add(BuildConsentGroup(), 0, 7);
         scroll.Controls.Add(root);
         page.Controls.Add(scroll);
+        // Populate rules + consents now that every control exists.
+        ApplyRuleFilter();
+        ReplaceConsents();
         return page;
+    }
+
+    GroupBox BuildConsentGroup() {
+        var group = new GroupBox { Text = T("Okuma izinleri"), Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0, 8, 0, 0) };
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
+        for (int i = 0; i < 6; i++) layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        var pHead = new Label {
+            Text = T("Kalıcı okuma izinleri"), AutoSize = true, Margin = new Padding(0, 4, 0, 0),
+            Font = new Font(SystemFonts.MessageBoxFont.FontFamily, 10, FontStyle.Bold),
+        };
+        layout.Controls.Add(pHead, 0, 0);
+        persistentView = new ListView { View = View.Details, FullRowSelect = true, Dock = DockStyle.Top, MultiSelect = false, Height = 64 };
+        persistentView.Columns.Add(T("Kök"), 380);
+        persistentView.Columns.Add(T("Veriliş"), 140);
+        layout.Controls.Add(persistentView, 0, 1);
+        var pBtns = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, FlowDirection = FlowDirection.LeftToRight, Margin = new Padding(0, 4, 0, 0) };
+        revokeLiveBtn = new Button { Text = T("Canlı izni geri al"), AutoSize = true };
+        revokeLiveBtn.Click += (o, e) => RevokeGrants(false);
+        revokeAllBtn = new Button { Text = T("Tümünü geri al"), AutoSize = true };
+        revokeAllBtn.Click += (o, e) => RevokeGrants(true);
+        revokePersistentBtn = new Button { Text = T("Seçiliyi geri al"), AutoSize = true };
+        revokePersistentBtn.Click += (o, e) => RemoveConsent("persistent");
+        pBtns.Controls.Add(revokeLiveBtn);
+        pBtns.Controls.Add(revokeAllBtn);
+        pBtns.Controls.Add(revokePersistentBtn);
+        layout.Controls.Add(pBtns, 0, 2);
+        var bHead = new Label {
+            Text = T("Engellenen okuma kökleri"), AutoSize = true, Margin = new Padding(0, 8, 0, 0),
+            Font = new Font(SystemFonts.MessageBoxFont.FontFamily, 10, FontStyle.Bold),
+        };
+        layout.Controls.Add(bHead, 0, 3);
+        blockedView = new ListView { View = View.Details, FullRowSelect = true, Dock = DockStyle.Top, MultiSelect = false, Height = 64 };
+        blockedView.Columns.Add(T("Kök"), 380);
+        blockedView.Columns.Add(T("Veriliş"), 140);
+        layout.Controls.Add(blockedView, 0, 4);
+        var bBtns = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, FlowDirection = FlowDirection.LeftToRight, Margin = new Padding(0, 4, 0, 0) };
+        removeBlockBtn = new Button { Text = T("Engeli kaldır"), AutoSize = true };
+        removeBlockBtn.Click += (o, e) => RemoveConsent("block");
+        bBtns.Controls.Add(removeBlockBtn);
+        layout.Controls.Add(bBtns, 0, 5);
+        group.Controls.Add(layout);
+        return group;
     }
 
     GroupBox BuildWorkspaceGroup() {
@@ -1561,13 +1721,29 @@ internal sealed class SettingsForm : Form {
         SavePreference("defaultCwd", picked);
     }
 
+    RuleRow SelectedRule() {
+        if (rulesView.SelectedItems.Count == 0) return null;
+        return rulesView.SelectedItems[0].Tag as RuleRow;
+    }
+
     void FillRuleEditor() {
-        if (rulesView.SelectedItems.Count == 0) return;
-        var item = rulesView.SelectedItems[0];
-        patternBox.Text = item.SubItems[2].Text;
-        string d = item.SubItems[1].Text;
-        decisionBox.SelectedIndex = d == "deny" ? 0 : (d == "allow" ? 2 : 1);
-        ruleEnabledBox.Checked = item.Checked;
+        var row = SelectedRule();
+        if (row == null) return;
+        patternBox.Text = row.pattern ?? "";
+        decisionBox.SelectedIndex = row.decision == "deny" ? 0 : (row.decision == "allow" ? 2 : 1);
+        ruleEnabledBox.Checked = row.enabled;
+        if (ruleScopeValue != null && !ruleScopeValue.IsDisposed) {
+            string scope = ScopeText(row);
+            string detail = RuleTip(row).Replace("\r\n", " · ");
+            ruleScopeValue.Text = scope.Length == 0 && detail.Length == 0
+                ? T("Kapsam: genel (tüm exe/cwd)")
+                : (scope.Length == 0 ? detail : T("Kapsam:") + " " + scope + (detail.Length == 0 ? "" : " · " + detail));
+        }
+    }
+
+    void RefreshRuleView() {
+        ApplyRuleFilter();
+        if (ruleScopeValue != null && !ruleScopeValue.IsDisposed) ruleScopeValue.Text = "";
     }
 
     void AddRule() {
@@ -1575,26 +1751,81 @@ internal sealed class SettingsForm : Form {
         if (pattern.Length == 0) return;
         string decision = decisionBox.SelectedItem as string;
         if (decision != "deny" && decision != "ask" && decision != "allow") decision = "ask";
-        var item = new ListViewItem(new string[] { "", decision, pattern }) { Checked = ruleEnabledBox.Checked, Tag = Guid.NewGuid().ToString("N") };
-        rulesView.Items.Add(item);
+        // Manual adds stay unscoped (no exe/cwd): scoping is granted only by
+        // an explicit consent flow, never typed in by hand.
+        ruleSource.Add(new RuleRow {
+            id = Guid.NewGuid().ToString("N"), pattern = pattern, decision = decision,
+            enabled = ruleEnabledBox.Checked
+        });
+        snap.rules = new List<RuleRow>(ruleSource);
+        if (ruleFilterBox != null && !ruleFilterBox.IsDisposed) ruleFilterBox.Text = "";
+        RefreshRuleView();
         patternBox.Text = "";
     }
 
     void UpdateRule() {
-        if (rulesView.SelectedItems.Count == 0) return;
+        var row = SelectedRule();
+        if (row == null) return;
         string pattern = (patternBox.Text ?? "").Trim();
         if (pattern.Length == 0) return;
         string decision = decisionBox.SelectedItem as string;
         if (decision != "deny" && decision != "ask" && decision != "allow") decision = "ask";
-        var item = rulesView.SelectedItems[0];
-        item.SubItems[2].Text = pattern;
-        item.SubItems[1].Text = decision;
-        item.Checked = ruleEnabledBox.Checked;
+        // Pattern/decision/enabled are edited; scoped metadata (exe/cwd/
+        // scope/expiry) is preserved verbatim so a save never widens it.
+        row.pattern = pattern;
+        row.decision = decision;
+        row.enabled = ruleEnabledBox.Checked;
+        snap.rules = new List<RuleRow>(ruleSource);
+        RefreshRuleView();
     }
 
     void DeleteRule() {
-        if (rulesView.SelectedItems.Count == 0) return;
-        rulesView.Items.Remove(rulesView.SelectedItems[0]);
+        var row = SelectedRule();
+        if (row == null) return;
+        ruleSource.Remove(row);
+        snap.rules = new List<RuleRow>(ruleSource);
+        RefreshRuleView();
+    }
+
+    static string ConsentDate(long grantedAt) {
+        if (grantedAt <= 0) return "";
+        try {
+            return new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)
+                .AddMilliseconds(grantedAt).ToLocalTime().ToString("g");
+        } catch { return ""; }
+    }
+
+    void ReplaceConsents() {
+        if (persistentView == null || persistentView.IsDisposed) return;
+        persistentView.Items.Clear();
+        if (blockedView != null && !blockedView.IsDisposed) blockedView.Items.Clear();
+        var lists = snap.readConsents;
+        if (lists == null) return;
+        foreach (ConsentRow r in lists.persistent ?? new List<ConsentRow>()) {
+            persistentView.Items.Add(new ListViewItem(new string[] {
+                r.root ?? "", ConsentDate(r.grantedAt)
+            }) { Tag = r.id ?? "" });
+        }
+        if (blockedView == null || blockedView.IsDisposed) return;
+        foreach (ConsentRow r in lists.blocked ?? new List<ConsentRow>()) {
+            blockedView.Items.Add(new ListViewItem(new string[] {
+                r.root ?? "", ConsentDate(r.grantedAt)
+            }) { Tag = r.id ?? "" });
+        }
+    }
+
+    void RevokeGrants(bool all) {
+        if (!WasShown || quietShown || applyingSnapshot || saveBusy || lifecycleBusy || tunnelBusy) return;
+        LifecycleRequest(all ? "revoke-all-read-grants" : "revoke-read-grants");
+    }
+
+    void RemoveConsent(string kind) {
+        if (!WasShown || quietShown || applyingSnapshot || saveBusy || lifecycleBusy || tunnelBusy) return;
+        ListView view = kind == "block" ? blockedView : persistentView;
+        if (view == null || view.IsDisposed || view.SelectedItems.Count == 0) return;
+        string id = view.SelectedItems[0].Tag as string;
+        if (string.IsNullOrEmpty(id) || !Regex.IsMatch(id, "^[a-f0-9]{32}$")) return;
+        LifecycleRequest("remove-read-consent", null, kind + ":" + id);
     }
 
     TabPage BuildApprovalsTab() {
@@ -1693,15 +1924,9 @@ internal sealed class SettingsForm : Form {
 
     public string CollectResult() {
         var ser = new JavaScriptSerializer();
-        var rules = new List<RuleRow>();
-        foreach (ListViewItem item in rulesView.Items) {
-            rules.Add(new RuleRow {
-                id = item.Tag as string,
-                decision = item.SubItems[1].Text,
-                pattern = item.SubItems[2].Text,
-                enabled = item.Checked
-            });
-        }
+        // ruleSource is the single source of truth (full metadata preserved);
+        // the ListView is only a filtered projection.
+        var rules = new List<RuleRow>(ruleSource);
         var workspaces = new List<string>();
         try {
             if (workspacesView != null) {
@@ -1790,7 +2015,8 @@ internal sealed class SettingsForm : Form {
     public bool ValidateLayout() {
         if (tabs.TabPages.Count != 4) return false;
         foreach (TabPage p in tabs.TabPages) { if (p.Controls.Count == 0) return false; }
-        if (rulesView.Columns.Count != 3 || approvalsView.Columns.Count != 3) return false;
+        if (rulesView.Columns.Count != 4 || approvalsView.Columns.Count != 3) return false;
+        if (persistentView.Columns.Count != 2 || blockedView.Columns.Count != 2) return false;
         if (string.IsNullOrEmpty(Text)) return false;
         if (ClientSize.Width < 860 || ClientSize.Height < 600) return false;
         if (tabs.ItemSize.Height < 30) return false;
@@ -1840,6 +2066,13 @@ internal sealed class SettingsForm : Form {
         if (string.IsNullOrEmpty(tunnelConnectBtn.Text) || string.IsNullOrEmpty(tunnelDisconnectBtn.Text)) return false;
         if (denyBtn == null || onceBtn == null || bottomPanel == null) return false;
         if (approvalPreview == null || auditBox == null) return false;
+        if (ruleFilterBox == null || ruleScopeValue == null) return false;
+        if (persistentView == null || blockedView == null) return false;
+        if (revokeLiveBtn == null || revokeAllBtn == null || revokePersistentBtn == null) return false;
+        if (removeBlockBtn == null) return false;
+        if (string.IsNullOrEmpty(revokeLiveBtn.Text) || string.IsNullOrEmpty(revokeAllBtn.Text)) return false;
+        if (string.IsNullOrEmpty(revokePersistentBtn.Text) || string.IsNullOrEmpty(removeBlockBtn.Text)) return false;
+        if (ruleFilterBox.Bounds.Width <= 0 || ruleFilterBox.Bounds.Height <= 0) return false;
         // Every labeled row must carry a readable label (localization present).
         foreach (TabPage p in tabs.TabPages) { if (string.IsNullOrEmpty(p.Text)) return false; }
         // Real geometry: show the form far off-screen (never visible to the
