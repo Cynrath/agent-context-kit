@@ -25,7 +25,17 @@ import { type BrokerHandle, cancel, decide, readRequest, requestApproval } from 
 import type { ApprovalChoice, showNativeApproval } from "./native-approval.js";
 
 const REQUEST = /^([a-f0-9]{48})\.request\.json$/;
-const BROKER_CHOICES = new Set(["deny", "once", "ask", "always", "block"]);
+const BROKER_CHOICES = new Set([
+  "deny",
+  "once",
+  "session",
+  "15m",
+  "1h",
+  "24h",
+  "ask",
+  "always",
+  "block",
+]);
 const MAX_APPROVAL_MS = 600000;
 const MAX_PAYLOAD_BYTES = 100000;
 
@@ -59,7 +69,7 @@ function validLegacyRequest(
   if (
     !Array.isArray(choices) ||
     choices.length < 1 ||
-    choices.length > 5 ||
+    choices.length > 9 ||
     !choices.includes("deny") ||
     new Set(choices).size !== choices.length ||
     !choices.every((c) => typeof c === "string" && BROKER_CHOICES.has(c))
@@ -150,8 +160,9 @@ export function startLegacyProducer(options: LegacyProducerOptions): {
       if (show === undefined) {
         // The resident notifier alone displays and decides the broker request.
         // Its nonce-validated result is the only source of positive consent.
-        // Any validated choice (once/ask/always/block) is carried verbatim;
-        // only deny, expiry, revocation or an unavailable/closed broker denies.
+        // Any validated choice (once/session/timed/ask/always/block) is carried
+        // verbatim; only deny, expiry, revocation or an unavailable/closed
+        // broker denies.
         const decision = await filed.result;
         const choice: LegacyDecision = (req.choices as string[]).includes(decision)
           ? decision
@@ -181,8 +192,9 @@ export function startLegacyProducer(options: LegacyProducerOptions): {
         {},
       ).result;
       // Carry the validated native choice verbatim: persistent answers
-      // (ask/always/block) must reach the consent reader so policy can store
-      // the exact rule. Anything not offered, or a rejected decide() (unknown
+      // (ask/always/block) and read-grant answers (session/15m/1h/24h) must
+      // reach the consent reader so policy can store the exact rule/grant.
+      // Anything not offered, or a rejected decide() (unknown
       // request, nonce mismatch, expiry, revoked choice, closed broker),
       // fails closed to deny.
       const choice: LegacyDecision = (req.choices as string[]).includes(native) ? native : "deny";

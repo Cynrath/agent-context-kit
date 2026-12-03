@@ -721,7 +721,44 @@ export class LocalCore {
       return;
     }
     await this.audit(action, target, "requested");
-    if ((await this.consent("operation", action, p, preview, ["deny", "once"])) !== "once") {
+    // Native consent choices for reads (TASK-0135 Phase 1d): deny/once plus
+    // session + 15m/1h/24h timed grants. Timed/session grants are memory-only
+    // (die with the session/restart via requireSession + approval-dir
+    // liveness) and revalidated on EVERY operation by readGrantKind
+    // (workspace, categories, session, path identity). They can only be
+    // created here — from a verified native/broker decision — or via the
+    // explicit tunnel/panel opt-in; MCP tool arguments can never set them.
+    const choice = await this.consent("operation", action, p, preview, [
+      "deny",
+      "once",
+      "session",
+      "15m",
+      "1h",
+      "24h",
+    ]);
+    if (choice === "session" || choice === "15m" || choice === "1h" || choice === "24h") {
+      if (this.env["ACKIT_LOCAL_MANAGED"] !== "1") denied();
+      await this.requireSession();
+      if (choice === "session") {
+        this.env["ACKIT_LOCAL_AUTO_READ_SESSION"] = "1";
+      } else {
+        const ms =
+          choice === "15m" ? 15 * 60_000 : choice === "1h" ? 60 * 60_000 : 24 * 60 * 60_000;
+        if (!(ms > 0 && ms <= MAX_AUTO_READ_GRANT_MS)) denied();
+        this.env["ACKIT_LOCAL_AUTO_READ_UNTIL"] = String(Date.now() + ms);
+      }
+      await this.audit(
+        action,
+        target,
+        "approved",
+        choice === "session"
+          ? "explicit session read grant"
+          : "explicit expiring session read grant",
+      );
+      if ((await this.readGrantKind(action, p)) === null) denied();
+      return;
+    }
+    if (choice !== "once") {
       await this.audit(action, target, "denied");
       throw new PolicyFault("APPROVAL_DENIED");
     }

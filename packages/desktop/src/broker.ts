@@ -51,7 +51,17 @@ export function brokerSkippedReason(platform: string, visible: boolean): string 
 export type Clock = () => number;
 
 const ID = /^[a-f0-9]{48}$/;
-const ALLOWED_CHOICES = new Set(["deny", "once", "ask", "always", "block"]);
+const ALLOWED_CHOICES = new Set([
+  "deny",
+  "once",
+  "session",
+  "15m",
+  "1h",
+  "24h",
+  "ask",
+  "always",
+  "block",
+]);
 const MAX_REQUEST_BYTES = 262144;
 const MAX_APPROVAL_MS = 600000;
 const ACTIVE_FRESH_MS = 30000;

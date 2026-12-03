@@ -21,7 +21,16 @@ import { spawn } from "node:child_process";
 import { type ApprovalPreview, localizeAction, localizePreview, systemUi } from "./locale.js";
 import { approvalExecutable, isGuiExecutable, safeNativeEnv } from "./native-build.js";
 
-export type ApprovalChoice = "deny" | "once" | "ask" | "always" | "block";
+export type ApprovalChoice =
+  | "deny"
+  | "once"
+  | "session"
+  | "15m"
+  | "1h"
+  | "24h"
+  | "ask"
+  | "always"
+  | "block";
 
 export type ApprovalItem = {
   id: string;
@@ -38,6 +47,10 @@ export type ApprovalItem = {
 const UI_KEYS = [
   "Reddet",
   "Bir kez izin ver",
+  "Oturum boyunca",
+  "15 dakika",
+  "1 saat",
+  "24 saat",
   "Her seferinde sor",
   "Kalıcı izin",
   "Kalıcı engelle",

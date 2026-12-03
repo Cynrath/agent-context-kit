@@ -382,4 +382,91 @@ describe("ackit local-tools policy core (isolated)", () => {
     // Manual once approval carries no grant detail (never mislabeled as auto).
     expect(approved.some((r) => r.detail === "")).toBe(true);
   });
+
+  it("native session choice creates a memory-only grant without re-prompt", async () => {
+    const { saveAccess } = await import("../../../packages/local-tools/src/policy/settings.js");
+    const env = envFor(dir, {}, fakeAppData);
+    const approval = path.join(dir, "approval-native-session");
+    await mkdir(approval);
+    await writeFile(path.join(approval, "active"), "ok");
+    await saveAccess(env, {
+      version: 1,
+      unknown: "ask",
+      workspaces: [dir],
+      external_approval: true,
+    });
+    env["ACKIT_LOCAL_MANAGED"] = "1";
+    env["ACKIT_LOCAL_TUNNEL_SESSION"] = "1";
+    env["ACKIT_LOCAL_APPROVAL_DIR"] = approval;
+    const core = await LocalCore.open(env);
+    const file = path.join(dir, "native-session.txt");
+    await writeFile(file, "fictional");
+    // The native dialog offers the extended choice set for reads.
+    const consent = vi.spyOn(core, "consent").mockResolvedValue("session");
+    await expect(core.authorize("READ FILE", file, "fixture")).resolves.toBeUndefined();
+    expect(consent.mock.calls[0]?.[4]).toEqual(["deny", "once", "session", "15m", "1h", "24h"]);
+    expect(env["ACKIT_LOCAL_AUTO_READ_SESSION"]).toBe("1");
+    consent.mockRestore();
+    // Same scope no longer re-asks: the grant is enforced with revalidation.
+    const consent2 = vi.spyOn(core, "consent").mockResolvedValue("deny");
+    await expect(core.authorize("READ FILE", file, "fixture")).resolves.toBeUndefined();
+    expect(consent2).not.toHaveBeenCalled();
+    consent2.mockRestore();
+    // Writes stay out of scope and re-prompt.
+    const consent3 = vi.spyOn(core, "consent").mockResolvedValue("deny");
+    await expect(core.authorize("WRITE FILE", file, "fixture")).rejects.toThrow("APPROVAL_DENIED");
+    expect(consent3).toHaveBeenCalledTimes(1);
+    consent3.mockRestore();
+  });
+
+  it("native 1h choice creates a bounded timed grant; invalid choices deny", async () => {
+    const { saveAccess } = await import("../../../packages/local-tools/src/policy/settings.js");
+    const { readFile } = await import("node:fs/promises");
+    const env = envFor(dir, {}, fakeAppData);
+    const approval = path.join(dir, "approval-native-timed");
+    await mkdir(approval);
+    await writeFile(path.join(approval, "active"), "ok");
+    await saveAccess(env, {
+      version: 1,
+      unknown: "ask",
+      workspaces: [dir],
+      external_approval: true,
+    });
+    env["ACKIT_LOCAL_MANAGED"] = "1";
+    env["ACKIT_LOCAL_TUNNEL_SESSION"] = "1";
+    env["ACKIT_LOCAL_APPROVAL_DIR"] = approval;
+    const core = await LocalCore.open(env);
+    const file = path.join(dir, "native-timed.txt");
+    await writeFile(file, "fictional");
+    const before = Date.now();
+    const consent = vi.spyOn(core, "consent").mockResolvedValue("1h");
+    await expect(core.authorize("READ FILE", file, "fixture")).resolves.toBeUndefined();
+    consent.mockRestore();
+    const until = Number(env["ACKIT_LOCAL_AUTO_READ_UNTIL"]);
+    expect(until).toBeGreaterThan(before + 59 * 60_000);
+    expect(until).toBeLessThanOrEqual(Date.now() + 24 * 60 * 60_000);
+    // Grant applies without re-prompt until expiry.
+    const consent2 = vi.spyOn(core, "consent").mockResolvedValue("deny");
+    await expect(core.authorize("READ FILE", file, "fixture")).resolves.toBeUndefined();
+    expect(consent2).not.toHaveBeenCalled();
+    consent2.mockRestore();
+    // A forged/unknown choice fails closed as deny.
+    const consent3 = vi.spyOn(core, "consent").mockResolvedValue("always");
+    delete env["ACKIT_LOCAL_AUTO_READ_UNTIL"];
+    await expect(core.authorize("READ FILE", file, "fixture")).rejects.toThrow("APPROVAL_DENIED");
+    expect(env["ACKIT_LOCAL_AUTO_READ_UNTIL"]).toBeUndefined();
+    consent3.mockRestore();
+    const rows = (await readFile(path.join(stateBase(env), "audit.jsonl"), "utf8"))
+      .split("\n")
+      .filter((l) => l !== "")
+      .map((l) => JSON.parse(l) as { action: string; outcome: string; detail: string });
+    expect(
+      rows.some(
+        (r) =>
+          r.action === "READ FILE" &&
+          r.outcome === "approved" &&
+          r.detail === "explicit expiring session read grant",
+      ),
+    ).toBe(true);
+  });
 });

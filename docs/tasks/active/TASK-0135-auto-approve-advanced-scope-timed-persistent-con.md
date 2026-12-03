@@ -166,3 +166,21 @@ consent. Process note: double `vi.spyOn` on one method returns the same
 mock — `mockRestore` between them silently re-arms the real 60 s broker
 poll (test took 12 s); fixed to a single spy with switched resolved value
 (now 347 ms total). Evidence: `policy-core` 12/12.
+
+Phase 1d landed 2026-12-03 (HEAD + working tree; phases 2–3 panel CRUD/audit
+view + persistent command scoping stay open under this task, AC-001–AC-004
+open): native read choices are now `deny/once/session/15m/1h/24h` end to
+end — TS `ApprovalChoice` + broker `ALLOWED_CHOICES` + legacy-bridge
+allowlist/cap (5→9) + C# labels/extra-row/validation + catalog TR/EN/DE
+labels (`Oturum boyunca`, `15 dakika`, `1 saat`; `24 saat` reused) +
+`authorize()` handling (session flag / bounded UNTIL set memory-only after
+the verified decision, revalidated every operation, forged choice denies).
+`Ctrl+Alt+Enter` stays `once`-only; single popup/chime untouched; command
+choices unchanged. Process note (Rule 9): slice implemented before this
+task-doc update; recorded here instead of rewriting history. Evidence:
+`policy-core` 14/14 (2 new: native session grant + native 1h grant +
+forged-choice deny), `broker` 7/7 (new timed-choice decide + forged
+refusal), C# `--validate` exit 0 on the rebuilt helper with all six read
+choices, desktop+local-tools suites 404 passed / 2 pre-existing skips,
+`pnpm typecheck` + `build` clean, biome clean on touched files.
+ADR-0036 Phase 1d addendum recorded.

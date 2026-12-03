@@ -169,4 +169,19 @@ describe("ackit desktop broker (private IPC, fail-closed)", () => {
     expect(audit.length).toBeGreaterThan(0);
     expect(audit.every((l) => l.length <= 4000)).toBe(true);
   });
+
+  it("accepts native timed/session read choices and rejects forged ones", async () => {
+    const h = await open();
+    const { id, result } = await requestApproval(h, {
+      action: "READ FILE",
+      target: "fixture",
+      choices: ["deny", "once", "session", "15m", "1h", "24h"],
+      expires: t + 60000,
+    });
+    const stored = await readRequest(h, id);
+    // A choice outside the request list is forged: fail closed.
+    await expect(decide(h, id, stored?.nonce ?? "", "always")).rejects.toThrow(BrokerError);
+    await expect(decide(h, id, stored?.nonce ?? "", "1h")).resolves.toBe("1h");
+    await expect(result).resolves.toBe("1h");
+  });
 });
