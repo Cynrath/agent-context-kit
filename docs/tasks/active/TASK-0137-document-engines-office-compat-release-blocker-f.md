@@ -276,3 +276,62 @@ Implementation landed 2026-12-03 (uncommitted tree on top of plan commit
   DOCX carries `styles.xml` (Normal/Title/Heading1-6),
   `<w:pgSz w:w="11906" w:h="16838"/>` A4 with 1440 margins, header/footer.
   Full `pnpm test` running to confirm no regress across 1264+ tests.
+
+Round-2 evidence 2026-12-03 (HEAD `baf59aa`, implementation commit `67724c6`
+already on origin via owner push — local commits were pushed together with
+the owner's cleanup commit; no local push was made by this session):
+- Remaining local gate green: `typecheck` 0, `build` 0, `smoke:cli` pass,
+  `smoke:package` pass (v0.5.5), `smoke:action` external-consumer PASS,
+  `config check` OK, `skills validate` 0 issues, hygiene clean (2401 files),
+  egress PASS (351 files, allowlist respected), readme/version parity PASS,
+  `gen:schemas` no drift, packed local-tools tarball contains
+  `assets/fonts/*.ttf` + new document modules, prod deps cover the rest.
+- Real SDK discovery over InMemoryTransport against built `dist`:
+  base managed profile 45 tools, tunnel profile 63 tools; typed
+  `ackit_doc_write_pptx`/`ackit_doc_edit_pptx` advertised WITH schemas in
+  both; compatibility aliases (`write_file`, `edit_block`, `read_file`,
+  `write_pdf`, `write_text_file`, `start_search`) present in tunnel profile.
+  The earlier "typed PPTX tools not visible" report is a stale-client
+  refresh issue, not a registration bug.
+- First base-profile discovery printed 34 once (cold-start broker-liveness
+  race in the scratch harness: `active` marker aged past the 12 s window);
+  re-run prints 45, matching the canonical integration test. Fail-closed
+  direction, harness-side, not a product defect.
+- Typed schemas extended (strict, bounded, optional, backward compatible):
+  `richSlides` (6 block kinds) + `design`/`author` on pptx;
+  `bullets`/`table`/`footerText` on docx; per-sheet `style` on xlsx;
+  `design` on pdf. Engine revalidates every bound. New integration test
+  (rich round-trip + schema-boundary negatives) green 4/4.
+- Live MCP demo set created with repo-built MCP server + real SDK client
+  (auto-approving broker harness, disposable approval dir, repo root):
+  `examples/ackit-product-designed-v2.{pptx,pdf,docx,xlsx,md,txt}` —
+  all six writes OK, PPTX/DOCX edits OK (expected count/part enforced),
+  all reads back OK. Re-run fail-closed proofs: rewrites without digest →
+  INVALID_ARGUMENT, repeated edits → search-string-not-found. Files stay
+  untracked; never staged.
+- Disk verification of the real outputs: PPTX 6 slides, master/layout/
+  theme present, `<p:sldSz cx="12188952" cy="6858000"/>` 16:9, positioned
+  geometry, edit text present; DOCX styles (Normal/Title/Heading1-6),
+  A4 pgSz 11906x16838, header+footer, table, edit kept with styles;
+  PDF 2 pages, embedded Noto Sans, `ÇĞİÖŞÜ çğıöşü İ ı` exact extract,
+  header + "Page 2 of 2" footer, long-paragraph wrap + page split;
+  XLSX 3 sheets (Özellikler/Kabul Matrisi/Kullanım), mixed types kept
+  (string/number/string), freezePane + autoFilter present, 0 formula tags.
+  Open security counts are labeled Bekliyor (not PASS); versions/commands
+  are real (0.5.5, actual CLI help).
+- Environment note: owner commit `baf59aa` (15:24) removed old tracked
+  fixtures (`mcp-acceptance-20261202.*`, `mcp-live-test.md`) and the
+  untracked user fixtures (`ackit-product-overview.*`,
+  `mcp-acceptance-20261203.*`) are no longer on disk (owner cleanup;
+  this session deleted none of them). One stale doc pointer remains:
+  `packages/desktop/README.md:250` references deleted
+  `examples/mcp-live-test.md` — left untouched (desktop out of scope),
+  flagged for owner follow-up.
+- Exact-head CI (checked once, no polling): PR run `47105243277` for the
+  pushed head is QUEUED; earlier Dogfood/CI runs green. No green claim.
+  No push made by this session (push pending CI settle + user Office
+  acceptance).
+- REMAINING (task stays pending, NO complete/merge): user-gated real
+  Microsoft Office opens (PowerPoint/Word/Excel, repair-warning check),
+  PDF/slide visual render review, desktop restart + session-grant live
+  check, then single bulk push + exact-head CI confirmation.

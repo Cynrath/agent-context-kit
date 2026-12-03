@@ -386,6 +386,91 @@ describe("managed document tools over real SDK transport (isolated, fictional)",
     }
   });
 
+  it("round-trips bounded rich layouts (pptx blocks, docx bullets/table, xlsx style, pdf design)", async () => {
+    const { server } = await createAckitMcpServer(repo);
+    const [clientT, serverT] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "t", version: "0" }, { capabilities: {} });
+    await Promise.all([server.connect(serverT), client.connect(clientT)]);
+    try {
+      const call = async (name: string, args: Record<string, unknown>) =>
+        parse((await client.callTool({ name, arguments: args })) as TextResult);
+      // Rich PPTX blocks with demo-palette design (optional, bounded).
+      const rich = await call("ackit_doc_write_pptx", {
+        path: "examples/rich.pptx",
+        title: "Fictional Deck",
+        slides: [["fallback"]],
+        richSlides: [
+          { kind: "section", title: "Fictional Deck", body: "Evidence body" },
+          { kind: "columns", title: "Split", left: ["Left one"], right: ["Right one"] },
+          {
+            kind: "cards",
+            title: "Cards",
+            cards: [{ heading: "Card one", body: "Body one" }],
+          },
+          {
+            kind: "table",
+            title: "Table",
+            table: { headers: ["A", "B"], rows: [["1", "2"]] },
+          },
+          { kind: "flow", title: "Flow", steps: ["One", "Two"] },
+        ],
+        design: { background: "FFFFFF", accent: "176D67" },
+        expectedSha256: null,
+      });
+      expect(rich.error).toBeUndefined();
+      const back = await call("ackit_doc_read", { path: "examples/rich.pptx" });
+      expect(back.error).toBeUndefined();
+      expect(JSON.stringify(back.data)).toContain("Card one");
+      // Out-of-contract rich payloads fail closed at the schema boundary.
+      const bad = await call("ackit_doc_write_pptx", {
+        path: "examples/bad.pptx",
+        title: "Bad",
+        slides: [["x"]],
+        richSlides: [{ kind: "flow", steps: ["only-one"] }],
+        expectedSha256: null,
+      });
+      expect(bad.error).toBeDefined();
+      // DOCX bullets + table + footer through the typed tool.
+      const docx = await call("ackit_doc_write_docx", {
+        path: "examples/rich.docx",
+        title: "Fictional Doc",
+        heading: "Head",
+        paragraphs: ["Body."],
+        bullets: ["Bullet one"],
+        table: { headers: ["A", "B"], rows: [["1", "2"]] },
+        footerText: "Fictional footer",
+        expectedSha256: null,
+      });
+      expect(docx.error).toBeUndefined();
+      // XLSX typed style options.
+      const xlsx = await call("ackit_doc_write_xlsx", {
+        path: "examples/rich.xlsx",
+        sheets: [
+          {
+            name: "S",
+            rows: [
+              ["A", "B"],
+              ["1", 2],
+            ],
+            style: { columnWidths: [20, 12], numberFormats: ["General", "0"] },
+          },
+        ],
+        expectedSha256: null,
+      });
+      expect(xlsx.error).toBeUndefined();
+      // PDF design options.
+      const pdf = await call("ackit_doc_write_pdf", {
+        path: "examples/rich.pdf",
+        lines: ["# Fictional", "Body line."],
+        design: { title: "Fictional PDF", accent: "176D67" },
+        expectedSha256: null,
+      });
+      expect(pdf.error).toBeUndefined();
+    } finally {
+      await client.close();
+    }
+  });
+
   it("fails closed without broker approval and on digest mismatch", async () => {
     const { server } = await createAckitMcpServer(repo);
     const [clientT, serverT] = InMemoryTransport.createLinkedPair();

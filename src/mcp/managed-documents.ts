@@ -25,6 +25,122 @@ const SHA256 = z
   .regex(/^[a-f0-9]{64}$/)
   .nullable();
 const CELL = z.union([z.string(), z.number(), z.boolean(), z.null()]);
+const TEXT2000 = z.string().max(2000);
+const HEX6 = z.string().regex(/^[0-9a-fA-F]{6}$/);
+const FONT_FACE = z.enum([
+  "Calibri",
+  "Arial",
+  "Helvetica",
+  "Times New Roman",
+  "Georgia",
+  "Verdana",
+  "Trebuchet MS",
+  "Noto Sans",
+]);
+const PPTX_DESIGN = z
+  .object({
+    background: HEX6.optional(),
+    titleColor: HEX6.optional(),
+    bodyColor: HEX6.optional(),
+    accent: HEX6.optional(),
+    muted: HEX6.optional(),
+    fontFace: FONT_FACE.optional(),
+    titleSize: z.number().int().min(14).max(48).optional(),
+    bodySize: z.number().int().min(10).max(32).optional(),
+  })
+  .strict()
+  .optional();
+// Bounded rich slide layouts (engine revalidates every bound before use).
+const PPTX_RICH_SLIDE = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.literal("bullets"),
+      title: TEXT2000.optional(),
+      bullets: z.array(TEXT2000).max(200),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("columns"),
+      title: TEXT2000.optional(),
+      left: z.array(TEXT2000).max(200),
+      right: z.array(TEXT2000).max(200),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("cards"),
+      title: TEXT2000.optional(),
+      cards: z
+        .array(z.object({ heading: TEXT2000, body: TEXT2000 }).strict())
+        .min(1)
+        .max(6),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("table"),
+      title: TEXT2000.optional(),
+      table: z
+        .object({
+          headers: z.array(TEXT2000).min(1).max(12),
+          rows: z.array(z.array(TEXT2000).max(12)).max(50),
+        })
+        .strict(),
+    })
+    .strict(),
+  z.object({ kind: z.literal("section"), title: TEXT2000, body: TEXT2000.optional() }).strict(),
+  z
+    .object({
+      kind: z.literal("flow"),
+      title: TEXT2000.optional(),
+      steps: z.array(TEXT2000).min(2).max(8),
+    })
+    .strict(),
+]);
+const DOCX_TABLE = z
+  .object({
+    headers: z.array(TEXT2000).min(1).max(12),
+    rows: z.array(z.array(TEXT2000).max(12)).max(100),
+  })
+  .strict();
+const XLSX_NUMBER_FORMAT = z.enum([
+  "General",
+  "0",
+  "0.00",
+  "#,##0",
+  "#,##0.00",
+  "0%",
+  "0.00%",
+  "#,##0%;-#,##0%",
+  "mm-dd-yy",
+  "yyyy-mm-dd",
+  "dd/mm/yyyy",
+  "hh:mm",
+  '"$"#,##0.00',
+  '"€"#,##0.00',
+  '"₺"#,##0.00',
+]);
+const XLSX_STYLE = z
+  .object({
+    header: z.boolean().optional(),
+    freezeHeader: z.boolean().optional(),
+    filter: z.boolean().optional(),
+    bandedRows: z.boolean().optional(),
+    columnWidths: z.array(z.number().min(8).max(60)).optional(),
+    numberFormats: z.array(XLSX_NUMBER_FORMAT).optional(),
+  })
+  .strict();
+const PDF_DESIGN = z
+  .object({
+    title: z.string().max(200).optional(),
+    author: z.string().max(200).optional(),
+    accent: HEX6.optional(),
+    muted: HEX6.optional(),
+    ink: HEX6.optional(),
+  })
+  .strict()
+  .optional();
 
 type LocalTools = typeof import("@cynrath/ackit-local-tools");
 
@@ -161,7 +277,15 @@ export async function registerManagedDocumentTools(
     {
       path: z.string().max(1024),
       sheets: z
-        .array(z.object({ name: z.string().min(1).max(31), rows: z.array(z.array(CELL)) }))
+        .array(
+          z
+            .object({
+              name: z.string().min(1).max(31),
+              rows: z.array(z.array(CELL)),
+              style: XLSX_STYLE.optional(),
+            })
+            .strict(),
+        )
         .min(1)
         .max(8),
       expectedSha256: SHA256,
@@ -189,6 +313,9 @@ export async function registerManagedDocumentTools(
       title: z.string().min(1).max(200),
       heading: z.string().min(1).max(200),
       paragraphs: z.array(z.string().max(2000)).max(200),
+      bullets: z.array(z.string().max(2000)).max(200).optional(),
+      table: DOCX_TABLE.optional(),
+      footerText: z.string().max(200).optional(),
       expectedSha256: SHA256,
     },
     async (args) => {
@@ -198,6 +325,9 @@ export async function registerManagedDocumentTools(
           title: args.title,
           heading: args.heading,
           paragraphs: args.paragraphs,
+          ...(args.bullets !== undefined ? { bullets: args.bullets } : {}),
+          ...(args.table !== undefined ? { table: args.table } : {}),
+          ...(args.footerText !== undefined ? { footerText: args.footerText } : {}),
         });
         return ok(await tools.writeDocxGated(core, args.path, content, args.expectedSha256));
       } catch (error) {
@@ -215,12 +345,21 @@ export async function registerManagedDocumentTools(
     {
       path: z.string().max(1024),
       lines: z.array(z.string().max(500)).min(1).max(500),
+      design: PDF_DESIGN,
       expectedSha256: SHA256,
     },
     async (args) => {
       try {
         const core = await tools.LocalCore.open(scopedEnv(root, env));
-        return ok(await tools.createPdfGated(core, args.path, args.lines, args.expectedSha256));
+        return ok(
+          await tools.createPdfGated(
+            core,
+            args.path,
+            args.lines,
+            args.expectedSha256,
+            args.design ?? undefined,
+          ),
+        );
       } catch (error) {
         return fail(
           (error as { code?: string }).code ?? "DOC_WRITE_FAILED",
@@ -270,12 +409,28 @@ export async function registerManagedDocumentTools(
         .array(z.array(z.string().max(2000)).max(200))
         .min(1)
         .max(100),
+      richSlides: z.array(PPTX_RICH_SLIDE).min(1).max(100).optional(),
+      design: PPTX_DESIGN,
+      author: z.string().max(200).optional(),
       expectedSha256: SHA256,
     },
     async (args) => {
       try {
         const core = await tools.LocalCore.open(scopedEnv(root, env));
-        const content = await tools.createPptx({ title: args.title, slides: args.slides });
+        const content =
+          args.richSlides !== undefined
+            ? await tools.createPptx({
+                title: args.title,
+                slides: args.richSlides,
+                ...(args.design !== undefined ? { design: args.design } : {}),
+                ...(args.author !== undefined ? { author: args.author } : {}),
+              })
+            : await tools.createPptx({
+                title: args.title,
+                slides: args.slides,
+                ...(args.design !== undefined ? { design: args.design } : {}),
+                ...(args.author !== undefined ? { author: args.author } : {}),
+              });
         return ok(await tools.writePptxGated(core, args.path, content, args.expectedSha256));
       } catch (error) {
         return fail(
