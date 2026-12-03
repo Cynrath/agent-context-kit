@@ -156,3 +156,13 @@ between runs).
 Evidence: `policy-core` 10/10 (new 15m/1h/24h authorize + 25h refusal test),
 `tunnel` 10/10 (new 1h propagation + 25h drop test). `pnpm lint` /
 `format:check` green; `tsc` clean.
+
+Phase 1c landed same day: audit-outcome separation proof + `once`
+re-prompt proof. New tests: audit JSONL asserts session (`explicit session
+read grant`), timed (`explicit expiring session read grant`) and manual
+once (empty detail, never mislabeled auto) plus denied rows; `once`
+authorizes twice → consent consulted twice; outside-root fails closed before
+consent. Process note: double `vi.spyOn` on one method returns the same
+mock — `mockRestore` between them silently re-arms the real 60 s broker
+poll (test took 12 s); fixed to a single spy with switched resolved value
+(now 347 ms total). Evidence: `policy-core` 12/12.

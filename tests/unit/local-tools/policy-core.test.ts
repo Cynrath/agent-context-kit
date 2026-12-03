@@ -13,6 +13,7 @@ import {
   PolicyFault,
   parsePattern,
   showCommand,
+  stateBase,
   validateTokens,
   within,
 } from "../../../packages/local-tools/src/index.js";
@@ -297,5 +298,88 @@ describe("ackit local-tools policy core (isolated)", () => {
     const target = path.join(dir, "ask.txt");
     await writeFile(target, "x");
     await expect(core.authorize("WRITE FILE", target, "preview")).rejects.toThrow();
+  });
+
+  it("once re-prompts every time and outside roots fail without consent", async () => {
+    const { saveAccess } = await import("../../../packages/local-tools/src/policy/settings.js");
+    const env = envFor(dir, {}, fakeAppData);
+    const approval = path.join(dir, "approval-once");
+    await mkdir(approval);
+    await writeFile(path.join(approval, "active"), "ok");
+    await saveAccess(env, {
+      version: 1,
+      unknown: "ask",
+      workspaces: [dir],
+      external_approval: true,
+    });
+    env["ACKIT_LOCAL_MANAGED"] = "1";
+    env["ACKIT_LOCAL_TUNNEL_SESSION"] = "1";
+    env["ACKIT_LOCAL_APPROVAL_DIR"] = approval;
+    const core = await LocalCore.open(env);
+    const file = path.join(dir, "once.txt");
+    await writeFile(file, "fictional");
+    // No grant: every authorize consults consent (re-prompts by construction).
+    const consent = vi.spyOn(core, "consent").mockResolvedValue("once");
+    await expect(core.authorize("READ FILE", file, "fixture")).resolves.toBeUndefined();
+    await expect(core.authorize("READ FILE", file, "fixture")).resolves.toBeUndefined();
+    expect(consent).toHaveBeenCalledTimes(2);
+    consent.mockRestore();
+    // Outside the authorized root fails closed before consent is consulted.
+    const outside = path.join(scratchBase, "outside.txt");
+    await writeFile(outside, "fictional");
+    const consent2 = vi.spyOn(core, "consent").mockResolvedValue("once");
+    await expect(core.authorize("READ FILE", outside, "fixture")).rejects.toThrow();
+    expect(consent2).not.toHaveBeenCalled();
+    consent2.mockRestore();
+  });
+
+  it("audit log distinguishes session, timed, manual, and denied outcomes", async () => {
+    const { saveAccess, saveCategories } = await import(
+      "../../../packages/local-tools/src/policy/settings.js"
+    );
+    const { readFile } = await import("node:fs/promises");
+    const env = envFor(dir, {}, fakeAppData);
+    const approval = path.join(dir, "approval-audit");
+    await mkdir(approval);
+    await writeFile(path.join(approval, "active"), "ok");
+    await saveAccess(env, {
+      version: 1,
+      unknown: "ask",
+      workspaces: [dir],
+      external_approval: true,
+    });
+    await saveCategories(env, {
+      version: 1,
+      categories: { read: "allow", write: "ask", network: "ask", danger: "deny", other: "ask" },
+    });
+    env["ACKIT_LOCAL_MANAGED"] = "1";
+    env["ACKIT_LOCAL_TUNNEL_SESSION"] = "1";
+    env["ACKIT_LOCAL_APPROVAL_DIR"] = approval;
+    const core = await LocalCore.open(env);
+    const file = path.join(dir, "audited.txt");
+    await writeFile(file, "fictional");
+    // Session grant, timed grant, manual once, and an explicit deny.
+    env["ACKIT_LOCAL_AUTO_READ_SESSION"] = "1";
+    await core.authorize("READ FILE", file, "fixture");
+    delete env["ACKIT_LOCAL_AUTO_READ_SESSION"];
+    env["ACKIT_LOCAL_AUTO_READ_UNTIL"] = String(Date.now() + 60000);
+    await core.authorize("READ FILE", file, "fixture");
+    delete env["ACKIT_LOCAL_AUTO_READ_UNTIL"];
+    const consent = vi.spyOn(core, "consent").mockResolvedValue("once");
+    await core.authorize("READ FILE", file, "fixture");
+    consent.mockResolvedValue("deny");
+    await expect(core.authorize("READ FILE", file, "fixture")).rejects.toThrow("APPROVAL_DENIED");
+    consent.mockRestore();
+    const rows = (await readFile(path.join(stateBase(env), "audit.jsonl"), "utf8"))
+      .split("\n")
+      .filter((l) => l !== "")
+      .map((l) => JSON.parse(l) as { action: string; outcome: string; detail: string });
+    const approved = rows.filter((r) => r.action === "READ FILE" && r.outcome === "approved");
+    const denied = rows.filter((r) => r.action === "READ FILE" && r.outcome === "denied");
+    expect(approved.map((r) => r.detail)).toContain("explicit session read grant");
+    expect(approved.map((r) => r.detail)).toContain("explicit expiring session read grant");
+    expect(denied.length).toBeGreaterThan(0);
+    // Manual once approval carries no grant detail (never mislabeled as auto).
+    expect(approved.some((r) => r.detail === "")).toBe(true);
   });
 });
