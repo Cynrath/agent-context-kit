@@ -9,6 +9,12 @@ on:
 permissions:
   contents: read
 
+# Same collision-free policy as CI: only a newer run of the SAME PR cancels
+# its stale predecessor; master pushes never auto-cancel each other.
+concurrency:
+  group: dogfood-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   action-smoke:
     name: action smoke (uses ./)
