@@ -184,6 +184,22 @@ export async function createPdfGated(
   let pages = 1;
   let y = BODY_TOP;
 
+  const fitHeader = (title: string): string => {
+    const maxW = CONTENT_W;
+    if (bold.widthOfTextAtSize(title, 11) <= maxW) return title;
+    const ell = "…";
+    let lo = 0;
+    let hi = title.length;
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      const cand = `${title.slice(0, Math.max(0, mid))}${ell}`;
+      if (bold.widthOfTextAtSize(cand, 11) <= maxW) lo = mid + 1;
+      else hi = mid;
+    }
+    const cut = Math.max(0, lo - 1);
+    return `${title.slice(0, cut)}${ell}`;
+  };
+
   const drawChrome = (pageNum: number, totalGuess: string): void => {
     page.drawRectangle({
       x: 0,
@@ -192,7 +208,7 @@ export async function createPdfGated(
       height: 34,
       color: rgb(accent.r, accent.g, accent.b),
     });
-    page.drawText(metaTitle.slice(0, 80), {
+    page.drawText(fitHeader(metaTitle), {
       x: MARGIN,
       y: PAGE_H - 24,
       size: 11,
@@ -334,15 +350,32 @@ export async function createPdfGated(
       const colW = CONTENT_W / cols;
       const size = 10;
       const lineH = size + 5;
-      const headerH = 20;
-      block.rows.forEach((row, ri) => {
-        const cells = row.map((c) => wrapLine(c, ri === 0 ? bold : regular, size, colW - 10));
+      const padTopBody = 4;
+      const padTopHeader = 6;
+      const padBottom = 4;
+      const usableH = BODY_TOP - BODY_BOTTOM;
+      const layoutRow = (row: string[], isHeader: boolean): { cells: string[][]; rowH: number } => {
+        const font = isHeader ? bold : regular;
+        const cells = row.map((c) => {
+          const wrapped = wrapLine(c, font, size, colW - 10);
+          return wrapped.length > 0 ? wrapped : [""];
+        });
         const maxLines = Math.max(...cells.map((c) => c.length));
-        const rowH = (ri === 0 ? headerH : 16) + (maxLines - 1) * lineH;
-        ensure(rowH + 2);
+        const padTop = isHeader ? padTopHeader : padTopBody;
+        const rowH = padTop + padBottom + maxLines * lineH;
+        if (rowH > usableH) invalid();
+        return { cells, rowH };
+      };
+      const drawRow = (
+        rowIdx: number,
+        cells: string[][],
+        rowH: number,
+        isHeader: boolean,
+      ): void => {
+        const padTop = isHeader ? padTopHeader : padTopBody;
         cells.forEach((cellLines, ci) => {
           const x = MARGIN + ci * colW;
-          if (ri === 0) {
+          if (isHeader) {
             page.drawRectangle({
               x,
               y: y - rowH,
@@ -350,7 +383,7 @@ export async function createPdfGated(
               height: rowH,
               color: rgb(accent.r, accent.g, accent.b),
             });
-          } else if (ri % 2 === 0) {
+          } else if (rowIdx % 2 === 0) {
             page.drawRectangle({
               x,
               y: y - rowH,
@@ -371,15 +404,30 @@ export async function createPdfGated(
             if (cline === "") return;
             page.drawText(cline, {
               x: x + 5,
-              y: y - 8 - size - li * lineH,
+              y: y - padTop - size - li * lineH,
               size,
-              font: ri === 0 ? bold : regular,
-              color: ri === 0 ? rgb(1, 1, 1) : rgb(ink.r, ink.g, ink.b),
+              font: isHeader ? bold : regular,
+              color: isHeader ? rgb(1, 1, 1) : rgb(ink.r, ink.g, ink.b),
             });
           });
         });
         y -= rowH;
-      });
+      };
+      const laid = block.rows.map((row, ri) => ({ ...layoutRow(row, ri === 0), ri }));
+      if (laid.length === 0) continue;
+      const header = laid[0] as { cells: string[][]; rowH: number; ri: number };
+      const firstBodyH = laid.length > 1 ? (laid[1] as { rowH: number }).rowH : 0;
+      if (y - header.rowH - firstBodyH < BODY_BOTTOM) newPage();
+      drawRow(0, header.cells, header.rowH, true);
+      for (let k = 1; k < laid.length; k += 1) {
+        const entry = laid[k] as { cells: string[][]; rowH: number; ri: number };
+        if (y - entry.rowH < BODY_BOTTOM) {
+          newPage();
+          drawRow(0, header.cells, header.rowH, true);
+          if (y - entry.rowH < BODY_BOTTOM) invalid();
+        }
+        drawRow(entry.ri, entry.cells, entry.rowH, false);
+      }
       y -= 10;
     }
   }

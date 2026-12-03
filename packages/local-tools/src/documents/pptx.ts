@@ -363,6 +363,23 @@ export function outlinePptx(buf: Buffer): PptxOutline {
 }
 
 /**
+ * Test/evidence helper (not part of the read path): raw slide XML parts in
+ * numeric order so regression tests can assert paragraph structure
+ * (`<a:p>` breaks), shape geometry (`<a:xfrm>`), and autofit behavior without
+ * importing ZIP internals in test files.
+ */
+export function pptxSlideXmlParts(buf: Buffer): string[] {
+  let zip: PizZip;
+  try {
+    zip = new PizZip(buf);
+  } catch {
+    throw new Error("Invalid PPTX: unreadable ZIP container");
+  }
+  const slides = slidePartNames(Object.keys(zip.files));
+  return slides.map((name) => zip.file(name)?.asText() ?? "");
+}
+
+/**
  * Independent Office-compatibility validator for tests/evidence (not part of
  * the read path): ZIP-openable is NOT enough. Asserts the mature-producer
  * package shape PowerPoint requires: slide masters, layouts, themes, slide
@@ -514,7 +531,7 @@ export async function createPptx(input: PptxCreateInput): Promise<Buffer> {
         color: design.bodyColor,
         fontFace: design.fontFace,
         valign: "top",
-        fit: "resize",
+        fit: "none",
       },
     );
   };
@@ -583,7 +600,7 @@ export async function createPptx(input: PptxCreateInput): Promise<Buffer> {
         const body = measureLines(fonts, card.body, bodySize - 1, false, inner);
         return { head, body, lines: head.length + body.length };
       });
-      const cardH = Math.max(...measured.map((m) => m.lines)) * cardLineH + 0.6;
+      const cardH = Math.max(...measured.map((m) => m.lines)) * cardLineH + 0.85;
       if (cardH > CONTENT_H) {
         throw new Error("Card content too large for one slide; shorten bodies or split cards.");
       }
@@ -592,13 +609,26 @@ export async function createPptx(input: PptxCreateInput): Promise<Buffer> {
       slide.cards.forEach((card, ci) => {
         const x = CONTENT_X + ci * (cardW + gap);
         const m = measured[ci] ?? { head: [card.heading], body: [card.body] };
+        const headLast = Math.max(0, m.head.length - 1);
+        const bodyLast = Math.max(0, m.body.length - 1);
         s.addText(
           [
-            ...m.head.map((text) => ({ text, options: { bold: true, fontSize: bodySize + 2 } })),
-            ...m.body.flatMap((text, li) => [
-              ...(li === 0 ? [{ text: "", options: { fontSize: 6 } }] : []),
-              { text, options: { fontSize: bodySize - 1 } },
-            ]),
+            ...m.head.map((text, hi) => ({
+              text,
+              options: {
+                bold: true,
+                fontSize: bodySize + 2,
+                breakLine: true,
+                ...(hi === headLast ? { paraSpaceAfter: 6 } : {}),
+              },
+            })),
+            ...m.body.map((text, bi) => ({
+              text,
+              options: {
+                fontSize: bodySize - 1,
+                breakLine: bi !== bodyLast,
+              },
+            })),
           ],
           {
             x,
@@ -612,7 +642,7 @@ export async function createPptx(input: PptxCreateInput): Promise<Buffer> {
             shape: pres.ShapeType["roundRect"] ?? "roundRect",
             line: { color: design.accent, width: 1 },
             margin: 0.15,
-            fit: "resize",
+            fit: "none",
           },
         );
       });
@@ -682,7 +712,7 @@ export async function createPptx(input: PptxCreateInput): Promise<Buffer> {
           color: "FFFFFF",
           fontFace: design.fontFace,
           align: "center",
-          fit: "resize",
+          fit: "none",
         });
       }
       return;
@@ -720,7 +750,7 @@ export async function createPptx(input: PptxCreateInput): Promise<Buffer> {
           shape: pres.ShapeType["roundRect"] ?? "roundRect",
           line: { color: design.accent, width: 2 },
           margin: 0.15,
-          fit: "resize",
+          fit: "none",
         });
         if (si < n - 1) {
           s.addText("→", {

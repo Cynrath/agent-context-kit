@@ -15,6 +15,7 @@ import {
   outlineDocx,
   outlinePptx,
   PolicyFault,
+  pptxSlideXmlParts,
   readPdfMeta,
   readWorkbook,
   validateDocxOfficePackage,
@@ -572,5 +573,65 @@ describe("ackit local-tools documents (isolated, fictional)", () => {
         null,
       ),
     ).rejects.toThrow();
+  });
+
+  it("keeps PDF table text inside row bounds and repeats the header on page splits", async () => {
+    const core = await LocalCore.open(envFor(root, approval, state));
+    const header = "| Feature | Status | Evidence |";
+    const rows = Array.from(
+      { length: 45 },
+      (_, i) => `| Fictional feature ${i + 1} | Present | Row ${i + 1} evidence |`,
+    );
+    const created = await createPdfGated(
+      core,
+      "examples/table-split.pdf",
+      ["# Fictional Table Split", "## Matrix", header, ...rows],
+      null,
+      { title: "Fictional Table Split" },
+    );
+    expect(created.pages).toBeGreaterThanOrEqual(2);
+    const parsed = await extractPdfText(path.join(root, "examples/table-split.pdf"));
+    expect(parsed.pages).toBeGreaterThanOrEqual(2);
+    const headerHits = parsed.text.split("Feature").length - 1;
+    expect(headerHits).toBeGreaterThanOrEqual(2);
+    for (let i = 1; i <= 45; i += 1) {
+      expect(parsed.text).toContain(`Fictional feature ${i}`);
+    }
+  });
+
+  it("renders PPTX cards as separate paragraphs with no autofit growth", async () => {
+    const buf = Buffer.from(
+      await createPptx({
+        title: "Card Paragraph Check",
+        slides: [
+          {
+            kind: "cards",
+            title: "Permissions",
+            cards: [
+              { heading: "Okuma", body: "Oturumluk izin, her islemde yeniden dogrulanir." },
+              { heading: "Yazma", body: "Ozet ve onay, atomik yayin." },
+            ],
+          },
+        ],
+      }),
+    );
+    validatePptxOfficePackage(buf);
+    const parts = pptxSlideXmlParts(buf);
+    expect(parts.length).toBe(1);
+    const slide = parts[0] ?? "";
+    expect(slide).toContain("Okuma");
+    expect(slide).toContain("Oturumluk");
+    const headingIdx = slide.indexOf("Okuma");
+    const bodyIdx = slide.indexOf("Oturumluk");
+    expect(headingIdx).toBeGreaterThanOrEqual(0);
+    expect(bodyIdx).toBeGreaterThan(headingIdx);
+    const between = slide.slice(headingIdx, bodyIdx);
+    expect(between).toContain("</a:p>");
+    expect(between).toContain("<a:p>");
+    expect(slide).not.toMatch(/autofit="spAutoFit"/);
+    expect(slide).not.toMatch(/autofit="shrink"/);
+    const outline = outlinePptx(buf);
+    expect(outline.bodyText).toContain("Okuma");
+    expect(outline.bodyText).toContain("Oturumluk");
   });
 });
