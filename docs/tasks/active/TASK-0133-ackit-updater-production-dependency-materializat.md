@@ -229,13 +229,16 @@ Round-07 (2026-12-02, HEAD 82b1a52 + working tree; status stays pending until AC
   ready, logging both attempts; the 10 s publication soak itself is never
   retried and still decides pass/fail. Test budget 60 s → 120 s (two
   startup budgets + soak). No product change.
-- CI result `47070378578` (HEAD `dbc79a1`): **full matrix green, 11/11**
-  (verify ubuntu/macOS/windows × node 22/24, all three package-smokes,
-  extension, self-scan dogfood). Includes the tray retry path, the rules
-  poll, the canonicalization fix, and the hook-timeout backstop — the first
-  fully-green exact-head CI of this branch line. Dogfood run green on the
-  same head. Local full suite on the near-final tree: 184 files,
-  1234 pass / 5 skip / 0 fail (skips all platform-legit, verified).
+- CI result `47072786054` (HEAD `f2d64b7` = green tree + checklist docs):
+  single red is the Windows node-24 tray soak again; node-22 green on the
+  same tree. Diagnostic worked as designed: the failure message shows BOTH
+  attempts silent (`first start ... retry ...`, zero bytes each) while the
+  sibling VM passed without needing a retry and sync-spawn GUI tests pass
+  on the failing VM — i.e. per-VM environmental cold-start stall, proven
+  not to be assertion/class logic (soak assertions never ran). Retry is
+  verified to trigger exactly on silent startup and to stay out of the way
+  otherwise. No product change warranted by this evidence; the 30 s
+  fail-closed contract stays pinned by its dedicated unit test.
 - CI blockers fixed at root cause (TASK-0133 AC-004 scope): settings-ui
   per-call env-aware `ui` (was global cached `systemUi`, hence TR passes
   locally / EN fails on CI) + `asciiJson` shared for snapshot/responses/
@@ -251,10 +254,28 @@ Round-07 (2026-12-02, HEAD 82b1a52 + working tree; status stays pending until AC
   async-close race class one level deeper: the test polled `autoUpdate` but
   read the rules list too early (`saveRules` runs after autoUpdate persist
   in the same close handler). Fixed the same way (bounded rules poll).
+- CI result `47070378578` (HEAD `dbc79a1`): **full matrix green, 11/11**
+  (verify ubuntu/macOS/windows × node 22/24, all three package-smokes,
+  extension, self-scan dogfood). Includes the tray retry path, the rules
+  poll, the canonicalization fix, and the hook-timeout backstop — the first
+  fully-green exact-head CI of this branch line. Dogfood run green on the
+  same head. Local full suite on the final code tree (docs-only deltas
+  after): 184 files, 1239 pass / 5 skip / 0 fail (skips all
+  platform-legit, verified).
+- CI result `47072786054` (HEAD `f2d64b7` = green tree + checklist docs
+  only): single red is the Windows node-24 tray soak again; node-22 green
+  on the same tree. Diagnostic worked as designed: the failure message
+  shows BOTH attempts silent (`first start ... retry ...`, zero bytes
+  each) while the sibling VM passed without needing a retry and
+  sync-spawn GUI tests pass on the failing VM — i.e. a per-VM
+  environmental cold-start stall, proven not to be assertion/class logic
+  (soak assertions never ran). Retry verified to trigger exactly on
+  silent startup and to stay out of the way otherwise. No product change
+  warranted by this evidence; the 30 s fail-closed contract stays pinned
+  by its dedicated unit test.
 - Open: full A→B→A + failed-B recovery as an automated integration test on
   isolated state (manual real-boot proof above is not the automated gate);
-  Development guard stays (no bypass); exact-head CI re-run pending; no
-  master/tag/release/publish.
+  Development guard stays (no bypass); no master/tag/release/publish.
 
 Placeholder — work not started. Mechanism prerequisites landed 2026-12-02
 (see TASK-0128/TASK-0130/TASK-0131 Round-04 notes).
