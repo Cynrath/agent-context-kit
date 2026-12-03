@@ -229,6 +229,13 @@ Round-07 (2026-12-02, HEAD 82b1a52 + working tree; status stays pending until AC
   ready, logging both attempts; the 10 s publication soak itself is never
   retried and still decides pass/fail. Test budget 60 s → 120 s (two
   startup budgets + soak). No product change.
+- CI result `47070378578` (HEAD `dbc79a1`): **full matrix green, 11/11**
+  (verify ubuntu/macOS/windows × node 22/24, all three package-smokes,
+  extension, self-scan dogfood). Includes the tray retry path, the rules
+  poll, the canonicalization fix, and the hook-timeout backstop — the first
+  fully-green exact-head CI of this branch line. Dogfood run green on the
+  same head. Local full suite on the near-final tree: 184 files,
+  1234 pass / 5 skip / 0 fail (skips all platform-legit, verified).
 - CI blockers fixed at root cause (TASK-0133 AC-004 scope): settings-ui
   per-call env-aware `ui` (was global cached `systemUi`, hence TR passes
   locally / EN fails on CI) + `asciiJson` shared for snapshot/responses/
