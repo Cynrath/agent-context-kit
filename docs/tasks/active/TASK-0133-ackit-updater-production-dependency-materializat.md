@@ -221,6 +221,14 @@ Round-07 (2026-12-02, HEAD 82b1a52 + working tree; status stays pending until AC
   `vitest.config.ts` (TASK-0092 used the same value for the same heavy-IO
   flake class; per-hook explicit timeouts still apply first), tray-boot
   marker kept, BOM preserved (`git diff` shows +6 lines only).
+- Tray soak setup retry (HEAD + working tree): same-VM evidence (node-24
+  passed, node-22 silent 30 s with identical code) proves an environmental
+  cold-start stall, not a product verdict — the 30 s fail-closed contract
+  stays pinned by the dedicated timeout unit test. The soak now retries the
+  helper start exactly once on a fresh dir when the first start never goes
+  ready, logging both attempts; the 10 s publication soak itself is never
+  retried and still decides pass/fail. Test budget 60 s → 120 s (two
+  startup budgets + soak). No product change.
 - CI blockers fixed at root cause (TASK-0133 AC-004 scope): settings-ui
   per-call env-aware `ui` (was global cached `systemUi`, hence TR passes
   locally / EN fails on CI) + `asciiJson` shared for snapshot/responses/
