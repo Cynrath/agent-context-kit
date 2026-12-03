@@ -184,3 +184,6 @@ Connected local HEAD 5bdd81f matches the remote feature branch; four untracked a
   guard removal (pending TASK-0133). The legacy-producer/commands/lock fixes
   that unblock persistent `ask`/`always` grants are recorded under
   TASK-0125/TASK-0131, not claimed as panel UX here.
+
+### 2026-12-03 live connection corrective slice
+At 81b0fcb the user sees two saved workspaces but an empty root/CWD and disabled Connect. The panel ignores the validated startDir when a stored profile lacks a root. Correct the default to the existing validated startDir, keep explicit root choice and server-side path validation, and make Browse select only an already authorized containing root. No new authorization or automatic tunnel connection. Preserve existing preferences; move the test-state preference/DPAPI files into permanent same-user state only with explicit local migration and no overwrite of conflicting files. Add focused regressions; no retirement or live acceptance claim.
