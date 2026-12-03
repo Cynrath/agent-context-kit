@@ -176,6 +176,24 @@ Round-07 (2026-12-02, HEAD 82b1a52 + working tree; status stays pending until AC
   `require.resolve('commander')` from the slot payload resolves inside the
   slot `node_modules` (not the checkout). Desktop entry
   `packages/desktop/dist/cli.js` present.
+- Exact-head CI feedback (run `46936468138`, HEAD `ffedd1e`): ubuntu fully
+  green (prior locale/tunnel fixes verified there); Windows/macOS failed 4
+  materializer tests with `materialize-escape` false-positives. Root cause in
+  new code: CI temp dirs carry non-canonical segments (Windows 8.3
+  short names, macOS `/var` → `/private/var` symlink) while link targets
+  resolve canonical via realpath, so `path.relative` miscomputed `..`.
+  Fixed by canonicalizing the staging root via `realpath` at entry + a
+  shared `outsideDir` comparator (exact `..` segment, case-insensitive on
+  Windows). New regression test (symlinked staging parent) verified failing
+  pre-fix and passing post-fix via temporary revert; genuine escapes still
+  fail closed (existing escape test green).
+- Tray soak (Windows CI only): its failure is at helper startup
+  (`whenReady`), not publication, so the writer backoff addressed the wrong
+  layer for it; the soak test used a tighter 15 s startup budget than the
+  production 30 s default. Test now uses the production default (with
+  rationale comment) and includes tray reports in the failure message for
+  future diagnosis. Writer backoff kept as publication-race robustness with
+  a corrected comment.
 - CI blockers fixed at root cause (TASK-0133 AC-004 scope): settings-ui
   per-call env-aware `ui` (was global cached `systemUi`, hence TR passes
   locally / EN fails on CI) + `asciiJson` shared for snapshot/responses/

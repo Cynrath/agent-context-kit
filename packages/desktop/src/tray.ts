@@ -223,11 +223,12 @@ export async function startTray(options: {
     try {
       const payload = JSON.stringify(trayStatus(await status()));
       // Bounded retries for transient Windows sharing/AV/indexer races; the
-      // PowerShell reader may hold the file while we rename over it. CI
-      // windows-latest failed the soak with a single 50ms retry (expected
-      // 'failed' to be 'ready'); 4 attempts with 25→100ms backoff keeps the
-      // writer fail-closed but tolerant of loaded-runner contention. Same
-      // atomic tmp+rename, same 0o600, same bounded messages.
+      // PowerShell reader may hold the file while we rename over it. 4
+      // attempts with 25→100ms backoff keep the writer fail-closed but
+      // tolerant of loaded-runner contention. Same atomic tmp+rename, same
+      // 0o600, same bounded messages. (The CI windows soak failure surfaced
+      // at helper startup, not here; the soak test now uses the production
+      // 30 s startup budget instead of a tighter 15 s.)
       for (let attempt = 0; ; attempt += 1) {
         try {
           op = "write";

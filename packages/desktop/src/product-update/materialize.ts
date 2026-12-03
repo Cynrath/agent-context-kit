@@ -52,6 +52,19 @@ function fail(code: string, message: string): never {
   throw new ProductUpdateFault(code, message);
 }
 
+/**
+ * True when `target` (already canonical via realpath) lies outside the
+ * canonical staging root. Case-insensitive on Windows, where the filesystem
+ * is case-preserving but not case-sensitive.
+ */
+function outsideDir(root: string, target: string): boolean {
+  const rel = path.relative(root, target);
+  if (rel === "") return false;
+  if (path.isAbsolute(rel)) return true;
+  const norm = process.platform === "win32" ? rel.toLowerCase() : rel;
+  return norm === ".." || norm.startsWith(`..${path.sep}`);
+}
+
 export interface MaterializedFile {
   relative: string;
   bytes: Uint8Array;
@@ -235,8 +248,7 @@ async function copyRealTree(
       } catch {
         fail("materialize-link", `Unresolvable link at '${rel}'`);
       }
-      const relToStage = path.relative(stagedDir, target);
-      if (relToStage.startsWith("..") || path.isAbsolute(relToStage)) {
+      if (outsideDir(stagedDir, target)) {
         fail("materialize-escape", `Link escapes staging at '${rel}'`);
       }
       let tst: Awaited<ReturnType<typeof lstat>>;
@@ -298,7 +310,19 @@ async function copyRealTree(
 export async function materializeProductionDeps(
   options: MaterializeOptions,
 ): Promise<MaterializeResult> {
-  const stagedDir = path.resolve(options.stagedDir);
+  // Canonicalize the staging root FIRST: temp dirs routinely contain
+  // non-canonical segments (Windows 8.3 short names like `RUNNER~1`,
+  // macOS `/var` → `/private/var` symlinks). Every link target below is
+  // resolved via realpath (canonical), so comparing against a non-canonical
+  // root miscomputes `path.relative` as `..` and false-positives the escape
+  // guard — exactly the Windows/macOS CI failure, while local machines with
+  // already-canonical temp paths stayed green.
+  let stagedDir: string;
+  try {
+    stagedDir = await realpath(path.resolve(options.stagedDir));
+  } catch {
+    stagedDir = path.resolve(options.stagedDir);
+  }
   const lockfileText = options.lockfileText;
   if (lockfileText.length === 0 || lockfileText.length > MAX_LOCKFILE_BYTES) {
     fail("materialize-lockfile", "Lockfile text missing or oversized");
@@ -365,14 +389,12 @@ export async function materializeProductionDeps(
       } catch {
         fail("materialize-link", `Unresolvable top-level link for '${name}'`);
       }
-      const rel = path.relative(stagedDir, realTop);
-      if (rel.startsWith("..") || path.isAbsolute(rel)) {
+      if (outsideDir(stagedDir, realTop)) {
         fail("materialize-escape", `Top-level link escapes staging for '${name}'`);
       }
       // Workspace first-party links resolve outside .pnpm into packages/*:
       // skip here (allowlist already carries them), record provenance.
-      const relToStore = path.relative(storeRoot, realTop);
-      if (relToStore.startsWith("..")) {
+      if (outsideDir(storeRoot, realTop)) {
         // Realpath inside stagedDir but outside store: must be first-party.
         // Verify it looks like a workspace package, else fail.
         const pkgFile = path.join(realTop, "package.json");
@@ -424,11 +446,11 @@ export async function materializeProductionDeps(
     // Copy store subtree as real dirs under node_modules/.pnpm/... when the
     // real path lives under the store (isolated layout). Derive the store
     // relative prefix for output.
-    const storeRel = path.relative(storeRoot, realTop);
-    if (!storeRel.startsWith("..") && !path.isAbsolute(storeRel)) {
+    if (!outsideDir(storeRoot, realTop)) {
       // Find the store top dir (first segment) to copy whole isolated unit.
       // realTop is .../.pnpm/<storeDir>/node_modules/<pkg...>; copy the
       // <storeDir> unit once.
+      const storeRel = path.relative(storeRoot, realTop);
       const segs = storeRel.split(path.sep);
       // Locate "node_modules" segment: unit is everything before it + pkg path.
       const nmIdx = segs.indexOf("node_modules");
@@ -465,12 +487,11 @@ export async function materializeProductionDeps(
     } catch {
       fail("materialize-link", `Unresolvable transitive link for '${display}'`);
     }
-    const relDep = path.relative(stagedDir, realDep);
-    if (relDep.startsWith("..") || path.isAbsolute(relDep)) {
+    if (outsideDir(stagedDir, realDep)) {
       fail("materialize-escape", `Transitive link escapes staging at '${display}'`);
     }
+    if (outsideDir(storeRoot, realDep)) return;
     const depStoreRel = path.relative(storeRoot, realDep);
-    if (depStoreRel.startsWith("..") || path.isAbsolute(depStoreRel)) return;
     const depSegs = depStoreRel.split(path.sep);
     const depNmIdx = depSegs.indexOf("node_modules");
     const depUnit = depNmIdx > 0 ? depSegs.slice(0, depNmIdx).join("/") : (depSegs[0] ?? "");

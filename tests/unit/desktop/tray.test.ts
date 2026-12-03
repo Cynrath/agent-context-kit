@@ -233,9 +233,17 @@ describe("ackit desktop tray host", () => {
           action: () => {},
           report: (m) => void reports.push(m),
           platform: "win32",
-          startupTimeoutMs: 15000,
+          // Production default is 30000; the soak's focus is the 10 s
+          // publication window below, not helper cold start. CI
+          // windows-latest failed `whenReady` inside a tighter 15 s budget
+          // (cold PowerShell 5.1 + ps1 parse under parallel-worker load),
+          // so the test uses the same tolerance production ships with.
+          startupTimeoutMs: 30000,
         });
-        expect(await handle?.whenReady).toBe("ready");
+        expect(
+          await handle?.whenReady,
+          `tray startup reports: ${reports.join(" | ").slice(0, 800)}`,
+        ).toBe("ready");
         const names = readdirSync(dir).filter((f) => /^tray-[0-9a-f]+\.json$/.test(f));
         expect(names).toHaveLength(1);
         const file = (await import("node:path")).join(dir, names[0] as string);

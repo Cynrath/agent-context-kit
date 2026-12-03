@@ -233,6 +233,31 @@ describe("product-update materializer (TASK-0133 AC-001)", () => {
     expect(new TextDecoder().decode(prov?.bytes ?? new Uint8Array())).toContain("lockfile");
   });
 
+  it("tolerates a non-canonical staging root (symlinked parent, short names)", async () => {
+    // Regression for the Windows/macOS CI failure: temp dirs there contain
+    // non-canonical segments (8.3 `RUNNER~1`, `/var` → `/private/var`).
+    // Link targets resolve canonical via realpath, so a non-canonical
+    // stagedDir must not false-positive the escape guard. Genuine escapes
+    // (previous test) still fail closed.
+    const realParent = path.join(dir, "real-parent");
+    await mkdir(realParent, { recursive: true });
+    await fixtureStore(realParent, [
+      { name: "commander", version: "15.0.0", storeDir: "commander@15.0.0" },
+    ]);
+    const linkParent = path.join(dir, "link-parent");
+    try {
+      await symlink(realParent, linkParent, "junction");
+    } catch {
+      return; // Symlinks unavailable: platform covered by install tests.
+    }
+    const res = await materializeProductionDeps({
+      stagedDir: linkParent,
+      lockfileText: LOCK_BASE,
+      extraTopNames: ["commander"],
+    });
+    expect(res.files.some((f) => f.relative === "node_modules/commander/package.json")).toBe(true);
+  });
+
   it("enforces file count bound", async () => {
     expect(MAX_MATERIALIZED_FILES).toBe(50000);
   });
