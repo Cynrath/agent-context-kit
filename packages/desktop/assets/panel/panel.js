@@ -941,7 +941,7 @@ function matchingWorkspace(selected, roots, platform) {
   const target = normalize(selected);
   const containing = roots.filter((root) => {
     const prefix = normalize(root);
-    return target === prefix || target.startsWith(prefix + "/");
+    return target === prefix || target.startsWith(`${prefix}/`);
   });
   return containing.sort((a, b) => b.length - a.length)[0] ?? null;
 }
@@ -1629,11 +1629,9 @@ for (const id of ["profile", "tunnel-cwd", "enable-write", "enable-search"])
 $("browse-tunnel").addEventListener("click", async () => {
   const selected = await browse($("tunnel-cwd").value);
   if (!selected) return;
-  const root = matchingWorkspace(
-    selected,
-    [$("tunnel-root").value].filter(Boolean),
-    state.platform,
-  ) ?? matchingWorkspace(selected, state.workspaces, state.platform);
+  const root =
+    matchingWorkspace(selected, [$("tunnel-root").value].filter(Boolean), state.platform) ??
+    matchingWorkspace(selected, state.workspaces, state.platform);
   if (!root) {
     toast(T("Çalışma dizini yetkili proje köklerinden birinin içinde olmalı"), "error");
     return;

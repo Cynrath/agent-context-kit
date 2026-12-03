@@ -237,9 +237,10 @@ function loadPanelInSandbox(): {
     "(branches, current) => { productBranchList = branches; currentProductBranch = current; branchListLoaded = true; branchListLoading = false; }",
     ctx,
   ) as (branches: string[], current: string) => void;
-  const renderProfile = vm.runInContext("(snapshot) => { state = snapshot; renderProfile(); }", ctx) as (
-    snapshot: Record<string, unknown>,
-  ) => void;
+  const renderProfile = vm.runInContext(
+    "(snapshot) => { state = snapshot; renderProfile(); }",
+    ctx,
+  ) as (snapshot: Record<string, unknown>) => void;
   return { hook, byId, keyHandlers, timers, region, renderProduct, setBranches, renderProfile };
 }
 
@@ -263,9 +264,9 @@ describe("Phase-1 panel simplification: transient toast + single-connect", () =>
     expect(byId.get("connect")?.disabled).toBe(false);
     renderProfile({
       ...snapshot,
-      tunnelProfile: { profile: "local-readonly", root: other, cwd: other + "/src" },
+      tunnelProfile: { profile: "local-readonly", root: other, cwd: `${other}/src` },
     });
-    expect(byId.get("tunnel-cwd")?.value).toBe(other + "/src");
+    expect(byId.get("tunnel-cwd")?.value).toBe(`${other}/src`);
     renderProfile({ ...snapshot, startDirValid: false, tunnelProfileValid: false });
     expect(byId.get("tunnel-root")?.value).toBe("");
   });
@@ -275,7 +276,9 @@ describe("Phase-1 panel simplification: transient toast + single-connect", () =>
     const roots = ["C:\\fixture\\first", "C:\\fixture\\second"];
     expect(hook.matchingWorkspace("c:\\fixture\\SECOND\\src", roots, "win32")).toBe(roots[1]);
     expect(hook.matchingWorkspace("C:\\fixture\\second-other", roots, "win32")).toBeNull();
-    expect(hook.matchingWorkspace("/fixture/one/sub", ["/fixture/one"], "linux")).toBe("/fixture/one");
+    expect(hook.matchingWorkspace("/fixture/one/sub", ["/fixture/one"], "linux")).toBe(
+      "/fixture/one",
+    );
     expect(hook.matchingWorkspace("/fixture/ONE", ["/fixture/one"], "linux")).toBeNull();
   });
 
