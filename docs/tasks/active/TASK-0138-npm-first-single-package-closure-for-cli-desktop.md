@@ -1,7 +1,7 @@
 ---
 id: "TASK-0138"
 title: "npm-first single-package closure for CLI Desktop MCP document tools"
-status: pending
+status: active
 schemaVersion: 2
 dependencies:
   []
@@ -186,3 +186,48 @@ Round-02 inventory 2026-12-03 (HEAD `c4078d6`, read-only, no mutation):
   MANUAL Marketplace gate before npm (OIDC), then GitHub Release;
   parity verified 0.5.5 = 0.5.5, publisher `Cynrath`, ext
   `ackit-vscode`. No tag/publish attempted.
+
+Implementation landed (HEAD + working tree; Windows 11 x64,
+Node 26.14.0, pnpm 11.22.0; no force, no gate weakened):
+- `scripts/vendor-workspaces.mjs` (new, runs in `prepack`): copies the
+  built workspace trees into `dist/vendor/<name>/{dist,assets,native,
+  tray,notices,licenses}` preserving intra-package relative layout
+  (fonts, locales, panel assets, C# sources all resolve untouched) and
+  rewrites only cross-package bare specifiers to relative paths
+  (18 files; deterministic — re-runs produce byte-identical trees).
+  Native `*.exe` are never shipped; `prepare` rebuilds them on the
+  consumer machine from the shipped sources (digest-pinned).
+  `package.json` is NOT rewritten by the script: the root manifest
+  permanently declares the 8 workspace prod deps (`@audio/decode-mp3`,
+  `@pdf-lib/fontkit`, `docx`, `exceljs`, `pdf-lib`, `pizzip`,
+  `pptxgenjs`, `unpdf`) with identical ranges (asserted every pack;
+  `zod` was already a root dep; `workspace:*` remains dev-only and is
+  asserted absent from packed sections).
+- `scripts/clean-dist.mjs` (new, first prepack step): deletes tsc-owned
+  outputs (`.js`/`.d.ts`/`.js.map`/`.tsbuildinfo`) under the three dist
+  dirs. Reason found while implementing: tsc never deletes stale
+  outputs — a removed `src/cli/commands/update.ts` (now `update/`)
+  left a dead `dist/.../update.js` that would have shipped in the
+  tarball. Verified gone after clean+build.
+- `prepack` is now clean → build → gen:schemas → vendor. `pnpm test`
+  unchanged (full suite, CI gate); new `test:unit` (76 files, 47 s,
+  was 252 s) / `test:heavy` split is selection-only, timeouts/workers
+  (maxWorkers 2) and coverage untouched.
+- `scripts/isolated-package.mjs` packs the two new scripts into the
+  isolated export (else its `pnpm pack` prepack would fail).
+- `scripts/package-smoke.mjs` extended (AC-002/AC-003/AC-004 evidence):
+  installed-tree closure assertions (vendor entries, fonts+OFL,
+  notices, C# sources, locales; no `node_modules/@cynrath`, no
+  `workspace:` in the installed manifest, all 8 prod deps, no shipped
+  `.exe`); installed `ackit desktop status` (vendored module resolves,
+  exit 0, isolated state dirs); installed-MCP discovery (45 tools incl.
+  all 7 typed doc tools + schemas) + `write/read` xlsx, `write/edit`
+  docx, `write` pdf (pages ≥ 1), `write/read` pptx through the installed
+  server + installed SDK with an auto-approving broker harness;
+  reinstall preserves task state; corrupted entry fails; uninstall +
+  fresh install restores byte-identical entry + version.
+- Full `pnpm smoke:package` run: PASS —
+  `package smoke OK — cynrath-agent-context-kit-0.5.5.tgz (v0.5.5)`.
+  `pnpm lint` + `format:check` clean, `git diff --check` clean.
+  Task stays active: V3 demo set via installed MCP + final full gate
+  remain; no push (acceptance pending), no publish.

@@ -43,6 +43,8 @@ export function packIsolatedProject(repoRoot, work) {
     "packages/desktop",
     "extensions/vscode/package.json",
     "scripts/generate-schemas.mjs",
+    "scripts/clean-dist.mjs",
+    "scripts/vendor-workspaces.mjs",
     "README.md",
     "CHANGELOG.md",
     "LICENSE",
