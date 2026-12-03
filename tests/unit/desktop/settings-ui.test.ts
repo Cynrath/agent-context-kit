@@ -163,7 +163,19 @@ describe("ackit desktop native settings UI", () => {
       if (auto === true) break;
     }
     expect(auto).toBe(true);
-    const reloaded = await loadRules(localEnv);
+    // Rules persist after autoUpdate in the same async close handler; poll
+    // with a bound like above instead of a single racy read (CI ubuntu
+    // failed here with rules still unwritten while autoUpdate was set).
+    let reloaded: { pattern?: string }[] = [];
+    for (let i = 0; i < 40; i++) {
+      await tick();
+      try {
+        reloaded = await loadRules(localEnv);
+      } catch {
+        reloaded = [];
+      }
+      if (reloaded.length === 1) break;
+    }
     expect(reloaded).toHaveLength(1);
     expect(reloaded[0]?.pattern).toBe("git status");
     expect(reports.join("\n")).toMatch(/kaydedildi|saved|gespeichert/i);

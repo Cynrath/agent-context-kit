@@ -238,6 +238,12 @@ Round-07 (2026-12-02, HEAD 82b1a52 + working tree; status stays pending until AC
   backoff for loaded-runner contention; handoff determinism test isolated to
   a fresh repo + explicit 120s budget (was shared-root accumulation timing
   out at 68s under full-suite load; failure was timeout, not assertion).
+- CI result `47068368489` (HEAD `81cfd75`): macOS + ubuntu + Windows
+  node-24 fully green (tray soak passed; consumer-install hook fixed);
+  single red is `settings-ui` ASCII test on ubuntu/node-22 only — the same
+  async-close race class one level deeper: the test polled `autoUpdate` but
+  read the rules list too early (`saveRules` runs after autoUpdate persist
+  in the same close handler). Fixed the same way (bounded rules poll).
 - Open: full A→B→A + failed-B recovery as an automated integration test on
   isolated state (manual real-boot proof above is not the automated gate);
   Development guard stays (no bypass); exact-head CI re-run pending; no
