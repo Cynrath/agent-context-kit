@@ -143,3 +143,17 @@ Node 26.14.0, pnpm 11.22.0):
   green (PPTX create/read/edit round-trips, bounds/malformed/sensitive
   negatives, 45-tool mapping intact). No code changes; task stays pending
   (TASK-0135 holds the active slot) — no force-complete.
+
+  Live acceptance FAILED 2026-12-03 (release-blocking, recorded without
+  rewriting history): real PowerPoint open of
+  `examples/ackit-product-overview.pptx` raised a repair warning. Same file
+  reads as ZIP but contains only 5 parts (`[Content_Types].xml`,
+  `_rels/.rels`, `ppt/presentation.xml`,
+  `ppt/_rels/presentation.xml.rels`, `ppt/slides/slide1.xml`); independent
+  python-pptx read gave canvas width/height None and 0 slide masters;
+  `ppt/presentation.xml` is `p:sldIdLst`-only; `slide1.xml` shapes carry
+  empty `p:spPr` and empty `a:bodyPr` with no master/layout/theme/size/
+  positions. ZIP-openable and own-outline round-trip do NOT prove Office
+  compatibility. Verdict NO-GO for merge; superseding fix is tracked in
+  TASK-0137 (new mature-producer engines + approval/read hardening). This
+  task keeps its minimal-contract evidence verbatim; no scope rewrite here.
