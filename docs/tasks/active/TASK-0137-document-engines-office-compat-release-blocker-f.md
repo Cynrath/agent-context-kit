@@ -236,3 +236,43 @@ master/layout/theme/size, `p:sldIdLst`-only presentation, empty
 masters. TASK-0135 holds the single active slot; this task stays pending
 until that slot frees — no force-complete. Next: populate TASK-0134
 failed-acceptance note, commit this plan alone, then implement.
+
+Implementation landed 2026-12-03 (uncommitted tree on top of plan commit
+`8728679`, Windows 11 x64, Node 26.14.0, pnpm 11.22.0):
+- Deps (real pnpm, lockfile updated): `pptxgenjs@4.0.1`, `docx@9.16.2`,
+  `@pdf-lib/fontkit@1.1.1` (all MIT); `exceljs@4.4.0` kept; Noto Sans
+  Regular/Bold TTFs vendored under `packages/local-tools/assets/fonts/`
+  (OFL-1.1, `assets/fonts/OFL.txt`) and shipped via `files`.
+- Engines: `pptx.ts` creates real 16:9 decks via PptxGenJS (size/masters/
+  layouts/themes/valid rels, typed bounded bullets/columns/cards/tables/
+  sections/flows with continuation pagination, never silent clipping) —
+  `createPptx` is now async; PizZip stays for outline/controlled edit.
+  `docx.ts` creates via `docx` (real Title/Heading1-2/Normal styles, A4
+  pgSz/margins, header/footer with page numbers, lists, headed tables) —
+  `createDocx` is now async; controlled header/footer-exhaustive edit kept.
+  `xlsx.ts` keeps ExcelJS with professional styling (header fills, banded
+  rows, bounded widths, wrap, freeze/filter, typed style options, safe
+  number formats, no hidden formulas/charts). `pdf.ts` is a real layout
+  engine (A4, measure-based wrapping, headings/bullets/tables with page
+  splits, header/footer with page numbers, embedded Noto Sans + bold via
+  fontkit, real metadata, no `slice` loss).
+- Wiring: `managed-documents.ts`/`managed-fileops.ts` updated for async
+  creators; `ackit_doc_read` now uses the single managed read contract
+  (`approvedPath` + digest + `filePolicy` authorize-read + TOCTOU recheck +
+  bounded reads) in parity with connected `read_file`; stale
+  minimal-package wording refreshed in code + `docs/reference/mcp.md` +
+  `docs/security/managed-tool-mapping.md`.
+- Approval: `core.ts authorize()` offers `session`/`15m`/`1h`/`24h` only
+  for eligible managed-tunnel `READ FILE`/`LIST DIRECTORY`; all other
+  actions get `deny`/`once`, and an ineligible timed/session decision fails
+  closed before touching grant env state (rollback on revalidation miss).
+- Evidence (focused): `documents.test.ts` 9/9 (incl. new rich/Turkish/
+  styling/validator test), `managed-documents.test.ts` 3/3,
+  `policy-core.test.ts` 14/14; `pnpm build` clean; `pnpm lint` +
+  `format:check` clean. Independent OS-level check on disposable scratch
+  files (outside the repo): PPTX expands to 24 `ppt/` parts incl.
+  slideMasters/slideLayouts/theme/slides with
+  `<p:sldSz cx="12188952" cy="6858000"/>` (13.33x7.5in 16:9);
+  DOCX carries `styles.xml` (Normal/Title/Heading1-6),
+  `<w:pgSz w:w="11906" w:h="16838"/>` A4 with 1440 margins, header/footer.
+  Full `pnpm test` running to confirm no regress across 1264+ tests.

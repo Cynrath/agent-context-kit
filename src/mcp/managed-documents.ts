@@ -101,35 +101,49 @@ export async function registerManagedDocumentTools(
     async (args) => {
       try {
         const lower = args.path.toLowerCase();
+        const core = await tools.LocalCore.open(scopedEnv(root, env));
+        // Single managed read contract (parity with connected read_file):
+        // canonical root, approved path, digest, authorize-read, TOCTOU
+        // recheck, then bounded reads. No direct safePath-only reads.
+        const target = await core.approvedPath(args.path);
+        const digest = await core.digest(target);
+        const authorized = (await tools.filePolicy(core, {
+          op: "authorize-read",
+          name: "read_file",
+          arguments: { path: args.path },
+        })) as string[];
+        if (
+          !authorized[0] ||
+          !tools.equal(authorized[0], target) ||
+          (await core.digest(target)) !== digest
+        ) {
+          return fail("POLICY_DENIED", "File changed after authorization");
+        }
         if (lower.endsWith(".txt") || lower.endsWith(".md")) {
-          const core = await tools.LocalCore.open(scopedEnv(root, env));
-          const p = await core.safePath(args.path, { absolute: true });
-          return ok({ kind: "text", path: args.path, text: await core.readText(p) });
+          return ok({ kind: "text", path: args.path, text: await core.readText(target) });
         }
         if (lower.endsWith(".xlsx")) {
-          const core = await tools.LocalCore.open(scopedEnv(root, env));
-          const p = await core.safePath(args.path, { absolute: true });
-          const book = await tools.readWorkbook(p);
+          const book = await tools.readWorkbook(target);
           return ok({ kind: "xlsx", path: args.path, ...book });
         }
         if (lower.endsWith(".docx")) {
-          const core = await tools.LocalCore.open(scopedEnv(root, env));
-          const p = await core.safePath(args.path, { absolute: true });
-          const { readFile } = await import("node:fs/promises");
-          return ok({ kind: "docx", path: args.path, ...tools.outlineDocx(await readFile(p)) });
+          return ok({
+            kind: "docx",
+            path: args.path,
+            ...tools.outlineDocx(await tools.boundedBytes(target, tools.MAX_DOC)),
+          });
         }
         if (lower.endsWith(".pdf")) {
-          const core = await tools.LocalCore.open(scopedEnv(root, env));
-          const p = await core.safePath(args.path, { absolute: true });
-          const meta = await tools.readPdfMeta(p);
-          const text = await tools.extractPdfText(p);
+          const meta = await tools.readPdfMeta(target);
+          const text = await tools.extractPdfText(target);
           return ok({ kind: "pdf", path: args.path, ...meta, text: text.text });
         }
         if (lower.endsWith(".pptx")) {
-          const core = await tools.LocalCore.open(scopedEnv(root, env));
-          const p = await core.safePath(args.path, { absolute: true });
-          const { readFile } = await import("node:fs/promises");
-          return ok({ kind: "pptx", path: args.path, ...tools.outlinePptx(await readFile(p)) });
+          return ok({
+            kind: "pptx",
+            path: args.path,
+            ...tools.outlinePptx(await tools.boundedBytes(target, tools.MAX_DOC)),
+          });
         }
         return fail("UNSUPPORTED_DOCUMENT", "Use a .txt, .xlsx, .docx, .pdf or .pptx path.");
       } catch (error) {
@@ -180,7 +194,7 @@ export async function registerManagedDocumentTools(
     async (args) => {
       try {
         const core = await tools.LocalCore.open(scopedEnv(root, env));
-        const content = tools.createDocx({
+        const content = await tools.createDocx({
           title: args.title,
           heading: args.heading,
           paragraphs: args.paragraphs,
@@ -248,7 +262,7 @@ export async function registerManagedDocumentTools(
 
   registry.tool(
     "ackit_doc_write_pptx",
-    "Create a PPTX presentation with approval (fictional data only; minimal package without masters/layouts/themes/media)",
+    "Create a PPTX presentation with approval (fictional data only; real 16:9 Office-compatible package)",
     {
       path: z.string().max(1024),
       title: z.string().min(1).max(200),
@@ -261,7 +275,7 @@ export async function registerManagedDocumentTools(
     async (args) => {
       try {
         const core = await tools.LocalCore.open(scopedEnv(root, env));
-        const content = tools.createPptx({ title: args.title, slides: args.slides });
+        const content = await tools.createPptx({ title: args.title, slides: args.slides });
         return ok(await tools.writePptxGated(core, args.path, content, args.expectedSha256));
       } catch (error) {
         return fail(

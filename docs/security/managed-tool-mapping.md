@@ -18,9 +18,19 @@ process over real stdio (`ACKIT_ROOT` + managed env) lists **43 tools** and
 lists the 22 project tools (existing `stdio-smoke` suite).
 Round-04 (2026-12-02): PPTX capability added (`ackit_doc_write_pptx`,
 `ackit_doc_edit_pptx`; `ackit_doc_read`/`write_file`/`edit_block`/`read_file`
-handle `.pptx`) — managed profile now lists **45 tools**. Minimal
-presentation packages only (title/bullet text shapes; masters, layouts,
-themes, media, notes, embeddings unsupported by explicit error).
+handle `.pptx`) — managed profile now lists **45 tools**. TASK-0137
+(2026-12-03): creation moved to the mature `pptxgenjs` producer — real 16:9
+Office-compatible packages (slide size, masters, layouts, themes, valid
+relationships, measured text/shape/table layouts, typed bounded bullets,
+columns, cards, tables, sections and flow steps with pagination instead of
+silent clipping). Rich DOCX creation via `docx` (real styles, A4
+section/page size, header/footer with page numbers, lists, headed tables);
+XLSX keeps `exceljs` with professional styling (header fills, banded rows,
+bounded widths, freeze/filter); PDF keeps `pdf-lib` with vendored Unicode
+fonts embedded via `@pdf-lib/fontkit` (no slice loss, real layout/header/
+footer/page numbers). Typed and connected reads share one authorize-read
+contract; timed/session grant choices are offered only for eligible
+managed-tunnel reads.
 
 ## Retained with permission gating (16 full, 2 partial)
 
@@ -30,7 +40,7 @@ themes, media, notes, embeddings unsupported by explicit error).
 | `read_multiple_files` | `ackit_fs_read_many` | max 16 files, same gates |
 | `write_file` (text) | `ackit_text_write` | expected SHA-256 digest, atomic staging, original preserved on failure |
 | `write_file` (docx/xlsx) | `ackit_doc_write_docx`, `ackit_doc_write_xlsx` | format-specific integrity re-open before publication |
-| `write_file` (pptx) | `ackit_doc_write_pptx` | minimal package (title/bullets); masters/layouts/themes/media unsupported by explicit error |
+| `write_file` (pptx) | `ackit_doc_write_pptx` | real 16:9 package (masters/layouts/themes/size, typed bounded layouts); media/embeddings unsupported by explicit error |
 | `write_pdf` | `ackit_doc_write_pdf` | self-contained `pdf-lib` output only; no Chromium/`md-to-pdf` renderer download by design (ADR-0036) |
 | `create_directory` | `ackit_fs_mkdir` | parent must exist; `examples/` reserved for flat fixtures |
 | `list_directory` | `ackit_fs_list` | paginated, cost-budgeted, approval-bound even for reads |

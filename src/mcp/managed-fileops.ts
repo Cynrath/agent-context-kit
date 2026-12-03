@@ -153,7 +153,11 @@ export async function registerManagedFileTools(
               if (lines.length > 200 || lines.some((line) => line.length > 2000)) {
                 return fail("INVALID_ARGUMENT", "Document exceeds paragraph limits");
               }
-              const bytes = tools.createDocx({ title, heading: "Content", paragraphs: lines });
+              const bytes = await tools.createDocx({
+                title,
+                heading: "Content",
+                paragraphs: lines,
+              });
               return ok(await tools.writeDocxGated(core, args.path, bytes, digest));
             }
             if (lower.endsWith(".pptx")) {
@@ -164,7 +168,7 @@ export async function registerManagedFileTools(
               if (lines.length > 200 || lines.some((line) => line.length > 2000)) {
                 return fail("INVALID_ARGUMENT", "Presentation exceeds slide limits");
               }
-              const bytes = tools.createPptx({ title, slides: [lines] });
+              const bytes = await tools.createPptx({ title, slides: [lines] });
               return ok(await tools.writePptxGated(core, args.path, bytes, digest));
             }
             const raw: unknown = JSON.parse(args.content);

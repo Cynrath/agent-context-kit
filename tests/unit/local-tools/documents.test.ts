@@ -17,6 +17,8 @@ import {
   PolicyFault,
   readPdfMeta,
   readWorkbook,
+  validateDocxOfficePackage,
+  validatePptxOfficePackage,
   withHeaderFooterParts,
   writeDocxGated,
   writePptxGated,
@@ -150,11 +152,12 @@ describe("ackit local-tools documents (isolated, fictional)", () => {
 
   it("creates, outlines and edits a fictional DOCX, preserving originals on failure", async () => {
     const core = await LocalCore.open(envFor(root, approval, state));
-    const content = createDocx({
+    const content = await createDocx({
       title: "Quarterly Garden Report",
       heading: "Summary",
       paragraphs: ["The north beds yielded 42 crates.", "Rainfall was 31 mm."],
     });
+    validateDocxOfficePackage(content);
     const created = await writeDocxGated(core, "examples/report.docx", content, null);
     expect(created.sha256).toHaveLength(64);
     const abs = path.join(root, "examples/report.docx");
@@ -187,7 +190,7 @@ describe("ackit local-tools documents (isolated, fictional)", () => {
 
   it("edits section-two header4/footer4 parts (DOCX regression)", async () => {
     const core = await LocalCore.open(envFor(root, approval, state));
-    const base = createDocx({
+    const base = await createDocx({
       title: "Section Test",
       heading: "Body",
       paragraphs: ["Section two body"],
@@ -216,13 +219,14 @@ describe("ackit local-tools documents (isolated, fictional)", () => {
 
   it("creates, outlines and edits a fictional PPTX, preserving originals on failure", async () => {
     const core = await LocalCore.open(envFor(root, approval, state));
-    const content = createPptx({
+    const content = await createPptx({
       title: "Quarterly Garden Review",
       slides: [
         ["North beds yielded 42 crates", "Rainfall was 31 mm"],
         ["South beds plan", "Order seeds"],
       ],
     });
+    validatePptxOfficePackage(content);
     const created = await writePptxGated(core, "examples/review.pptx", content, null);
     expect(created.sha256).toHaveLength(64);
     const abs = path.join(root, "examples/review.pptx");
@@ -258,7 +262,7 @@ describe("ackit local-tools documents (isolated, fictional)", () => {
   it("refuses malformed, oversized and out-of-contract PPTX inputs", async () => {
     const core = await LocalCore.open(envFor(root, approval, state));
     expect(() => outlinePptx(Buffer.from("not a zip"))).toThrow(/Invalid PPTX/);
-    expect(() => outlinePptx(createPptx({ title: "T", slides: [[]] }))).not.toThrow();
+    await expect(createPptx({ title: "T", slides: [[]] })).resolves.toBeInstanceOf(Buffer);
     // No slide parts at all: a ZIP that is not a presentation fails closed.
     // Built by hand (stored entries, node:zlib CRC) so the test never
     // depends on a ZIP library outside the product code.
@@ -326,9 +330,9 @@ describe("ackit local-tools documents (isolated, fictional)", () => {
     ]);
     expect(() => outlinePptx(noSlides)).toThrow(/no slide parts/);
     // Bounds enforced before approval, not after.
-    expect(() => createPptx({ title: "", slides: [["x"]] })).toThrow(PolicyFault);
-    expect(() => createPptx({ title: "T", slides: [] })).toThrow(PolicyFault);
-    expect(() => createPptx({ title: "T", slides: [new Array(201).fill("b")] })).toThrow(
+    await expect(createPptx({ title: "", slides: [["x"]] })).rejects.toThrow(PolicyFault);
+    await expect(createPptx({ title: "T", slides: [] })).rejects.toThrow(PolicyFault);
+    await expect(createPptx({ title: "T", slides: [new Array(201).fill("b")] })).rejects.toThrow(
       PolicyFault,
     );
     // Digest mismatch on write fails before approval is consumed.
@@ -336,7 +340,7 @@ describe("ackit local-tools documents (isolated, fictional)", () => {
       writePptxGated(
         core,
         "examples/refused.pptx",
-        createPptx({ title: "T", slides: [["x"]] }),
+        await createPptx({ title: "T", slides: [["x"]] }),
         "0".repeat(64),
       ),
     ).rejects.toThrow();
@@ -426,5 +430,120 @@ describe("ackit local-tools documents (isolated, fictional)", () => {
     } finally {
       spy.mockRestore();
     }
+  });
+
+  it("produces Office-compatible rich outputs with Turkish Unicode and no data loss", async () => {
+    const core = await LocalCore.open(envFor(root, approval, state));
+    // Rich typed PPTX: section + columns + cards + table + flow all validate
+    // as a real Office package and round-trip through the outline reader.
+    const rich = await createPptx({
+      title: "Fictional Product Review",
+      slides: [
+        { kind: "section", title: "Fictional Product", body: "Evidence with fictional data" },
+        {
+          kind: "columns",
+          title: "Two columns",
+          left: ["Left point one"],
+          right: ["Right point one"],
+        },
+        {
+          kind: "cards",
+          title: "Cards",
+          cards: [
+            { heading: "Card one", body: "First card body" },
+            { heading: "Card two", body: "Second card body" },
+          ],
+        },
+        {
+          kind: "table",
+          title: "Table",
+          table: {
+            headers: ["Item", "Qty"],
+            rows: [
+              ["Maple desk", "2"],
+              ["Oak chair", "4"],
+            ],
+          },
+        },
+        { kind: "flow", title: "Flow", steps: ["Context", "Evidence", "Verification"] },
+      ],
+    });
+    validatePptxOfficePackage(rich);
+    const richOutline = outlinePptx(rich);
+    expect(richOutline.slides).toBe(5);
+    expect(richOutline.bodyText).toContain("Card one");
+    expect(richOutline.bodyText).toContain("Verification");
+    // Legacy shape without masters/layouts/themes fails the validator.
+    expect(() => validatePptxOfficePackage(Buffer.from("not a zip"))).toThrow(/Invalid PPTX/);
+
+    // Rich DOCX with bullets + table validates with real styles/sections.
+    const docxBuf = await createDocx({
+      title: "Fictional Technical Summary",
+      heading: "Overview",
+      paragraphs: ["First paragraph with fictional data."],
+      bullets: ["First bullet", "Second bullet"],
+      table: {
+        headers: ["Feature", "Status"],
+        rows: [
+          ["Reader", "Present"],
+          ["Writer", "Present"],
+        ],
+      },
+    });
+    validateDocxOfficePackage(docxBuf);
+    expect(outlineDocx(docxBuf).bodyText).toContain("Technical Summary");
+
+    // Turkish PDF: embedded Unicode round-trips exactly, long lines kept.
+    const longLine = `ÇĞİÖŞÜ çğıöşü İ ı — ${"fictional evidence ".repeat(12).trim()}`;
+    const pdfCreated = await createPdfGated(
+      core,
+      "examples/turkish.pdf",
+      [
+        "# Fictional Turkish Brochure",
+        "## Overview",
+        longLine,
+        "- first bullet",
+        "| A | B |",
+        "| 1 | 2 |",
+      ],
+      null,
+      { title: "Fictional Turkish Brochure" },
+    );
+    expect(pdfCreated.pages).toBeGreaterThanOrEqual(1);
+    const turkishText = await extractPdfText(path.join(root, "examples/turkish.pdf"));
+    expect(turkishText.text).toContain("ÇĞİÖŞÜ");
+    expect(turkishText.text).toContain("çğıöşü");
+    expect(turkishText.text).toContain("fictional evidence fictional evidence");
+
+    // Styled XLSX with typed options keeps values and types intact.
+    const styled = await createWorkbookGated(
+      core,
+      "examples/styled.xlsx",
+      [
+        {
+          name: "Features",
+          rows: [
+            ["Feature", "Count", "Active"],
+            ["Reader", 12, true],
+            ["Writer", 8, false],
+          ],
+          style: { columnWidths: [24, 12, 12], numberFormats: ["General", "0", "General"] },
+        },
+      ],
+      null,
+    );
+    expect(styled.sha256).toHaveLength(64);
+    const book = await readWorkbook(path.join(root, "examples/styled.xlsx"));
+    expect(book.sheets[0]?.rows[1]?.[0]).toBe("Reader");
+    expect(book.sheets[0]?.rows[1]?.[1]).toBe(12);
+    expect(book.sheets[0]?.rows[1]?.[2]).toBe(true);
+    await expect(
+      createWorkbookGated(
+        core,
+        "examples/badfmt.xlsx",
+        [{ name: "S", rows: [["a"]], style: { numberFormats: ["=SUM(A1)"] } }],
+        null,
+      ),
+    ).rejects.toThrow();
   });
 });

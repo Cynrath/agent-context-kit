@@ -99,7 +99,7 @@ the root install downloads no browser and compiles no native code.
 | `ackit_text_read`, `ackit_text_write` | UTF-8 read; digest-bound write with atomic staging (original preserved on failure) |
 | `ackit_doc_read` | Outline/metadata for txt/xlsx/docx/pdf/pptx |
 | `ackit_doc_write_xlsx`, `ackit_doc_write_docx`, `ackit_doc_write_pdf` | Create with integrity re-open before publication (`pdf-lib` only, no renderer download) |
-| `ackit_doc_write_pptx` | Create a minimal presentation (title/bullet text shapes; no masters/layouts/themes/media) with the same approval/digest/atomicity contract |
+| `ackit_doc_write_pptx` | Create a real 16:9 Office-compatible presentation (slide size, masters/layouts/themes, measured text/shape/table layouts) with the same approval/digest/atomicity contract |
 | `ackit_doc_edit_docx` | Edit body and every header/footer part |
 | `ackit_doc_edit_pptx` | Edit slide text across every slide part (numeric order) |
 | `ackit_fs_list`, `ackit_fs_read_many` | Approval-bound listing (paginated) and up-to-16-file reads |

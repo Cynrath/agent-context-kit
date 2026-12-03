@@ -728,16 +728,28 @@ export class LocalCore {
     // (workspace, categories, session, path identity). They can only be
     // created here — from a verified native/broker decision — or via the
     // explicit tunnel/panel opt-in; MCP tool arguments can never set them.
-    const choice = await this.consent("operation", action, p, preview, [
-      "deny",
-      "once",
-      "session",
-      "15m",
-      "1h",
-      "24h",
-    ]);
+    //
+    // TASK-0137 hardening: timed/session choices are offered ONLY for
+    // genuinely eligible managed-tunnel reads (READ FILE / LIST DIRECTORY
+    // via readGrantKind). Write/edit/search/process prompts offer deny/once
+    // only, and an ineligible timed/session decision never mutates grant
+    // state first (fail closed before touching env).
+    const eligible =
+      (action === "READ FILE" || action === "LIST DIRECTORY") &&
+      this.env["ACKIT_LOCAL_MANAGED"] === "1" &&
+      this.env["ACKIT_LOCAL_TUNNEL_SESSION"] === "1";
+    const choice = await this.consent(
+      "operation",
+      action,
+      p,
+      preview,
+      eligible ? ["deny", "once", "session", "15m", "1h", "24h"] : ["deny", "once"],
+    );
     if (choice === "session" || choice === "15m" || choice === "1h" || choice === "24h") {
-      if (this.env["ACKIT_LOCAL_MANAGED"] !== "1") denied();
+      if (!eligible || this.env["ACKIT_LOCAL_MANAGED"] !== "1") {
+        await this.audit(action, target, "denied");
+        denied();
+      }
       await this.requireSession();
       if (choice === "session") {
         this.env["ACKIT_LOCAL_AUTO_READ_SESSION"] = "1";
@@ -755,7 +767,11 @@ export class LocalCore {
           ? "explicit session read grant"
           : "explicit expiring session read grant",
       );
-      if ((await this.readGrantKind(action, p)) === null) denied();
+      if ((await this.readGrantKind(action, p)) === null) {
+        delete this.env["ACKIT_LOCAL_AUTO_READ_SESSION"];
+        delete this.env["ACKIT_LOCAL_AUTO_READ_UNTIL"];
+        denied();
+      }
       return;
     }
     if (choice !== "once") {
