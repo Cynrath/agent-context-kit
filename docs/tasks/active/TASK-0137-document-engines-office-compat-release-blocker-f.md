@@ -405,3 +405,9 @@ the owner's cleanup commit; no local push was made by this session):
       must show `Bekliyor` and use real typed formats (all v2 cells
       are General; no currency/date/percentage, no booleans/dates).
       Freeze panes + autoFilter present on all 3 sheets (keep).
+  - Round-05 full gate 2026-12-03 (HEAD `ba9ae46`, Windows 11 x64,
+    Node 26.14.0, pnpm 11.22.0, single run, no retry): `pnpm test`
+    186/186 files, 1271 passed, 5 skipped, 0 failed (410 s). The
+    `lifecycle.test.ts` resident-restart case that flaked on CI
+    (`windows/node-22`) passes locally — timing-sensitive, not a
+    deterministic regression from this round's document-only diff.
