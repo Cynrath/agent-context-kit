@@ -208,6 +208,19 @@ Round-07 (2026-12-02, HEAD 82b1a52 + working tree; status stays pending until AC
   tree exceeded the 10 s hook budget under parallel load — now an explicit
   60 s hook timeout (assertions unchanged). Bonus catch: the file edit had
   dropped the ps1 UTF-8 BOM and the BOM test failed locally before push.
+- CI result `47064371644` (HEAD `fbca074`, includes the above): macOS fully
+  green on both Node versions (canonicalization fix verified cross-platform);
+  ubuntu green; only Windows fails — tray soak + consumer-install hook.
+  Tray diagnostic paid off: timeout report shows no pre-ready output at all
+  (`tray-boot` marker absent) while `-ValidateOnly`/`-TestDispatch` (same
+  script through menu creation) pass on the same runners, so the hang is in
+  helper startup before the message loop on headless CI sessions, not in
+  publication or in a marginally-slow start. `consumer-install` body passed
+  again (only cleanup exceeded the budget). Follow-up in this tree:
+  repo-precedent global `hookTimeout: 120000` restored in
+  `vitest.config.ts` (TASK-0092 used the same value for the same heavy-IO
+  flake class; per-hook explicit timeouts still apply first), tray-boot
+  marker kept, BOM preserved (`git diff` shows +6 lines only).
 - CI blockers fixed at root cause (TASK-0133 AC-004 scope): settings-ui
   per-call env-aware `ui` (was global cached `systemUi`, hence TR passes
   locally / EN fails on CI) + `asciiJson` shared for snapshot/responses/
