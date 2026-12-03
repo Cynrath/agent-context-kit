@@ -231,3 +231,30 @@ Node 26.14.0, pnpm 11.22.0; no force, no gate weakened):
   `pnpm lint` + `format:check` clean, `git diff --check` clean.
   Task stays active: V3 demo set via installed MCP + final full gate
   remain; no push (acceptance pending), no publish.
+
+Round-02 evidence (same HEAD line; Windows 11 x64, Node 26.14.0):
+- V3 acceptance set built ONLY through the installed npm-tarball MCP
+  (temp-prefix install of `cynrath-agent-context-kit-0.5.5.tgz`,
+  1.6 MB): 7-slide PPTX (section/bullets/columns/cards/flow/table/
+  kurulum, demo palette, fixed card paragraphs), 2-page Turkish PDF
+  (Noto Sans embedded, 83 subsets, header repeat), 36-paragraph DOCX
+  with styles/header/footer/table + one truthful post-verification
+  edit, 3-sheet XLSX (typed numbers/strings/booleans, integer/date
+  formats, `Bekliyor` everywhere, zero `1267`, zero formulas),
+  MD + TXT. Independent verification 25/25 green
+  (OOXML parts/master/layout/theme/16:9, no shape overlaps, Unicode
+  extraction, styles preservation, sheet types). Files live outside
+  the repo (machine-local acceptance dir); v2 fixtures untouched.
+- Final full gate on the implementation tree: `pnpm test` 186/186
+  files, 1289 passed, 5 skipped, 0 failed (480 s). `pnpm typecheck`
+  0, `pnpm build` clean, `pnpm lint` + `format:check` clean,
+  `git diff --check` clean, `task doctor` integrity OK.
+- `pnpm smoke:package` PASS again after the final tree (isolated
+  export + clean build + vendor closure + temp-prefix install + MCP
+  discovery/write/read/edit + Desktop entrypoint + reinstall/state-
+  preservation + corruption recovery):
+  `package smoke OK — cynrath-agent-context-kit-0.5.5.tgz (v0.5.5)`.
+- Remaining external gates (no user action yet): real Office opens +
+  visual acceptance of the v3 set, single bulk push, exact-head CI +
+  Dogfood, controlled merge/release (tag-gated, Marketplace manual
+  gate), Pages/profile/Docs7 publication (TASK-0139 plan ready).
