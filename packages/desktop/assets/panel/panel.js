@@ -13,6 +13,10 @@ let branchListLoading = false;
 let branchListRemoteFailed = false;
 let branchOptionsKey = "";
 const extra = {
+  "Çalışma dizini yetkili proje köklerinden birinin içinde olmalı": [
+    "The working directory must be inside an authorized project root",
+    "Das Arbeitsverzeichnis muss innerhalb eines autorisierten Projektordners liegen",
+  ],
   "Tünel işlemi": ["Tunnel process", "Tunnelprozess"],
   "Yerel işlem hazır": ["Local process ready", "Lokaler Prozess bereit"],
   Başlatılıyor: ["Starting", "Wird gestartet"],
@@ -917,15 +921,29 @@ function moveWorkspace(index, delta) {
   // before applying any workspace change.
   void patch({ workspaces: roots, expectedWorkspaces: state.workspaces });
 }
+// The server validates startDir against the existing ordered access list.
 function renderProfile() {
-  const profile = state.tunnelProfileValid ? state.tunnelProfile : null;
+  const stored = state.tunnelProfile;
+  const profile = state.tunnelProfileValid ? stored : null;
   $("profile").value = profile?.profile ?? "local-readonly";
-  const root = profile?.root ?? "";
+  const root = profile?.root || (state.startDirValid ? state.startDir : "") || "";
   const roots = Array.from(new Set([...state.workspaces, ...(root ? [root] : [])]));
   choices($("tunnel-root"), [["", "—"], ...roots.map((v) => [v, v])], root);
-  $("tunnel-cwd").value = profile?.cwd ?? root;
-  $("enable-write").checked = profile?.enableWrite === true;
-  $("enable-search").checked = profile?.enableSearch === true;
+  $("tunnel-cwd").value = profile?.root === root ? profile?.cwd || root : root;
+  $("enable-write").checked = stored?.enableWrite === true;
+  $("enable-search").checked = stored?.enableSearch === true;
+}
+function matchingWorkspace(selected, roots, platform) {
+  const normalize = (value) => {
+    const clean = value.replaceAll("\\", "/").replace(/\/+$/, "");
+    return platform === "win32" ? clean.toLowerCase() : clean;
+  };
+  const target = normalize(selected);
+  const containing = roots.filter((root) => {
+    const prefix = normalize(root);
+    return target === prefix || target.startsWith(prefix + "/");
+  });
+  return containing.sort((a, b) => b.length - a.length)[0] ?? null;
 }
 function profileValue() {
   const root = $("tunnel-root").value || null;
@@ -1610,10 +1628,19 @@ for (const id of ["profile", "tunnel-cwd", "enable-write", "enable-search"])
   $(id).addEventListener("change", () => void patch({ tunnelProfile: profileValue() }));
 $("browse-tunnel").addEventListener("click", async () => {
   const selected = await browse($("tunnel-cwd").value);
-  if (selected) {
-    $("tunnel-cwd").value = selected;
-    await patch({ tunnelProfile: profileValue() });
+  if (!selected) return;
+  const root = matchingWorkspace(
+    selected,
+    [$("tunnel-root").value].filter(Boolean),
+    state.platform,
+  ) ?? matchingWorkspace(selected, state.workspaces, state.platform);
+  if (!root) {
+    toast(T("Çalışma dizini yetkili proje köklerinden birinin içinde olmalı"), "error");
+    return;
   }
+  $("tunnel-root").value = root;
+  $("tunnel-cwd").value = selected;
+  await patch({ tunnelProfile: profileValue() });
 });
 $("add-workspace").addEventListener("click", () => void saveWorkspace($("workspace-path").value));
 $("browse-workspace").addEventListener("click", async () => {
@@ -2259,6 +2286,7 @@ try {
       notice,
       go,
       statusView,
+      matchingWorkspace,
       get activeCount() {
         return activeToasts.size;
       },
