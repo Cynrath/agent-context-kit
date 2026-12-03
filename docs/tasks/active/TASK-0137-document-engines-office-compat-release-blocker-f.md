@@ -383,3 +383,25 @@ the owner's cleanup commit; no local push was made by this session):
     matrix jobs green, Dogfood run `47110401600` success. No rerun or
     dispatch by this session (prohibited); re-verification belongs to
     the single bulk push after user Office acceptance.
+  - Round-04 verification 2026-12-03 (HEAD `ead724d`, read-only on v2
+    fixtures, disposable scratch outside the repo, no LibreOffice in
+    this environment):
+    - PPTX geometry (EMU decode of all 6 v2 slides): every shape range
+      disjoint, all inside the 13.33x7.5 canvas (slide-3 flow boxes
+      0.60-3.25 / 3.75-6.40 / 6.90-9.55 / 10.05-12.70 with 0.50
+      arrows; slide-4 columns 0.60-6.50 / 7.40-13.30; slide-5 cards
+      0.60-6.50 / 6.80-12.70; slide-6 table frame y=1.80 h=1.00, font
+      14 pt). No text-to-text/shape-to-shape overlap anywhere. The
+      "piled at top" impression is short demo content (1-1.7 in used
+      of the 5.1 in zone), not collision — v3 needs denser real
+      content, not an engine fix. Table 14 pt is readable; v3 can
+      carry more rows.
+    - DOCX engine bounds allow 200 paragraphs + 200 bullets + 100-row
+      tables, so the v2 ~1-page length is demo-input length, not an
+      engine cap; v3 input must be real 2-3 page content.
+    - XLSX stale-number CONFIRMED (missed in Round-01 because the
+      value is a numeric cell, not a shared string): `Kabul Matrisi`
+      row2 = `"Birim testleri" | 1267 | "pnpm test 2026-12-03"`. v3
+      must show `Bekliyor` and use real typed formats (all v2 cells
+      are General; no currency/date/percentage, no booleans/dates).
+      Freeze panes + autoFilter present on all 3 sheets (keep).
