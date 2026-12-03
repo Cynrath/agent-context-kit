@@ -125,6 +125,7 @@ export async function runPackCommand(
     profile: profileRes.resolved,
     taskContext,
     manifest: options.manifest ?? "full",
+    limits: configResult.config.limits,
   });
 
   if (options.json || options.format === "json") {

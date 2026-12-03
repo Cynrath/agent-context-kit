@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -11,6 +12,15 @@ beforeAll(async () => {
   const rootPath = await mkdtemp(path.join(os.tmpdir(), "ackit-cache-hot-"));
   await writeFile(path.join(rootPath, "a.ts"), "export const a = 1;\n");
   await writeFile(path.join(rootPath, "b.ts"), "export const b = 2;\n");
+  // Cache trust is rooted in git state (tracked entries are repo-shipped and
+  // untrusted): init a repo so local entries are untracked-but-present and
+  // the hot path is actually exercised. Without git, cacheGet fails closed
+  // and these tests still pass via fresh evaluation.
+  try {
+    execFileSync("git", ["init"], { cwd: rootPath, stdio: "ignore" });
+  } catch {
+    // No git binary — cache reads fail closed; correctness assertions hold.
+  }
   repo = { rootPath, cleanup: () => rm(rootPath, { recursive: true, force: true }) };
 });
 

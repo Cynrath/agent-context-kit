@@ -54,7 +54,12 @@ export async function buildProjectPack(
   const config = await loadAckitConfig(root.canonicalPath);
   const maxTokens = options.maxTokens ?? (config.ok ? config.config.context.maxTokens : 100_000);
   const contextSections = await buildCanonicalContextSections(root, { signal: options.signal });
-  return buildContextPack(root, { ...options, maxTokens, contextSections });
+  return buildContextPack(root, {
+    ...options,
+    maxTokens,
+    contextSections,
+    limits: config.ok ? config.config.limits : undefined,
+  });
 }
 
 export function registerProjectQueries(registry: Registry, workspace: Workspace): void {

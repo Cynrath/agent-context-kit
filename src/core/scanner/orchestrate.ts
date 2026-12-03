@@ -140,7 +140,17 @@ export async function executeConfiguredScan(
       signal: options.signal,
       cache:
         config.cache.enabled && options.cache !== false
-          ? { root, configDigest, policyDigest: pd }
+          ? {
+              root,
+              configDigest,
+              policyDigest: pd,
+              // One git call per scan: repo-shipped cache files are
+              // untrusted planted-entry candidates (fail closed when git
+              // cannot answer).
+              repoShippedKeys: await (await import("../cache/cache.js")).listRepoShippedCacheKeys(
+                root,
+              ),
+            }
           : undefined,
     });
 

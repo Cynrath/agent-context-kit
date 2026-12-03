@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { promises as fsp } from "node:fs";
 import path from "node:path";
@@ -48,12 +49,96 @@ function cachePath(root: RepositoryRoot, key: string): string {
   return path.join(root.canonicalPath, ".ackit", "cache", "scan", `${key}.json`);
 }
 
-export async function cacheGet(root: RepositoryRoot, key: string): Promise<CacheEntry | null> {
+/**
+ * Repo-relative POSIX paths of scan-cache files under version control.
+ * A force-added `.ackit/cache/scan/*.json` is exactly the planted-entry
+ * vector: the key already binds content plus digests, but every input is
+ * public, so a tracked entry must never be trusted. `null` means git could
+ * not answer (missing binary, not a repository) — also untrusted, fail
+ * closed to a fresh evaluation (safe direction; cache is best-effort perf
+ * only). Callers hoist this to one git call per scan; see the memoized
+ * fallback below for callers that do not.
+ */
+export async function listRepoShippedCacheKeys(root: RepositoryRoot): Promise<Set<string> | null> {
+  try {
+    const { execFileSync: run } = await import("node:child_process");
+    const output = run(
+      "git",
+      ["-C", root.canonicalPath, "ls-files", "-z", "--", ".ackit/cache/scan/"],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+    ) as string;
+    return new Set(
+      output
+        .split("\0")
+        .filter((entry) => entry.length > 0)
+        .map((entry) => path.normalize(entry).split("\\").join("/")),
+    );
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Memoized fallback for callers that do not hoist the per-scan check
+ * (one git call per root per process). A mid-process commit of a cache
+ * file stays trusted until restart — accepted residual: short-lived scan
+ * processes re-resolve every run, and the entry still faces digest,
+ * version, schema, and fingerprint validation in `cacheGet` and the
+ * pipeline hot path.
+ */
+const trackedCacheFiles = new Map<string, Set<string> | null>();
+
+function listTrackedCacheFiles(canonicalPath: string): Set<string> | null {
+  const memoized = trackedCacheFiles.get(canonicalPath);
+  if (memoized !== undefined) return memoized;
+  let result: Set<string> | null;
+  try {
+    const output = execFileSync(
+      "git",
+      ["-C", canonicalPath, "ls-files", "-z", "--", ".ackit/cache/scan/"],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+    );
+    result = new Set(
+      output
+        .split("\0")
+        .filter((entry) => entry.length > 0)
+        .map((entry) => path.normalize(entry).split("\\").join("/")),
+    );
+  } catch {
+    result = null;
+  }
+  trackedCacheFiles.set(canonicalPath, result);
+  return result;
+}
+
+export async function cacheGet(
+  root: RepositoryRoot,
+  key: string,
+  expected: { configDigest: string; policyDigest: string },
+  repoShippedKeys?: ReadonlySet<string> | null,
+): Promise<CacheEntry | null> {
   try {
     const raw = await fsp.readFile(cachePath(root, key), "utf8");
     const parsed = JSON.parse(raw) as CacheEntry;
     if (parsed.ruleSchemaVersion !== RULE_SCHEMA_VERSION) return null;
     if (parsed.key !== key) return null;
+    // Never trust repo-stored bytes: the key already binds content plus
+    // digests, but a planted entry can precompute it, so re-verify the
+    // bound digests and the engine version before trusting the payload.
+    // Any mismatch fails closed to a fresh evaluation (safe direction).
+    if (parsed.configDigest !== expected.configDigest) return null;
+    if (parsed.policyDigest !== expected.policyDigest) return null;
+    if (parsed.engineVersion !== getPackageIdentity().version) return null;
+    if (!Array.isArray(parsed.findings)) return null;
+    // A repo-shipped (git-tracked) cache file is untrusted by construction:
+    // every key input is public, so the author can precompute any key.
+    // Only untracked local results from this machine's own scans are trusted.
+    // Callers hoist one git call per scan via listRepoShippedCacheKeys;
+    // otherwise fall back to the memoized per-root check (fail closed when
+    // git cannot answer).
+    const shipped =
+      repoShippedKeys !== undefined ? repoShippedKeys : listTrackedCacheFiles(root.canonicalPath);
+    if (shipped === null || shipped.has(`.ackit/cache/scan/${key}.json`)) return null;
     return parsed;
   } catch {
     return null;

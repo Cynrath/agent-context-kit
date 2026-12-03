@@ -205,7 +205,14 @@ export async function buildContextPack(
         : (profileData as import("../profiles/types.js").Profile).contextBudget?.maxTokens
       : undefined;
   const maxTokens = options.maxTokens ?? profileBudget ?? 100_000;
-  const collection = await collectScanTargets(root, { skipClassification: false });
+  const collection = await collectScanTargets(root, {
+    skipClassification: false,
+    // Audit run-1 fix: the declared traversal envelope must actually bind
+    // discovery — previously every repo file was read, hashed, and retained
+    // before the token budget ran, so untrusted repo size directly drove
+    // operator memory/CPU/time.
+    limits: options.limits,
+  });
   // Checkpoint 2: after discovery, before any content work.
   if (signal?.aborted) throw new DOMException(PACK_ABORTED_MESSAGE, "AbortError");
 

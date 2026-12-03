@@ -27,6 +27,12 @@ export interface ScanPipelineOptions {
         root: RepositoryRoot;
         configDigest: string;
         policyDigest: string;
+        /**
+         * Repo-shipped (git-tracked) cache keys to distrust, hoisted to one
+         * git call per scan by the caller. `null` = git could not answer
+         * (fail closed); omitted = memoized per-root fallback in cacheGet.
+         */
+        repoShippedKeys?: ReadonlySet<string> | null | undefined;
       }
     | undefined;
 }
@@ -120,7 +126,14 @@ async function evaluateTarget(
   target: { relativePath: string; absolutePath: string; kind: string },
   rules: readonly ScanRule[],
   knownRules: ReadonlySet<string>,
-  cache?: { root: RepositoryRoot; configDigest: string; policyDigest: string } | undefined,
+  cache?:
+    | {
+        root: RepositoryRoot;
+        configDigest: string;
+        policyDigest: string;
+        repoShippedKeys?: ReadonlySet<string> | null | undefined;
+      }
+    | undefined,
 ): Promise<{ findings: Finding[]; diagnostics: ScanDiagnostic[] }> {
   const findings: Finding[] = [];
   const diagnostics: ScanDiagnostic[] = [];
@@ -151,12 +164,46 @@ async function evaluateTarget(
       policyDigest: cache.policyDigest,
       relativePath: target.relativePath,
     });
-    const cached = await cacheGet(cache.root, cacheKey);
-    if (cached !== null && Array.isArray(cached.findings)) {
-      return {
-        findings: cached.findings as Finding[],
-        diagnostics: cached.diagnostics ?? diagnostics,
-      };
+    const cached = await cacheGet(
+      cache.root,
+      cacheKey,
+      {
+        configDigest: cache.configDigest,
+        policyDigest: cache.policyDigest,
+      },
+      cache.repoShippedKeys,
+    );
+    if (cached !== null) {
+      // Re-validate untrusted bytes: schema-parse every cached finding and
+      // re-verify its fingerprint binding before trusting it. A planted or
+      // corrupted entry fails closed to a fresh evaluation below.
+      const trusted: Finding[] = [];
+      let cacheValid = true;
+      for (const item of cached.findings) {
+        const parsed = FindingSchema.safeParse(item);
+        if (!parsed.success) {
+          cacheValid = false;
+          break;
+        }
+        const recomputed = computeFingerprint({
+          ruleId: parsed.data.ruleId,
+          relativePath: parsed.data.relativePath,
+          line: parsed.data.line,
+          column: parsed.data.column,
+          redactedEvidence: parsed.data.evidence,
+        });
+        if (recomputed !== parsed.data.fingerprint) {
+          cacheValid = false;
+          break;
+        }
+        trusted.push(parsed.data);
+      }
+      if (cacheValid) {
+        return {
+          findings: trusted,
+          diagnostics: Array.isArray(cached.diagnostics) ? cached.diagnostics : diagnostics,
+        };
+      }
     }
   }
   const suppressions = readInlineSuppressions(content, target.relativePath, knownRules);

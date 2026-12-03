@@ -388,7 +388,7 @@ function buildProgram(invocation: CliInvocation): Command {
     .argument("<file>")
     .option("--host <host>", "bind host (default 127.0.0.1)", "127.0.0.1")
     .option("--port <n>", "port (default: random free)", Number.parseInt)
-    .option("--allow-nonlocal", "explicitly allow binding a non-loopback host", false)
+    .option("--allow-nonlocal", "allow non-loopback bind (unauthenticated; LAN-visible)", false)
     .action(
       async (file: string, opts: { host?: string; port?: number; allowNonlocal?: boolean }) => {
         const parentOptions = (program.opts() ?? {}) as Partial<GlobalOptions>;
@@ -531,7 +531,7 @@ function buildProgram(invocation: CliInvocation): Command {
   dashboardCommand
     .option("--host <host>", "bind host (default 127.0.0.1)", "127.0.0.1")
     .option("--port <n>", "port (0 = random)", (v) => Number.parseInt(v, 10))
-    .option("--allow-nonlocal", "allow non-loopback bind", false)
+    .option("--allow-nonlocal", "allow non-loopback bind (unauthenticated; LAN-visible)", false)
     .option("--open", "open browser", false)
     .action(async () => {
       const parentOptions = (program.opts() ?? {}) as Partial<GlobalOptions>;

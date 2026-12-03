@@ -22,6 +22,7 @@ import { enforceAckitBoundary } from "./policy-boundary.js";
 
 interface CheckpointCommandBase {
   root?: string | undefined;
+  config?: string | undefined;
   json: boolean;
   quiet: boolean;
   debug?: boolean | undefined;
@@ -218,6 +219,7 @@ export async function runCheckpointCommand(
         const boundary = await enforceAckitBoundary({
           boundary: "checkpointExport",
           root: base.root,
+          configPath: base.config,
           quiet: base.quiet,
           debug: base.debug,
         });
@@ -375,6 +377,7 @@ export function registerCheckpointCommands(program: Command, invocation: CliInvo
         invocation.exitCode = await runCheckpointCommand(
           {
             root: parentOptions.root,
+            config: parentOptions.config,
             json: parentOptions.json ?? false,
             quiet: parentOptions.quiet ?? false,
           },
@@ -401,6 +404,7 @@ export function registerCheckpointCommands(program: Command, invocation: CliInvo
       invocation.exitCode = await runCheckpointCommand(
         {
           root: parentOptions.root,
+          config: parentOptions.config,
           json: parentOptions.json ?? false,
           quiet: parentOptions.quiet ?? false,
         },
@@ -417,6 +421,7 @@ export function registerCheckpointCommands(program: Command, invocation: CliInvo
       invocation.exitCode = await runCheckpointCommand(
         {
           root: parentOptions.root,
+          config: parentOptions.config,
           json: parentOptions.json ?? false,
           quiet: parentOptions.quiet ?? false,
         },
@@ -435,6 +440,7 @@ export function registerCheckpointCommands(program: Command, invocation: CliInvo
       invocation.exitCode = await runCheckpointCommand(
         {
           root: parentOptions.root,
+          config: parentOptions.config,
           json: parentOptions.json ?? false,
           quiet: parentOptions.quiet ?? false,
         },
@@ -453,6 +459,7 @@ export function registerCheckpointCommands(program: Command, invocation: CliInvo
       invocation.exitCode = await runCheckpointCommand(
         {
           root: parentOptions.root,
+          config: parentOptions.config,
           json: parentOptions.json ?? false,
           quiet: parentOptions.quiet ?? false,
         },

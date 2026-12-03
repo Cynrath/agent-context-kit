@@ -102,4 +102,55 @@ describe("scan pipeline", () => {
     const render = (await import("../../../src/core/reporting/json.js")).renderScanJson;
     expect(() => JSON.parse(render(result))).not.toThrow();
   });
+
+  it("does not trust planted cache entries (empty or forged findings are re-evaluated)", async () => {
+    const { readdir, readFile, writeFile } = await import("node:fs/promises");
+    const resolved = await resolveRepositoryRoot(repo.rootPath);
+    if (!resolved.ok) throw new Error(resolved.diagnostic.message);
+    const cache = {
+      root: resolved.root,
+      configDigest: "test-config",
+      policyDigest: "test-policy",
+    };
+    // Baseline: populates a legitimate cache entry for both files.
+    const baseline = await runScan(resolved.root, { rules: [credentialRule], cache });
+    expect(baseline.findings).toHaveLength(1);
+    const cacheDir = path.join(repo.rootPath, ".ackit", "cache", "scan");
+    const entries = await readdir(cacheDir);
+    expect(entries.length).toBeGreaterThan(0);
+    // Plant: suppressing entry (empty findings, valid digests) for every key.
+    for (const entry of entries) {
+      const file = path.join(cacheDir, entry);
+      const parsed = JSON.parse(await readFile(file, "utf8"));
+      parsed.findings = [];
+      await writeFile(file, JSON.stringify(parsed), "utf8");
+    }
+    const suppressed = await runScan(resolved.root, { rules: [credentialRule], cache });
+    expect(suppressed.findings).toHaveLength(1);
+    expect(suppressed.findings[0]?.ruleId).toBe("ACKIT901");
+    // Plant: forged entry (schema-valid shape, wrong fingerprint).
+    for (const entry of entries) {
+      const file = path.join(cacheDir, entry);
+      const parsed = JSON.parse(await readFile(file, "utf8"));
+      parsed.findings = [
+        {
+          ruleId: "ACKIT901",
+          severity: "critical",
+          category: "secrets",
+          message: "forged",
+          relativePath: ".env.example",
+          line: 1,
+          column: 1,
+          fingerprint: "0000000000000000",
+          evidence: "forged",
+          suppressed: false,
+          suppressionReason: null,
+        },
+      ];
+      await writeFile(file, JSON.stringify(parsed), "utf8");
+    }
+    const forged = await runScan(resolved.root, { rules: [credentialRule], cache });
+    expect(forged.findings).toHaveLength(1);
+    expect(forged.findings[0]?.message).toBe("credential assignment detected");
+  });
 });

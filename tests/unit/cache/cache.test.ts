@@ -61,17 +61,75 @@ describe("cache (REQ-BASE-004)", () => {
 
   it("round-trips entries and invalidates on rule-schema change", async () => {
     const key = computeCacheKey({ contentHash: "x", configDigest: "c", policyDigest: "p" });
+    const { getPackageIdentity } = await import("../../../src/shared/version.js");
+    const engineVersion = getPackageIdentity().version;
     const current = {
       key,
       ruleSchemaVersion: RULE_SCHEMA_VERSION,
-      engineVersion: "test",
+      engineVersion,
       configDigest: "c",
       policyDigest: "p",
       findings: [],
     };
+    const expected = { configDigest: "c", policyDigest: "p" };
+    const untracked = new Set<string>();
     await cacheSet(repo.root, current);
-    expect(await cacheGet(repo.root, key)).toEqual(current);
+    expect(await cacheGet(repo.root, key, expected, untracked)).toEqual(current);
     await cacheSet(repo.root, { ...current, ruleSchemaVersion: RULE_SCHEMA_VERSION - 1 });
-    expect(await cacheGet(repo.root, key)).toBeNull();
+    expect(await cacheGet(repo.root, key, expected, untracked)).toBeNull();
+  });
+
+  it("rejects planted entries whose digests or engine version do not match the caller", async () => {
+    const key = computeCacheKey({ contentHash: "y", configDigest: "c", policyDigest: "p" });
+    const { getPackageIdentity } = await import("../../../src/shared/version.js");
+    const engineVersion = getPackageIdentity().version;
+    const expected = { configDigest: "c", policyDigest: "p" };
+    await cacheSet(repo.root, {
+      key,
+      ruleSchemaVersion: RULE_SCHEMA_VERSION,
+      engineVersion,
+      configDigest: "c",
+      policyDigest: "p",
+      findings: [],
+    });
+    // Attacker precomputes the key but cannot know (or match) the caller's digests.
+    const untracked = new Set<string>();
+    expect(
+      await cacheGet(repo.root, key, { configDigest: "other", policyDigest: "p" }, untracked),
+    ).toBeNull();
+    expect(
+      await cacheGet(repo.root, key, { configDigest: "c", policyDigest: "other" }, untracked),
+    ).toBeNull();
+    await cacheSet(repo.root, {
+      key,
+      ruleSchemaVersion: RULE_SCHEMA_VERSION,
+      engineVersion: "0.0.0-forged",
+      configDigest: "c",
+      policyDigest: "p",
+      findings: [],
+    });
+    expect(await cacheGet(repo.root, key, expected, untracked)).toBeNull();
+  });
+
+  it("rejects repo-shipped (tracked) entries even with matching digests", async () => {
+    const key = computeCacheKey({ contentHash: "z", configDigest: "c", policyDigest: "p" });
+    const { getPackageIdentity } = await import("../../../src/shared/version.js");
+    const entry = {
+      key,
+      ruleSchemaVersion: RULE_SCHEMA_VERSION,
+      engineVersion: getPackageIdentity().version,
+      configDigest: "c",
+      policyDigest: "p",
+      findings: [],
+    };
+    const expected = { configDigest: "c", policyDigest: "p" };
+    await cacheSet(repo.root, entry);
+    expect(await cacheGet(repo.root, key, expected, new Set())).toEqual(entry);
+    // The same bytes become untrusted the moment they are version-controlled.
+    expect(
+      await cacheGet(repo.root, key, expected, new Set([`.ackit/cache/scan/${key}.json`])),
+    ).toBeNull();
+    // Unknown git state fails closed as well.
+    expect(await cacheGet(repo.root, key, expected, null)).toBeNull();
   });
 });

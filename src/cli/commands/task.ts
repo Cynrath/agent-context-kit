@@ -9,6 +9,7 @@ import { TASK_REPORT_SCHEMA_VERSION } from "../context.js";
 
 interface TaskCommandBase {
   root?: string | undefined;
+  config?: string | undefined;
   json: boolean;
   quiet: boolean;
   debug?: boolean | undefined;
@@ -268,7 +269,7 @@ function emitTaskJson(command: string, payload: Record<string, unknown>): void {
  * as deny — no silent bypass. Returns an exit code to emit, or null to
  * continue with the force attempt.
  */
-async function checkForceCompletionTier(base: {
+export async function checkForceCompletionTier(base: {
   root?: string | undefined;
   config?: string | undefined;
   quiet: boolean;
@@ -367,6 +368,7 @@ export function registerTaskCommands(program: Command, invocation: CliInvocation
         invocation.exitCode = await runTaskCommand(
           {
             root: parentOptions.root,
+            config: parentOptions.config,
             json: parentOptions.json ?? false,
             quiet: parentOptions.quiet ?? false,
           },
@@ -397,6 +399,7 @@ export function registerTaskCommands(program: Command, invocation: CliInvocation
         invocation.exitCode = await runTaskCommand(
           {
             root: parentOptions.root,
+            config: parentOptions.config,
             json: parentOptions.json ?? false,
             quiet: parentOptions.quiet ?? false,
           },
@@ -432,6 +435,7 @@ export function registerTaskCommands(program: Command, invocation: CliInvocation
         invocation.exitCode = await runTaskCommand(
           {
             root: parentOptions.root,
+            config: parentOptions.config,
             json: parentOptions.json ?? false,
             quiet: parentOptions.quiet ?? false,
             force: opts.force ?? false,
@@ -461,6 +465,7 @@ export function registerTaskCommands(program: Command, invocation: CliInvocation
         invocation.exitCode = await runTaskCommand(
           {
             root: parentOptions.root,
+            config: parentOptions.config,
             json: parentOptions.json ?? false,
             quiet: parentOptions.quiet ?? false,
             force: opts.force ?? false,
