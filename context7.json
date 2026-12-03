@@ -17,7 +17,6 @@
     "docs/rebuild",
     "docs/v0.2.0",
     "docs/evidence",
-    "docs/benchmarks",
     "node_modules",
     "dist",
     "fixtures",
