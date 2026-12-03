@@ -335,3 +335,38 @@ the owner's cleanup commit; no local push was made by this session):
   Microsoft Office opens (PowerPoint/Word/Excel, repair-warning check),
   PDF/slide visual render review, desktop restart + session-grant live
   check, then single bulk push + exact-head CI confirmation.
+
+  Round-03 evidence 2026-12-03 (HEAD `ff30934`, unpushed, Windows 11 x64,
+  Node 26.14.0, pnpm 11.22.0): P0 remainder fixes on top of `f1d4343`.
+  - PDF (`packages/local-tools/src/documents/pdf.ts`): single layout
+    function computes `rowH = padTop + padBottom + maxLines * lineH`
+    (body pad 4/4, header pad 6/4, `lineH = size + 5`); baseline
+    `y - padTop - size - li * lineH` keeps every glyph inside its cell
+    border (prior `y - 8 - size - li * lineH` put single-line body text
+    2 pt below the border). Header row repeats on every page split;
+    header + first data row are kept together before a table starts;
+    oversize single rows fail closed (`invalid()`), no silent crop, no
+    unbounded pages. Header chrome truncates with measured ellipsis
+    (`fitHeader`, `…`) while `doc.setTitle` keeps the full metadata.
+  - PPTX (`packages/local-tools/src/documents/pptx.ts`): card heading
+    runs now end with `breakLine: true` + `paraSpaceAfter: 6` so each
+    heading/body pair renders as its own `<a:p>` (prior single `<a:p>`
+    produced the `OkumaOturumluk` / `YazmaOzet` merge); verified scratch
+    `ackit-card-check.pptx` shows 5 `<a:p>` on slide 1 with
+    `</a:p><a:p>` between heading and body. All `fit: "resize"` switched
+    to `fit: "none"` (bullets, cards, section body, flow) so measured
+    frames never auto-grow into neighbours (PptxGenJS resize/shrink only
+    act on later manual edit, never at generation).
+  - Regression tests (`tests/unit/local-tools/documents.test.ts`, +2):
+    PDF 45-row table spans >= 2 pages with the header extracted on each
+    page and all 45 rows present; PPTX cards assert `</a:p><a:p>`
+    between heading and body and no `spAutoFit`/`shrink` autofit. New
+    helper `pptxSlideXmlParts` (pizzip stays inside local-tools).
+  - Gates on `ff30934`: `pnpm typecheck` 0, `pnpm build` 0, `pnpm lint` 0,
+    `format:check` 0, `documents.test.ts` 12/12, `managed-documents` 4/4
+    (combined 16/16), `smoke:package` PASS (0.5.5 tarball),
+    repo-built `doctor` + `task doctor` OK, `scan --ci` 98/100 pass
+    (known duplicate-pack-candidate advisory), `git diff --check` clean.
+    Commit `ff30934` local-only, not pushed (acceptance + exact-head CI
+    still pending). Untracked `examples/ackit-product-designed-v2.*`
+    untouched. Task stays pending; NO complete/merge/release.
