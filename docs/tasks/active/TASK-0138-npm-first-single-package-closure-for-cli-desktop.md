@@ -1,0 +1,168 @@
+---
+id: "TASK-0138"
+title: "npm-first single-package closure for CLI Desktop MCP document tools"
+status: pending
+schemaVersion: 2
+dependencies:
+  []
+createdAt: "2026-12-03"
+completedAt: null
+---
+
+
+## Purpose
+
+Implement the npm-first distribution contract (user decision, this goal):
+`npm install -g @cynrath/agent-context-kit` + `ackit` is the single normal
+entry; the published root tarball must run CLI + Desktop + managed MCP +
+document tools with no repo checkout, no devDependencies, no pnpm
+workspace, and no pre-seeded AppData runtime. User state/config/vault/
+logs/approvals/tunnel registry stay in OS state paths; program files live
+under the active npm global root with one product identity per version.
+
+Verified gap (HEAD `96a2d43`, 2026-12-03): `pnpm pack` tarball
+`cynrath-agent-context-kit-0.5.5.tgz` holds 680 files; packed manifest
+`dependencies` lack `@cynrath/ackit-local-tools` /
+`@cynrath/ackit-desktop`; `devDependencies` workspace entries are stripped;
+`files` is `dist/templates/schemas/README/CHANGELOG/LICENSE`; zero entries
+match `local-tools|ackit-desktop|fonts|NotoSans|packages/desktop`. Source
+uses lazy `import("@cynrath/ackit-local-tools")` /
+`import("@cynrath/ackit-desktop")` (`src/mcp/managed-*.ts`,
+`src/cli/commands/desktop.ts`), so the npm consumer fails closed on every
+document/Desktop/MCP path. `smoke:package` still passes because it only
+smokes `--version`/help/config/doctor/scan, never documents/Desktop.
+ADR-0039 still assumes managed-runtime slots as the default; it needs a
+governed addendum for the npm-first contract (no security/rollback
+governance removal).
+
+## Scope
+
+- Decide + implement the minimum safe closure: either bundle
+  workspace outputs + vendored OFL fonts + THIRD-PARTY-NOTICES into the
+  root `dist`/`files` with rewritten relative imports, or promote the
+  workspaces to real published dependencies with pinned versions and
+  registry provenance (single-package user experience preserved via the
+  root installer path). No `workspace:*` in the packed manifest.
+- Prod JS/dependency closure, platform native asset/prepare script,
+  tray/autostart entrypoints, locales, Unicode font/OFL + notices, and
+  `files` list updated together; `prepack`/`prepublishOnly` verified in
+  the isolated export.
+- `src/cli/commands/desktop.ts` + managed MCP lazy imports resolve from
+  the packed closure; missing-closure failure (if ever) is explicit, not
+  a shadow launcher or AppData fallback.
+- State/config/vault/logs/PID/socket/session/rollback-cache stay in OS
+  state paths; npm package dir stays read-only at runtime (no token/
+  setting/log writes). Native helper cache scope documented or shipped.
+- ADR-0039 addendum + capability/contract docs updated; `smoke:package`
+  extended (or a new closure smoke) to prove documents + Desktop
+  entrypoint + MCP discovery from the packed consumer with
+  `NODE_PATH`/repo `node_modules`/managed-slot fallback removed.
+- Tests: packed-consumer document create/read/edit (all six formats),
+  Desktop entrypoint help, MCP tool discovery (typed tools present),
+  update/rollback smoke, state preservation.
+
+## Out of scope
+
+- No `master` push/merge, no tag/release/npm publish, no Marketplace
+  action, no workflow dispatch, no deployments (all user-authorized
+  external gates, separate tasks).
+- No AppData full-runtime default (removed per user decision); legacy
+  managed slots only survive as explicit opt-in with visible consent.
+- No new standalone npm packages unless release governance explicitly
+  allows; no ücretli servis, telemetry, AI calls, or network in product.
+- No user file/state mutation in tests; no live-user bypass probes; no
+  broad recursive deletes; no PATH/prefix mutation.
+
+## Dependencies
+
+- []
+
+## Affected files / expected areas
+
+- `package.json` (`files`, dependencies, `prepack`/`prepublishOnly`,
+  publishConfig), `pnpm-workspace.yaml`, `pnpm-lock.yaml`
+- `tsconfig*.json`, build/bundle scripts (`scripts/isolated-package.mjs`,
+  `scripts/package-smoke.mjs`, new closure smoke as needed)
+- `src/cli/commands/desktop.ts`, `src/mcp/managed-*.ts` (import
+  resolution), `src/cli/commands/update/*`,
+  `packages/desktop/src/product-update/*` (npm owner/prefix detection,
+  guarded package-manager handoff)
+- `packages/local-tools/assets/fonts/*`,
+  `packages/local-tools/THIRD-PARTY-NOTICES.md`, license notices
+- `docs/decisions/ADR-0039-*.md` (addendum), capability/contract docs
+  (`docs/reference/mcp.md`, managed-tool-mapping location),
+  `docs/evidence/TASK-0138*`
+- `tests/**/package*`, `tests/**/closure*`, updater smoke suites
+  (verify names before editing)
+
+## Acceptance criteria
+
+- [ ] AC-001 Packed tarball manifest carries no `workspace:*`; the file
+  list contains the full Desktop/MCP/document closure (prod JS, native
+  assets, fonts/OFL + notices).
+- [ ] AC-002 Isolated clean consumer (temp prefix + project-local + npx)
+  runs `ackit --version`, doctor, task doctor, CLI help, real Desktop
+  entrypoint, MCP tool discovery (typed tools with schemas), and all
+  six document create/read/edit paths with no repo checkout, no
+  `NODE_PATH`, no workspace, no managed-slot fallback.
+- [ ] AC-003 Identity: single product identity per version; CLI/Desktop/
+  MCP resolve to the same installed package; restart/reboot keeps the
+  same entrypoint; no shadow launcher.
+- [ ] AC-004 Updater: npm-owned install detected via real prefix/owner;
+  update/rollback smoke passes (corruption, failed activation, state
+  schema compatibility, previous-good archive); no self-update for npx/
+  SDK/CI/project-local consumers; no silent downgrade/elevation.
+- [ ] AC-005 State preservation: permanent state/vault/roots/prefs/
+  tunnel registry survive update/rollback via schema-aware backup/
+  migration; old launcher disabled only after new-entrypoint health +
+  tool-inventory proof.
+- [ ] AC-006 Gates green on the final tree (`lint`, `format:check`,
+  `typecheck`, `build`, `gen:schemas` drift, `test` no regress,
+  `smoke:cli`, `smoke:package`/closure smoke, updater smoke,
+  hygiene/egress/parity, repo-built doctor/task doctor/config/skills/
+  instructions/`scan --ci`, `git diff --check`); no gate weakened.
+
+## Test steps
+
+1. Reproduce the gap on a disposable tarball: packed manifest + file
+   list assertion (workspace absent, closure present).
+2. Implement the closure; re-pack via the isolated export; assert
+   manifest/files + licenses/fonts.
+3. Clean-consumer acceptance (temp prefix, project-local, npx):
+   version/doctor/help/Desktop/MCP discovery/six-document round-trip
+   with env isolation (`NODE_PATH` unset, no repo `node_modules`).
+4. Updater update/rollback smoke with corruption/failed-activation
+   fixtures + state-preservation check.
+5. Final consolidated gate (AC-006 list) with exact counts + HEAD.
+
+## Security considerations
+
+- Package-manager handoff only for the owned package/prefix with user
+  approval + platform gates; no global-prefix writes, no foreign
+  dependency/lockfile edits, no arbitrary script execution.
+- Approval-bound document mutations, expected digests, atomic staging,
+  TOCTOU guards unchanged; offline-first preserved (no network beyond
+  the authorized registry fetch during install/update).
+- No secrets/absolute user paths in tasks/evidence; redacted logs.
+
+## Risks
+
+- Bundling rewrites import graphs → mitigate with typecheck + closure
+  smoke + no-suppression rule; revert the dep bump if closure fails.
+- Dual-artifact confusion (npm vs managed slots) → single source of
+  truth per install kind; npm user never auto-migrates to AppData.
+- Windows file-lock/half-update → controlled external handoff +
+  shutdown/health-check + previous-good archive.
+
+## Rollback plan
+
+Focused `git revert` of TASK-0138 commits (newest-first); no user state
+migrated; packed-consumer scratch dirs are disposable temp prefixes.
+
+## Completion notes
+
+Planned 2026-12-03 before implementation (task-first). Gap reproduced
+2026-12-03 on HEAD `96a2d43` (0.5.5 tarball, 680 files, zero
+workspace/font entries; manifest deps without the two workspace
+packages). Status stays pending (TASK-0135 holds the single active
+slot) — no force-complete, no implementation in this task yet.
