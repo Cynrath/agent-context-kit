@@ -91,3 +91,36 @@ Live at 058d398: connected version 0.5.5, flat example text creation, digest con
 Document probe at 058d398: legacy write_pdf not registered; legacy DOCX/XLSX writes rejected INVALID_ARGUMENT, PPTX rejected POLICY_DENIED. New compatibility candidate delegates PDF/DOCX/XLSX reads and writes and plain-text DOCX edits to existing gated handlers. SDK round-trip regression authored but not executed here. PPTX is still unsupported; no claim of full parity or retirement readiness. Local fictional text fixture remains untracked and must not be removed by an update.
 
 2026-12-02: status active -> blocked (awaiting user-gated live connector acceptance AC-004 + GO/NO-GO AC-005; implementation work complete, no user-state mutation). Single-active slot freed for TASK-0135 Phase 1 per goal instruction; retirement stays NO-GO, old repo untouched.
+
+### Single live acceptance tour (user-gated, one short pass — no repeats)
+
+Prerequisite (only if no managed runtime is installed yet; otherwise skip
+and use the panel): from a clean shell, run the single bootstrap command
+the panel shows for a source checkout (explicit `--from` install; never
+touches the active Git working tree). Then, in order:
+
+1. Open the desktop panel (tray → Settings); confirm version `0.5.5` +
+   running commit shown, and the resident reports ready (green).
+2. Connect the tunnel explicitly; in ChatGPT run `ackit_version` (expect
+   `0.5.5`) and one authorized harmless read (expect success), then one
+   traversal outside the authorized root (expect fail-closed refusal).
+3. Trigger one approval: confirm exactly one native popup + one chime;
+   approve with `Ctrl+Alt+Enter` (must act as `once` only).
+4. In panel Permissions, grant one timed read (e.g. 1 hour) to the fixture
+   root; confirm no re-prompt inside scope; revoke it and confirm the next
+   call re-prompts (or fails closed when the session ends).
+5. Play the approval chime preview once (single sound, no overlap).
+6. Create/read/edit one small PPTX through the managed tool (expect typed
+   success); confirm an unsupported rich edit is refused explicitly.
+7. Updates card: `Check for updates` (expect honest NO-GO while no
+   `v0.5.5` platform artifact is published — never a silent fallback);
+   do NOT run a live update/rollback in this tour (covered by isolated
+   A→B→A + failed-B evidence); confirm `Roll back` availability reflects
+   the owned previous-good slot only.
+8. Disconnect the tunnel; confirm session grants stop working (re-prompt
+   or fail-closed) and no state was written to the live user profile
+   outside the isolated test state.
+
+Stop after one pass and report any deviation verbatim; do not retry, do not
+delete the old `chatgpt-local-mcp` checkout on the basis of this tour
+(deletion needs a separate explicit authorization + GO).
