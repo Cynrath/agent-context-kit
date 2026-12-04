@@ -21,6 +21,22 @@ describe("ackit-desktop bin entrypoint", () => {
     expect(typeof runDesktopCli).toBe("function");
   });
 
+  it("documents approve-ui usage without opening any window", async () => {
+    const { runDesktopCli } = await import("../../../packages/desktop/src/cli.js");
+    const lines: string[] = [];
+    const out = (line: string): void => void lines.push(line);
+    expect(await runDesktopCli(["approve-ui", "--help"], { out })).toBe(0);
+    expect(lines.join("\n")).toContain("approve-ui [--demo]");
+  });
+
+  it("rejects unknown commands with usage and exit 2", async () => {
+    const { runDesktopCli } = await import("../../../packages/desktop/src/cli.js");
+    const lines: string[] = [];
+    const out = (line: string): void => void lines.push(line);
+    expect(await runDesktopCli(["no-such-command"], { out })).toBe(2);
+    expect(lines.join("\n")).toContain("Usage: ackit-desktop");
+  });
+
   it("refuses malformed supervise-handoff argv without side effects", async () => {
     const { runDesktopCli } = await import("../../../packages/desktop/src/cli.js");
     const lines: string[] = [];
