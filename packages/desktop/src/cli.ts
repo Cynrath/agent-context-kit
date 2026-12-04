@@ -16,6 +16,9 @@
  *   ackit-desktop autostart [on|off]   login startup (opt-in, owned entries)
  *   ackit-desktop update               re-prepare local artifacts (no network)
  *   ackit-desktop rollback             restore the previous preparation
+ *   ackit-desktop approve-ui [--demo]  cross-platform approval window
+ *                  (OS webview; default attaches to this state dir, --demo
+ *                  runs a self-contained disposable round-trip)
  *   ackit-desktop auto-update [on|off] idle auto-prepare preference
  *   ackit-desktop migrate [--from DIR] [--apply] [--include-categories]
  *                  [--allow-widen] [--rollback]
@@ -67,6 +70,7 @@ function usage(out: (line: string) => void): number {
       "  audit [--limit N]    bounded broker audit tail (default 20)",
       "  approvals            pending approval requests",
       "  autostart [on|off]   login startup (opt-in, owned entries only)",
+      "  approve-ui [--demo]  cross-platform approval window (OS webview)",
       "  update               re-prepare local artifacts (no network)",
       "  rollback             restore the previous preparation",
       "  auto-update [on|off] (legacy) idle local-prepare preference; product auto-checks: `ackit update auto` / local panel",
@@ -286,6 +290,35 @@ export async function runDesktopCli(
       case "approvals": {
         const n = await countPending(paths.brokerDir);
         out(n === 0 ? "No pending approvals." : `${n} approval(s) pending.`);
+        return 0;
+      }
+      case "approve-ui": {
+        if (rest.includes("--help") || rest.includes("-h")) {
+          out("Usage: ackit-desktop approve-ui [--demo]");
+          out("  default: serve this state dir's pending queue in one OS-webview window");
+          out("  --demo:  self-contained disposable round-trip (temp dir, sample request)");
+          return 0;
+        }
+        const { runWebviewApprovalLoop, runWebviewDemo } = await import("./webview-approval.js");
+        if (rest.includes("--demo")) {
+          const choice = await runWebviewDemo({ report: out });
+          out(`Decision: ${choice}`);
+          return 0;
+        }
+        out(`Opening the ACKit approval window for ${paths.brokerDir} ...`);
+        out("Close this terminal (Ctrl+C) to stop; undecided requests fail closed.");
+        const loop = await runWebviewApprovalLoop({ dir: paths.brokerDir, report: out });
+        await new Promise<void>((resolve) => {
+          const shutdown = () => {
+            void loop.stop().then(
+              () => resolve(),
+              () => resolve(),
+            );
+          };
+          process.once("SIGINT", shutdown);
+          process.once("SIGTERM", shutdown);
+        });
+        out("Approval window stopped.");
         return 0;
       }
       case "autostart": {

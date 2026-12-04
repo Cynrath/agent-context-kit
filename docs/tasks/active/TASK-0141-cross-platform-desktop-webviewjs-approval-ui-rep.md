@@ -103,6 +103,15 @@ Round-03 distribution probe 2026-12-04 (HEAD `b36165e`, disposable `%TEMP%\webvi
 - Packed manifest: `license MIT`, `type commonjs`, `engines {node >= 24}` (repo `>=22` incompatibility stands), `dependencies {}` (zero runtime deps), `optionalDependencies` 12 targets pinned `0.6.0` (win32 x64/ia32/arm64-msvc, darwin x64/arm64, linux x64/ia32/arm64-gnu + arm-gnueabihf, android arm64/armeabi, freebsd x64), scripts contain NO install hooks (`preinstall/install/postinstall` absent — consumer `npm install` runs no third-party scripts from this package).
 - Interactive window + decision round-trip NOT proven: needs a visible desktop session + user click, unavailable in this agent session. Recorded as blocked POC step, not PASS.
 
+Round-12 full desktop unit suite 2026-12-04 (HEAD `00baddb`, affected-suite gate for the Round-10 test addition):
+- `pnpm vitest run tests/unit/desktop`: 40 files passed, 379 passed / 2 skipped (88.85 s, worker limit untouched). No regressions from the sibling-peer test; pre-existing skips unchanged, no skip added.
+
+Round-13 implementation 2026-12-04 (product source changes):
+- Verdict durable `.seq` high-water mark (`src/core/verification/store.ts`): deleting the highest (or all) `VR-####.yaml` no longer reuses ids; 2 new tests (delete-highest, total-wipe).
+- Dashboard GET/API now gated with the same Host/Origin bar as POST (`src/core/dashboard/server.ts`, old export kept as alias); forged-Host/Origin GET reads return 403.
+- WebViewJS `0.6.0` added (root deps + desktop optionalDeps, identical range; `engines >=22` kept everywhere, window needs 24+ via explicit runtime gate). New `packages/desktop/src/webview-approval.ts` (local-only HTML, navigation/new-window denied, incognito, strict `{id, choice}` IPC re-validated through the broker) + `ackit-desktop approve-ui [--demo]`. Live smoke on this machine: window opens, stop sweeps pending to deny, temp cleanup best-effort (WebView2 lockfile may linger briefly).
+- Gates: `pnpm typecheck` exit 0, biome clean, focused suites 41/41 (webview 8 + broker 9 + verification 18 + dashboard 6), `pnpm build` + vendor closure ready.
+
 Round-04 headless/parity focused tests 2026-12-04 (HEAD `437e111`, no source changes — broker/lifecycle contract re-verified):
 - `pnpm vitest run tests/unit/desktop/broker.test.ts tests/unit/desktop/native-approval.test.ts`: 2 files, 12 passed / 1 skipped (1.78 s). Includes `never auto-approves: headless rejects, visible resolves deny-only` — headless fail-closed holds on this tree.
 - `pnpm vitest run tests/unit/desktop/lifecycle.test.ts tests/unit/desktop/settings-ui.test.ts`: 2 files, 61 passed (67.29 s, worker limit untouched). Covers grant/revoke/snapshot/dispatch paths the common UI must reuse.

@@ -1,0 +1,148 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  type BrokerHandle,
+  decide,
+  openBroker,
+  readRequest,
+  requestApproval,
+} from "../../../packages/desktop/src/broker.js";
+import {
+  checkNodeGuiSupported,
+  ensureWebviewDataDir,
+  escapeJsonForScriptTag,
+  parseIpcDecision,
+  removeDirBestEffort,
+  renderApprovalHtml,
+  renderIdleHtml,
+  resolveIpcDecision,
+} from "../../../packages/desktop/src/webview-approval.js";
+
+describe("webview approval view model (local HTML only, broker decides)", () => {
+  it("escapes script breakouts losslessly", () => {
+    const hostile = `</script><script>alert(1)</script><!--`;
+    const out = escapeJsonForScriptTag(JSON.stringify({ t: hostile }));
+    expect(out).not.toContain("</");
+    expect(JSON.parse(out)).toEqual({ t: hostile });
+  });
+
+  it("renders choices as buttons with catalog labels and no remote refs", () => {
+    const html = renderApprovalHtml({
+      id: "a".repeat(48),
+      action: "READ FILE",
+      target: "C:\\evil\\<b>bold</b>",
+      preview: "line1\nline2",
+      choices: ["deny", "once", "1h"],
+      expires: Date.now() + 60000,
+    });
+    expect(html).toContain("Content-Security-Policy");
+    expect(html).toContain('data-choice="deny"');
+    expect(html).toContain('data-choice="once"');
+    expect(html).toContain('data-choice="1h"');
+    // Deny is offered first (fail-closed order preserved from the request).
+    expect(html.indexOf('data-choice="deny"')).toBeLessThan(html.indexOf('data-choice="once"'));
+    // Untrusted text travels inside the inert JSON block, never raw HTML.
+    expect(html).not.toContain("<b>bold</b>");
+    expect(html).toContain("window.ipc.postMessage");
+    expect(html).not.toMatch(/https?:\/\//);
+    expect(html).not.toContain("src=");
+  });
+
+  it("idle document carries no scripts and no navigation surface", () => {
+    const html = renderIdleHtml();
+    expect(html).not.toContain("<script");
+    expect(html).not.toMatch(/https?:\/\//);
+  });
+
+  it("parses only well-formed decisions, never throws", () => {
+    const id = "b".repeat(48);
+    expect(parseIpcDecision(JSON.stringify({ id, choice: "once" }))).toEqual({
+      id,
+      choice: "once",
+    });
+    expect(parseIpcDecision("not json")).toBeNull();
+    expect(parseIpcDecision(JSON.stringify({ id: "short", choice: "once" }))).toBeNull();
+    expect(parseIpcDecision(JSON.stringify({ id, choice: "" }))).toBeNull();
+    expect(parseIpcDecision(JSON.stringify({ id, choice: "x".repeat(33) }))).toBeNull();
+    expect(parseIpcDecision(JSON.stringify({ id }))).toBeNull();
+    expect(parseIpcDecision(JSON.stringify(["array"]))).toBeNull();
+    expect(parseIpcDecision("x".repeat(3000))).toBeNull();
+  });
+
+  it("gates the window on Node 24+ without touching the running version", () => {
+    expect(() => checkNodeGuiSupported("22.14.0")).toThrow(/Node\.js 24 or newer/);
+    expect(() => checkNodeGuiSupported("24.0.0")).not.toThrow();
+  });
+
+  it("points WebView2 at an owned dir unless the operator configured one", async () => {
+    const saved = process.env["WEBVIEW2_USER_DATA_FOLDER"];
+    const root = await mkdtemp(path.join(tmpdir(), "ackit-webview-datadir-"));
+    try {
+      delete process.env["WEBVIEW2_USER_DATA_FOLDER"];
+      const dir = path.join(root, "broker");
+      await (await import("node:fs/promises")).mkdir(dir, { recursive: true });
+      const dataDir = await ensureWebviewDataDir(dir);
+      expect(dataDir).toBe(path.join(dir, "webview-data"));
+      expect(process.env["WEBVIEW2_USER_DATA_FOLDER"]).toBe(dataDir);
+      // Explicit operator configuration always wins and creates nothing.
+      process.env["WEBVIEW2_USER_DATA_FOLDER"] = path.join(root, "custom");
+      expect(await ensureWebviewDataDir(dir)).toBe(path.join(root, "custom"));
+    } finally {
+      if (saved === undefined) delete process.env["WEBVIEW2_USER_DATA_FOLDER"];
+      else process.env["WEBVIEW2_USER_DATA_FOLDER"] = saved;
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("removes temp state quietly, reporting leftovers instead of throwing", async () => {
+    const reported: string[] = [];
+    const root = await mkdtemp(path.join(tmpdir(), "ackit-webview-rm-"));
+    await removeDirBestEffort(root, (line) => reported.push(line));
+    expect(reported).toEqual([]);
+    const { existsSync } = await import("node:fs");
+    expect(existsSync(root)).toBe(false);
+  });
+});
+
+describe("webview IPC resolution through the real broker", () => {
+  let dir = "";
+  let handles: BrokerHandle[] = [];
+
+  beforeEach(async () => {
+    dir = await mkdtemp(path.join(tmpdir(), "ackit-webview-ipc-"));
+    handles = [];
+  });
+
+  afterEach(async () => {
+    const { closeBroker } = await import("../../../packages/desktop/src/broker.js");
+    for (const h of handles) await closeBroker(h).catch(() => {});
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("resolves an exact id+choice once; forged and replayed messages fail closed", async () => {
+    const handle = await openBroker({ dir });
+    handles.push(handle);
+    const { id, result } = await requestApproval(handle, {
+      action: "READ FILE",
+      target: "fixture",
+      choices: ["deny", "once"],
+      expires: Date.now() + 60000,
+    });
+    const stored = await readRequest(handle, id);
+    if (!stored) throw new Error("request missing");
+    // Forged choice and forged id are dropped before decide.
+    expect(await resolveIpcDecision(handle, JSON.stringify({ id, choice: "always" }))).toBeNull();
+    expect(
+      await resolveIpcDecision(handle, JSON.stringify({ id: "c".repeat(48), choice: "once" })),
+    ).toBeNull();
+    expect(await resolveIpcDecision(handle, "garbage")).toBeNull();
+    // Exact decision resolves once through the broker.
+    expect(await resolveIpcDecision(handle, JSON.stringify({ id, choice: "once" }))).toBe("once");
+    await expect(result).resolves.toBe("once");
+    // Replay after resolution fails closed.
+    expect(await resolveIpcDecision(handle, JSON.stringify({ id, choice: "once" }))).toBeNull();
+    await expect(decide(handle, id, stored.nonce, "once")).rejects.toThrow();
+  });
+});

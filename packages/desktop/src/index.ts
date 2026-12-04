@@ -278,6 +278,21 @@ export {
   setAutoUpdate,
 } from "./update-state.js";
 export { deleteSealed, hasSealed, loadSealed, saveSealed } from "./vault.js";
+export type { ApprovalView, IpcDecision, WebviewLoop } from "./webview-approval.js";
+export {
+  checkNodeGuiSupported,
+  choiceLabel,
+  ensureWebviewDataDir,
+  escapeJsonForScriptTag,
+  loadWebview,
+  parseIpcDecision,
+  removeDirBestEffort,
+  renderApprovalHtml,
+  renderIdleHtml,
+  resolveIpcDecision,
+  runWebviewApprovalLoop,
+  runWebviewDemo,
+} from "./webview-approval.js";
 export {
   canonicalWorkspaceDir,
   insideRoots,

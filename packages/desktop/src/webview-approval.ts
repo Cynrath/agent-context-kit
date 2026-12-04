@@ -1,0 +1,381 @@
+/**
+ * Cross-platform approval window (WebViewJS, OS system webview).
+ *
+ * This is the shared GUI producer that replaces the Windows-only C# helpers
+ * (`native/Approval.cs`, `native/Settings.cs`) on Windows, Linux, and macOS.
+ * Authority stays entirely with the broker (`./broker.js`): the renderer is
+ * untrusted, sees only `pending()` data (no nonces), and every decision is
+ * re-validated and recorded through `decide()` against the exact live
+ * request. Close/timeout/crash/expiry always resolve to deny via the broker.
+ *
+ * Security posture (mirrors the C# contract, TASK-0135):
+ * - Local packaged HTML only (`html:` source). No URL navigation:
+ *   `navigationHandler` and `newWindowHandler` deny everything.
+ * - No preload scripts, no custom protocols, no `expose()` bridge, no
+ *   DevTools, `incognito: true` (no persistent browser state).
+ * - Renderer → host is one strict JSON message `{id, choice}` over
+ *   `window.ipc.postMessage`; malformed or forged messages are dropped.
+ * - Untrusted text (action/target/preview) travels as JSON and is rendered
+ *   with `textContent` only — never `innerHTML`, no interpolation.
+ * - The Node.js addon is loaded lazily and only here: CLI, SDK, and MCP
+ *   flows never load GUI code. Node.js 22 keeps working for everything
+ *   except this window, which needs Node.js 24+ (WebViewJS engine floor);
+ *   the version gate below says so explicitly instead of failing obscurely.
+ */
+
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import {
+  type BrokerHandle,
+  closeBroker,
+  decide,
+  openBroker,
+  pending,
+  readRequest,
+  requestApproval,
+} from "./broker.js";
+import { type ApprovalChoice, approvalUiStrings } from "./native-approval.js";
+
+const ID_PATTERN = /^[a-f0-9]{48}$/;
+const MAX_CHOICE_LEN = 32;
+
+const CHOICE_TR: Record<ApprovalChoice, string> = {
+  deny: "Reddet",
+  once: "Bir kez izin ver",
+  session: "Oturum boyunca",
+  "15m": "15 dakika",
+  "1h": "1 saat",
+  "24h": "24 saat",
+  persistent: "Kalıcı oku",
+  ask: "Her seferinde sor",
+  always: "Kalıcı izin",
+  block: "Kalıcı engelle",
+};
+
+export type ApprovalView = {
+  id: string;
+  action: string;
+  target: string;
+  preview: string;
+  choices: ApprovalChoice[];
+  expires: number;
+};
+
+/** Fail fast with an actionable error when the GUI runtime is unavailable. */
+export function checkNodeGuiSupported(version = process.versions.node): void {
+  const major = Number.parseInt(version.split(".")[0] ?? "", 10);
+  if (!Number.isSafeInteger(major) || major < 24) {
+    throw new Error(
+      `The ACKit cross-platform approval window needs Node.js 24 or newer (running ${version}). ` +
+        `CLI, SDK, and MCP flows keep working on Node.js 22 without any GUI.`,
+    );
+  }
+}
+
+/** Lazy WebViewJS load with an actionable error (never a bare import crash). */
+export async function loadWebview(): Promise<typeof import("@webviewjs/webview")> {
+  try {
+    return await import("@webviewjs/webview");
+  } catch {
+    throw new Error(
+      "The optional '@webviewjs/webview' package is not installed. " +
+        "Install it explicitly to use the cross-platform approval window " +
+        "(it rides on the OS webview; no C#/Rust toolchain needed).",
+    );
+  }
+}
+
+/**
+ * Encode JSON for an inert `<script type="application/json">` block: `<`
+ * becomes `\u003c` so a hostile `</script>` inside approval text can never
+ * break out of the block. `JSON.parse` reverses the escape losslessly.
+ */
+export function escapeJsonForScriptTag(json: string): string {
+  return json.replace(/</g, "\\u003c");
+}
+
+/** Button label for a choice in the current UI language (catalog-driven). */
+export function choiceLabel(choice: ApprovalChoice): string {
+  const strings = approvalUiStrings();
+  const tr = CHOICE_TR[choice];
+  return strings[tr] ?? tr;
+}
+
+/** Full local HTML document for one approval request (no external refs). */
+export function renderApprovalHtml(view: ApprovalView): string {
+  const payload = escapeJsonForScriptTag(
+    JSON.stringify({
+      id: view.id,
+      action: view.action,
+      target: view.target,
+      preview: view.preview.slice(0, 4000),
+      choices: view.choices,
+      expires: view.expires,
+    }),
+  );
+  const buttons = view.choices
+    .map(
+      (c) =>
+        `<button type="button" data-choice="${c}">${choiceLabel(c).replace(/&/g, "&amp;").replace(/</g, "&lt;")}</button>`,
+    )
+    .join("\n      ");
+  // Labels come from the trusted locale catalog and carry no markup; the
+  // request-supplied id/action/target/preview below travel only inside the
+  // inert JSON block and are rendered with textContent.
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline';">
+<title>ACKit Approval</title>
+<style>body{font-family:system-ui,sans-serif;margin:1rem;max-width:34rem}button{display:block;width:100%;margin:.3rem 0;padding:.6rem;font-size:1rem}#preview{white-space:pre-wrap;word-break:break-word;background:#f4f4f4;padding:.5rem;max-height:12rem;overflow:auto}</style>
+</head>
+<body>
+<h1>Approval requested</h1>
+<p><strong>Action:</strong> <span id="action"></span></p>
+<p><strong>Target:</strong> <span id="target"></span></p>
+<p><strong>Expires:</strong> <span id="expires"></span></p>
+<pre id="preview"></pre>
+<div id="choices">
+      ${buttons}
+</div>
+<script type="application/json" id="req">${payload}</script>
+<script>
+(function () {
+  var req = JSON.parse(document.getElementById("req").textContent);
+  document.getElementById("action").textContent = req.action;
+  document.getElementById("target").textContent = req.target;
+  document.getElementById("expires").textContent = new Date(req.expires).toISOString();
+  document.getElementById("preview").textContent = req.preview;
+  document.querySelectorAll("#choices button").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      window.ipc.postMessage(JSON.stringify({ id: req.id, choice: btn.getAttribute("data-choice") }));
+      btn.disabled = true;
+    });
+  });
+})();
+</script>
+</body>
+</html>`;
+}
+
+/** Idle document shown while no approval is pending. */
+export function renderIdleHtml(): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';">
+<title>ACKit Approval</title>
+</head>
+<body><p>No pending approvals. This window approves local operations only.</p></body>
+</html>`;
+}
+
+export type IpcDecision = { id: string; choice: string };
+
+/**
+ * Strict renderer-message parse: returns `{id, choice}` or null. Never
+ * throws, never trusts: the broker re-validates id/nonce/choice on decide.
+ */
+export function parseIpcDecision(body: string): IpcDecision | null {
+  if (typeof body !== "string" || body.length > 2048) return null;
+  let value: unknown;
+  try {
+    value = JSON.parse(body);
+  } catch {
+    return null;
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const { id, choice } = value as Record<string, unknown>;
+  if (typeof id !== "string" || !ID_PATTERN.test(id)) return null;
+  if (typeof choice !== "string" || choice.length < 1 || choice.length > MAX_CHOICE_LEN)
+    return null;
+  return { id, choice };
+}
+
+/**
+ * Resolve one renderer message through the broker: exact live request +
+ * offered choice → single `decide()`. Returns the recorded choice, or null
+ * when the message is forged, stale, or already resolved (fail-closed).
+ */
+export async function resolveIpcDecision(
+  handle: BrokerHandle,
+  body: string,
+): Promise<ApprovalChoice | null> {
+  const parsed = parseIpcDecision(body);
+  if (!parsed) return null;
+  const req = await readRequest(handle, parsed.id);
+  if (!req) return null;
+  if (!(req.choices as string[]).includes(parsed.choice)) return null;
+  try {
+    return await decide(handle, req.id, req.nonce, parsed.choice as ApprovalChoice);
+  } catch {
+    return null;
+  }
+}
+
+export type WebviewLoop = {
+  handle: BrokerHandle;
+  stop: () => Promise<void>;
+};
+
+/**
+ * WebView2 profile directory: the OS webview persists cookies, cache, and
+ * storage into a user-data folder. Defaulting to the OS Edge profile location
+ * both pollutes the user's browser profile and fails where that location is
+ * not writable (observed: E_ACCESSDENIED on WebView2 init). Point it at an
+ * owned directory under the broker dir instead (the broker dir already lives
+ * under the 0700 ACKit-private state tree); an explicitly configured
+ * `WEBVIEW2_USER_DATA_FOLDER` always wins and is never overridden.
+ */
+export async function ensureWebviewDataDir(dir: string): Promise<string> {
+  const configured = process.env["WEBVIEW2_USER_DATA_FOLDER"];
+  if (typeof configured === "string" && configured !== "") return configured;
+  const dataDir = path.join(dir, "webview-data");
+  await mkdir(dataDir, { recursive: true });
+  process.env["WEBVIEW2_USER_DATA_FOLDER"] = dataDir;
+  return dataDir;
+}
+
+/**
+ * Open one approval window against `dir` and serve its pending queue until
+ * stopped. Exactly-once per request is enforced by the broker (`decide`
+ * writes `wx`); concurrent requests are served oldest-first in place.
+ * Closing the window does not grant anything: undecided requests expire or
+ * are swept by the broker, and `stop()` sweeps them immediately.
+ */
+export async function runWebviewApprovalLoop(options: {
+  dir: string;
+  pollMs?: number;
+  report?: (line: string) => void;
+}): Promise<WebviewLoop> {
+  checkNodeGuiSupported();
+  const { Application } = await loadWebview();
+  await ensureWebviewDataDir(options.dir);
+  const handle = await openBroker({ dir: options.dir });
+  const report = options.report ?? (() => {});
+  const app = new Application();
+  const win = app.createBrowserWindow({ title: "ACKit Approval", width: 560, height: 480 });
+  const view = win.createWebview({
+    html: renderIdleHtml(),
+    incognito: true,
+    navigationHandler: () => false,
+    newWindowHandler: () => false,
+  });
+  view.onIpcMessage((message) => {
+    void (async () => {
+      const decided = await resolveIpcDecision(handle, message.body.toString("utf8"));
+      if (decided) {
+        lastShown = "";
+        report(`Approval decided: ${decided}`);
+      }
+    })().catch(() => {});
+  });
+  app.run();
+  let lastShown = "";
+  let stopped = false;
+  const render = (html: string) => {
+    try {
+      view.loadHtml(html);
+    } catch (error) {
+      report(`Approval window render failed: ${error instanceof Error ? error.message : error}`);
+    }
+  };
+  const tick = async () => {
+    if (stopped) return;
+    let list: Awaited<ReturnType<typeof pending>>;
+    try {
+      list = await pending(handle);
+    } catch {
+      return;
+    }
+    const current = list[0];
+    const key = current ? current.id : "";
+    if (key === lastShown) return;
+    lastShown = key;
+    if (!current) {
+      render(renderIdleHtml());
+      return;
+    }
+    render(
+      renderApprovalHtml({
+        id: current.id,
+        action: current.action,
+        target: current.target,
+        preview: current.preview,
+        choices: current.choices,
+        expires: current.expires,
+      }),
+    );
+  };
+  const timer = setInterval(() => {
+    void tick().catch(() => {});
+  }, options.pollMs ?? 500);
+  const stop = async () => {
+    if (stopped) return;
+    stopped = true;
+    clearInterval(timer);
+    try {
+      app.exit();
+    } catch {
+      // Native teardown is best-effort; broker sweep below is authoritative.
+    }
+    await closeBroker(handle);
+  };
+  await tick();
+  return { handle, stop };
+}
+
+/**
+ * Best-effort directory removal: the OS webview may keep browser
+ * subprocesses (and their lockfile) alive briefly after `app.exit()`, so a
+ * single `rm` can hit EBUSY. Retry briefly, then report the leftover path
+ * instead of throwing (temp state is harmless; the OS reclaims it).
+ */
+export async function removeDirBestEffort(
+  dir: string,
+  report: (line: string) => void,
+): Promise<void> {
+  for (let attempt = 0; attempt < 6; attempt++) {
+    try {
+      await rm(dir, { recursive: true, force: true });
+      return;
+    } catch {
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  }
+  report(`Demo state left at ${dir}; remove it manually (a browser process may still hold it).`);
+}
+
+/**
+ * Self-contained interactive demo: temp broker dir, one sample READ FILE
+ * request, real window, user's click decides. Returns the recorded choice.
+ * Nothing touches live state; the temp dir is removed afterwards.
+ */
+export async function runWebviewDemo(options: {
+  report?: (line: string) => void;
+}): Promise<ApprovalChoice> {
+  checkNodeGuiSupported();
+  const report = options.report ?? (() => {});
+  const dir = await mkdtemp(path.join(tmpdir(), "ackit-webview-demo-"));
+  report(`Demo approval window opening (state: disposable, nothing live touches it).`);
+  const loop = await runWebviewApprovalLoop({ dir, report });
+  try {
+    const { result } = await requestApproval(loop.handle, {
+      action: "READ FILE",
+      target: "demo-fixture.txt",
+      preview:
+        "Demo approval.\nChoose a button in the ACKit Approval window.\nClosing the window lets this request expire to deny.",
+      choices: ["deny", "once", "session", "15m", "1h", "24h"],
+      expires: Date.now() + 120000,
+    });
+    const choice = await result;
+    report(`Demo decision recorded: ${choice}`);
+    return choice;
+  } finally {
+    await loop.stop();
+    await removeDirBestEffort(dir, report);
+  }
+}
