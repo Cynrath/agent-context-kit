@@ -120,6 +120,7 @@ if (JSON.stringify(installedManifest).includes("workspace:")) {
 for (const dep of [
   "@audio/decode-mp3",
   "@pdf-lib/fontkit",
+  "@webviewjs/webview",
   "docx",
   "exceljs",
   "pdf-lib",
