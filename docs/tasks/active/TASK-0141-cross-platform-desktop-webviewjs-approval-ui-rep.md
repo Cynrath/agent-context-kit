@@ -113,3 +113,7 @@ Round-05 hygiene bundle 2026-12-04 (HEAD `9b11fee`, product sources unchanged):
 - `node dist/cli/index.js scan --ci`: exit 0 (binary-skips only for known assets/fonts/images; readiness 98/100, threshold 80 — pass; single HIGH is the known duplicate-content advisory in `docs/rebuild/decisions/ADR-0015`, not a new finding).
 - `node dist/cli/index.js doctor`: all checks passed (config/tasks/skills OK; managed assets `conflict-user-modified (3)` pre-existing, unchanged).
 - Remote: `origin/master` = `874c5537`; PR #47 still Draft/MERGEABLE/CLEAN on the feature branch. No push/merge attempted (master mutation needs explicit user authorization).
+
+Round-06 release truth 2026-12-04 (read-only; no publish/tag/version action taken):
+- Source `package.json` = `0.5.5`; npm `latest` = `0.5.5` (registry `time['0.5.5']` = 2026-11-17); `git tag` has `v0.5.5`; `gh release list` shows `v0.5.5` as Latest (2026-11-17). Older `publishedStable 0.5.3/0.5.2/0.4.1` notes in historical docs are stale and are NOT followed.
+- Consequence: this branch (source `0.5.5` + unreleased Desktop/WebViewJS work) targets the NEXT release, whatever version governance assigns — no version bump, no overwrite of `0.5.5`, no tag/release/publish from this session.
