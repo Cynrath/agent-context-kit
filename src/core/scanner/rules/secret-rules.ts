@@ -83,23 +83,64 @@ export const ackit002PrivateKeyBlock: ScanRule = {
 };
 
 export const GENERIC_ASSIGNMENT =
-  /\b(pass(word|wd)?|secret|api[-_]?key|auth[-_]?token|client[-_]?secret|access[-_]?key)\b\s*[:=]\s*(?:"([^"\s]{6,})"|'([^'\s]{6,})'|([^\s"'#]{6,}))/i;
+  /(?<![A-Za-z0-9])(pass(word|wd)?|secret|api[-_]?key|auth[-_]?token|client[-_]?secret|access[-_]?key)(?![A-Za-z0-9])\s*[:=]\s*(?:"((?:[^"\\]|\\.){6,})"|'((?:[^'\\]|\\.){6,})'|([^\s"'#]{6,}))/i;
+
+const GENERIC_ASSIGNMENT_GLOBAL = new RegExp(GENERIC_ASSIGNMENT.source, "gi");
 
 // NOTE: the key alternation above intentionally excludes bare `user`/`username`
-// as a secret — `user = normalname` never reaches this rule (no pattern change
-// needed). Unquoted right-hand sides that read as code or config lookups
-// (member access, calls, subscripts, well-known accessor prefixes) are not
-// literals and must not fire.
-const NONLITERAL_CREDENTIAL_SOURCE =
-  /^(?:process\.|env\.|config(?:uration)?[.[]|secrets?[.[]|vault[.[]|store[.[]|.*\.fromhexstring\(|.*\.getsecret\(|.*getenv\(|.*\.get\(|new\s|await\s|random|guid|uuid|generated|undefined|null|true|false|none\b)/i;
+// as a secret — `user = normalname` never reaches this rule. Underscore
+// compounds (`db_password`, `app_secret`) DO match: boundaries are
+// alnum-only, so `_` no longer hides a credential name. `username_password`
+// fires (it names a password); bare `username` still never reaches this rule.
+// Quoted right-hand sides (groups 3/4) allow spaces and backslash escapes
+// (e.g. a quoted value with a space, or an escaped quote inside).
+// Unquoted right-hand sides (group 5) fire unless they parse as code
+// (see isCodeReference): dotted data (`db.pass.2024x`), bracket/paren data
+// (`pa(ss)word-123`, `abc[123]def-99`), and `-`-joined literals stay
+// findings; only structured code expressions are excluded. Ambiguous stays
+// finding (fail closed).
+const SINGLETON_NONLITERAL =
+  /^(?:undefined|null|true|false|none|empty|nil|generated|random|guid|uuid)[;,]?$/i;
 
-function isNonliteralCredentialSource(value: string): boolean {
-  return (
-    value.includes(".") ||
-    value.includes("(") ||
-    value.includes("[") ||
-    NONLITERAL_CREDENTIAL_SOURCE.test(value)
-  );
+const ACCESSOR_PREFIX =
+  /^(?:process\.env\b|env[$:.[]|config(?:uration)?[.?[]|secrets?[.?[]|vault[.?[]|store[.?[]|options[.?[])/i;
+
+const ACCESSOR_CALL = /(?:\.fromhexstring\s*\(|\.getsecret\s*\(|getenv\s*\(|\.get\s*\()/i;
+
+const KEYWORD_STATEMENT = /^(?:new|await|typeof|nameof)\s+/i;
+
+const INTERPOLATION = /(?:\$\{|\$\(|%[A-Za-z_]+%|\{\{|`|\$[A-Za-z_])/;
+
+const MEMBER_CHAIN = /^[A-Za-z_$][A-Za-z0-9_$]*(\.[A-Za-z_$][A-Za-z0-9_$]*)+[;,]?$/;
+
+const CALL_EXPR = /^[A-Za-z_$][\w$.]*\s*\([^;]*\)[;,]?$/;
+
+const INDEX_EXPR = /^[\w$.]+\[[^\s"'#]*\][;,]?$/;
+
+const BARE_CODE_WORD = /^[A-Za-z_$][\w$]*[;,]?$/;
+
+function stripTrailing(value: string): string {
+  return value.replace(/[;,)]+$/, "");
+}
+
+function isCodeReference(rawValue: string, rawKey: string): boolean {
+  const value = stripTrailing(rawValue.trim());
+  if (value.length === 0) return true;
+  if (INTERPOLATION.test(value)) return true;
+  if (SINGLETON_NONLITERAL.test(value)) return true;
+  if (KEYWORD_STATEMENT.test(value)) return true;
+  if (ACCESSOR_PREFIX.test(value)) return true;
+  if (ACCESSOR_CALL.test(value)) return true;
+  if (MEMBER_CHAIN.test(value)) return true;
+  if (CALL_EXPR.test(value)) return true;
+  if (INDEX_EXPR.test(value)) return true;
+  if (value.includes("=>")) return true;
+  if (BARE_CODE_WORD.test(value)) {
+    const norm = (s: string): string => s.toLowerCase().replace(/[-_]/g, "");
+    if (norm(value) === norm(rawKey)) return true;
+    if (/[A-Z]/.test(value) && !/\d/.test(value)) return true;
+  }
+  return false;
 }
 
 export const ackit003GenericCredentialAssignment: ScanRule = {
@@ -113,15 +154,17 @@ export const ackit003GenericCredentialAssignment: ScanRule = {
   evaluate({ content }) {
     const drafts = [];
     for (const view of iterLines(content)) {
-      const match = GENERIC_ASSIGNMENT.exec(view.text);
-      if (match !== null) {
-        // Quoted values (groups 3/4) are true literals and always fire.
-        // Unquoted values (group 5) that read as code/config lookups are
-        // skipped; only literal-looking values fire.
+      // Every credential assignment on the line is judged on its own merits,
+      // so an early nonliteral no longer masks a later true positive.
+      for (const match of view.text.matchAll(GENERIC_ASSIGNMENT_GLOBAL)) {
+        if (match.index === undefined) continue;
+        // Quoted values (groups 3/4) are true literals and always fire,
+        // including spaces/escapes inside the quotes. Unquoted values
+        // (group 5) fire unless structurally code (see isCodeReference).
         if (
           match[3] === undefined &&
           match[4] === undefined &&
-          isNonliteralCredentialSource(match[5] ?? "")
+          isCodeReference(match[5] ?? "", match[1] ?? "")
         ) {
           continue;
         }
@@ -131,7 +174,7 @@ export const ackit003GenericCredentialAssignment: ScanRule = {
           severity: this.severity,
           category: this.category,
           message: "credential-like assignment with literal value",
-          offset: view.offset + (match.index ?? 0),
+          offset: view.offset + match.index,
           rawEvidence:
             valueGroup.length >= 6 ? `${match[1] ?? "key"}=${valueGroup}` : view.text.trim(),
           remediation: this.remediation,
@@ -205,18 +248,41 @@ function looksProseShaped(value: string): boolean {
   return segments.every((segment) => segment.length === 0 || PROSE_SEGMENT.test(segment));
 }
 
+// Credential-slot boost (assignment-key proximity, <=40 chars back):
+// the same value in `password`/`api_key`/`token`/`secret` context still fires
+// even if GUID/SHA/path/markdown-shaped. Quoted JSON keys (`"token":`)
+// and suffixed names (`password_hash`, `SECRET_KEY`) count as credential
+// slots. Structured non-credential shapes below apply ONLY outside credential
+// slots — never as blanket hex/base64 allowlists, so
+// `wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY` still fires.
+const CREDENTIAL_SLOT =
+  /(?<![A-Za-z0-9])["']?(?:pass(?:word|wd)?|secret|api[-_]?key|auth[-_]?token|client[-_]?secret|access[-_]?key|token|pwd)[\w-]*["']?\s*[:=]\s*["']?$/i;
+
+const GUID_SHAPE =
+  /^(?:[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}|[0-9A-Fa-f]{32})$/;
+
+const SHA_SHAPE = /^(?:[0-9A-Fa-f]{40}|[0-9A-Fa-f]{64})$/;
+
+const DATA_KEY =
+  /(?:^|[^A-Za-z0-9])["']?(?:data|image|png|fixture|sample|example|expected|digest|checksum|commit|sha|guid|name|title|label|message|description|path|url|file|id)[\w-]*["']?\s*[:=]\s*["']?$/i;
+
+const GENERIC_PATH_DIR =
+  /(?:^|[^A-Za-z0-9])(?:var|usr|tmp|docs?|src|dist|assets?|images?|cache|logs?|AppData|ionic|node_modules)\b/i;
+
 /**
  * Per-line global scan for long token-shaped runs. A candidate counts only
  * when (a) it is boundary-clean (neighbors are not alphanumerics, so it is
  * not embedded in a longer identifier), (b) it is value-positioned (quoted,
  * or preceded within ~8 chars by `= : " '`, `(`, `[`, `,` — bare whitespace
- * alone does not count, so prose words stay silent), (c) it is not
- * prose-shaped (word joins and bare identifiers, see looksProseShaped), and
- * (d) it passes looksHighEntropy. This fires without a trailing `;`
- * (Python/YAML/JSON/TOML/.env). Recall is a superset of the old `;`
- * -anchored match for mixed/delimited secret shapes; pure word-shaped runs
- * are the documented precision trade-off (identifiers, i18n keys, doc
- * paths, and slash-joined prose stay silent here).
+ * alone does not count, so prose words stay silent), (c) it is not a
+ * structured non-credential shape outside credential slots (prose joins,
+ * exact GUID/SHA, digest label + SHA, markdown link target, generic file
+ * path, data/test key proximity), and (d) it passes looksHighEntropy. This
+ * fires without a trailing `;` (Python/YAML/JSON/TOML/.env). Recall is a
+ * superset of the old `;`-anchored match for mixed/delimited secret shapes;
+ * pure word-shaped runs are the documented precision trade-off (identifiers,
+ * i18n keys, doc paths, and slash-joined prose stay silent here). The same
+ * value in a credential slot always stays a finding.
  */
 function lineEntropyCandidates(line: string): EntropyCandidate[] {
   const candidates: EntropyCandidate[] = [];
@@ -229,7 +295,19 @@ function lineEntropyCandidates(line: string): EntropyCandidate[] {
     if (ENTROPY_BOUNDARY.test(before) || ENTROPY_BOUNDARY.test(after)) continue;
     const quoted = (before === '"' && after === '"') || (before === "'" && after === "'");
     if (!quoted && !ENTROPY_VALUE_PREFIX.test(line.slice(Math.max(0, index - 8), index))) continue;
-    if (looksProseShaped(value)) continue;
+    const window40 = line.slice(Math.max(0, index - 40), index);
+    const credential = CREDENTIAL_SLOT.test(window40);
+    if (!credential) {
+      if (looksProseShaped(value)) continue;
+      if (GUID_SHAPE.test(value)) continue;
+      if (SHA_SHAPE.test(value)) continue;
+      if (/sha(?:256|512)\s*:\s*["']?$/i.test(window40) && SHA_SHAPE.test(value)) continue;
+      if (/\]\([^()]*$/.test(window40)) continue;
+      if (value.includes("/") || value.includes("\\")) {
+        if (GENERIC_PATH_DIR.test(window40 + value)) continue;
+      }
+      if (DATA_KEY.test(window40)) continue;
+    }
     candidates.push({ value, index });
   }
   return candidates;

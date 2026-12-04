@@ -13,7 +13,12 @@ export const CACHE_DIR_RELATIVE = ".ackit/cache/scan";
 // findings must not be trusted under the new rules. Any future change to
 // rule evaluate() semantics must bump this again: the cache key binds file
 // content, not rule source, so stale entries would otherwise survive.
-export const RULE_SCHEMA_VERSION = 5;
+// Bumped 5 -> 6 for TASK-0143: ACKIT003 structured code-vs-data classifier
+// (multi-match per line, escape/space-aware quotes, alnum key boundaries)
+// + ACKIT005 credential-slot boost with structured non-credential
+// suppression (GUID/SHA exact, digest label, markdown link target, generic
+// file-path dirs, data-key proximity). Stale warm caches must recompute.
+export const RULE_SCHEMA_VERSION = 6;
 
 export interface CacheEntry {
   key: string;

@@ -32,7 +32,7 @@ the line immediately above it.
 
 ```
 # ackit-ignore:ACKIT003 reviewed: vendor sample, rotated upstream
-app_password = redacted-sample-value
+app_password = REDACTED
 ```
 
 Only real comment tokens count: markers inside strings, regex literals, or
@@ -57,17 +57,27 @@ distinct `SCAN-SUPPRESSION-*` diagnostics and never silence a finding. Move
 older directives to a supported comment and add a reason if needed, or use a
 scoped policy suppression with reason and expiry.
 
-Precision notes: ACKIT003 fires on quoted and unquoted credential-shaped
-assignments but excludes non-literal sources (`env`/`config`/`store`,
-`random`/`fromhex`, member/call/index expressions); a bare `user` key alone
-is not a finding; ACKIT004 connection-string detection is unchanged.
+Precision notes (TASK-0143): ACKIT003 fires on quoted (spaces/escapes
+allowed) and unquoted credential-shaped assignments; unquoted values fire
+unless they parse as code (valid member chains, trailing calls/indexes,
+`process.env`/`env`/`config`/`secret-store`/`vault` accessors,
+interpolation, same-name/bare CamelCase refs, exact singletons
+`generated`/`undefined`/`null`/…); dotted (`db.pass.2024x`), paren/bracket
+(`pa(ss)word`, `abc[123]def`) and `-`-joined data stays finding; every
+assignment on a line is judged (no first-match masking); key boundaries are
+alnum-only (`db_password` fires, bare `user`/`username` never fires);
+ACKIT004 connection-string detection is unchanged.
 ACKIT005 is advisory-only on 32+ character high-entropy value-positioned
-literals, with or without a trailing `;`, across formats; bare identifiers
-and slash/dash/underscore/`+`/`=`-joined word runs stay silent (their
-segments are letters/digits/version-like only — real encoded secrets mix
-letters and digits inside a segment or carry `+`/`=` structure), there is
-no blanket GUID/test allowlist, and uncertain matches stay advisory.
-Passphrase-style joins remain ACKIT003's job on assignment lines.
+literals, with or without a trailing `;`, across formats; the same value in
+a credential slot (`password`/`secret`/`api_key`/`token`/`pwd`, quoted JSON
+keys and `*_hash`/`*_KEY` suffixes included) still fires even when
+GUID/SHA/path/markdown-shaped; outside credential slots only structured
+non-credential shapes stay silent (prose joins, exact GUID 8-4-4-4-12/32-hex,
+exact SHA 40/64-hex, `sha256:` label + SHA, markdown link targets, generic
+`src`/`dist`/`assets`/`node_modules`/… file paths, `data`/`expected`/`digest`
+/`commit`/… key proximity) — never a blanket hex/base64 allowlist, and
+uncertain matches stay advisory. Passphrase-style joins remain ACKIT003's
+job on assignment lines.
 
 Parity: CLI, JSON, SARIF, Markdown, HTML, SDK, MCP, Action, VSIX Problems,
 and readiness share `groupScanFindings`; SARIF `classification` is bound to
