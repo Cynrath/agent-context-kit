@@ -1,10 +1,9 @@
 /**
  * Resident-grade WebView approval presenter.
  *
- * Implements the same `show` contract as `showNativeApproval`
- * (`./native-approval.js`) so the resident broker notifier
- * (`createApprovalNotifier`) can drive it without any other change:
- * exactly-once stays enforced by the broker (`decide` with the live nonce),
+ * Implements the resident `ApprovalShow` contract (`./native-approval.js`)
+ * so the resident broker notifier (`createApprovalNotifier`) can drive it
+ * without any other change: exactly-once stays enforced by the broker (`decide` with the live nonce),
  * this module only returns the raw renderer choice (or rejects).
  *
  * Design rules (TASK-0141, TASK-0135 contract preserved):
@@ -199,6 +198,7 @@ export type ShowHost = {
   onIpcMessage(cb: (body: string) => void): void;
   onLoadFinished(cb: () => void): void;
   reload(): void;
+  bringToFront(): void;
   setTheme(theme: "System" | "Light" | "Dark"): void;
   setVisible(visible: boolean): void;
   exit(): void;
@@ -212,7 +212,21 @@ async function createRealHost(opts: { report: (line: string) => void }): Promise
   // statically import the native package (headless CLI safety).
   const { Application, Theme } = await loadWebview();
   const app = new Application();
-  const win = app.createBrowserWindow({ title: "ACKit Approval", width: 560, height: 480 });
+  const win = app.createBrowserWindow({
+    title: "ACKit Approval",
+    width: 560,
+    height: 480,
+    // Approvals must not sink behind other windows: the native helper stayed
+    // topmost while visible. Re-asserted on every show (compositors may drop
+    // it on Wayland — guarded, never fatal).
+    alwaysOnTop: true,
+  });
+  try {
+    win.setAlwaysOnTop(true);
+  } catch {
+    // Wayland and locked-down sessions may ignore topmost; the focus call
+    // below still brings the window forward where the platform allows it.
+  }
   win.registerProtocol(APPROVAL_PROTOCOL, createApprovalProtocolHandler());
   const view = win.createWebview({
     url: APPROVAL_URL,
@@ -257,6 +271,23 @@ async function createRealHost(opts: { report: (line: string) => void }): Promise
         report(`Approval window render failed: ${error instanceof Error ? error.message : error}`);
       }
     },
+    bringToFront: () => {
+      try {
+        retained.win.show();
+      } catch {
+        // Window-level show is best-effort; focus below is the real goal.
+      }
+      try {
+        retained.win.focus();
+      } catch (error) {
+        report(`Approval window focus failed: ${error instanceof Error ? error.message : error}`);
+      }
+      try {
+        retained.win.setAlwaysOnTop(true);
+      } catch {
+        // Compositors (notably Wayland) may drop topmost; never fatal.
+      }
+    },
     setTheme: (theme) => {
       try {
         const mapped =
@@ -295,10 +326,12 @@ export function resolveResidentShow(deps: {
   webview: Pick<WebviewShow, "show">;
   native: (item: WebviewShowItem, opts?: WebviewShowOptions) => WebviewShowHandle;
 }): (item: WebviewShowItem, opts?: WebviewShowOptions) => WebviewShowHandle {
-  // WebView first; the native helper only fires when the WebView presenter
-  // throws synchronously (incapable host, init failure). A rejected async
-  // decision never falls through: rejections already resolved fail-closed
-  // through the broker, so falling back on them would double-present.
+  // WebView first; the fallback only fires when the WebView presenter throws
+  // synchronously (incapable host, init failure). The fallback is the retired
+  // native stub (fail-closed throw) now that the C# helper is removed. A
+  // rejected async decision never falls back: rejections already resolved
+  // fail-closed through the broker, so falling back on them would
+  // double-present.
   return (item, opts) => {
     try {
       return deps.webview.show(item, opts);
@@ -448,6 +481,9 @@ export function createWebviewShow(options: {
           if (committed) h.reload();
           // Pending navigation serves the latest document when nothing has
           // committed yet (same pre-commit rule as runWebviewApprovalLoop).
+          // Every new request surfaces the window: topmost + focused, so the
+          // focused-window hotkey is one click away at most.
+          h.bringToFront();
           const theme = opts.theme;
           if (theme === "Light" || theme === "Dark" || theme === "System") {
             h.setTheme(theme);

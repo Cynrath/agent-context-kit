@@ -153,10 +153,8 @@ describe("optional desktop distribution from local packed tarballs", () => {
     const desktop = (await import(
       indexEntry
     )) as typeof import("../../../packages/desktop/src/index.js");
-    const prepared = await desktop.prepare(desktop.desktopPaths(stateDir));
-    expect(prepared.digest).toBe(desktop.currentNativeDigest());
     const status = await desktop.status(desktop.desktopPaths(stateDir));
-    expect(status.prepared).toBe(true);
+    expect(status.running).toBe(false);
     // Bin entrypoint works through the consumer's symlinked layout.
     const help = spawnSync(process.execPath, [entry, "--help"], {
       encoding: "utf8",

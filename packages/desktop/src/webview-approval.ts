@@ -527,7 +527,18 @@ export async function runWebviewApprovalLoop(options: {
     );
   }
   const app = new Application();
-  const win = app.createBrowserWindow({ title: "ACKit Approval", width: 560, height: 480 });
+  const win = app.createBrowserWindow({
+    title: "ACKit Approval",
+    width: 560,
+    height: 480,
+    // Approvals must not sink behind other windows while the user decides.
+    alwaysOnTop: true,
+  });
+  try {
+    win.setAlwaysOnTop(true);
+  } catch {
+    // Compositors (notably Wayland) may ignore topmost; focus below still applies.
+  }
   // Custom protocol first: registrations are fixed at webview creation time.
   // The bundled document loads over `ackit://` (preferred on Windows over
   // NavigateToString-style inline HTML); every other navigation is denied.
@@ -588,7 +599,7 @@ export async function runWebviewApprovalLoop(options: {
       if (late) report("Approval renderer ready (slow initialization).");
     });
   });
-  const render = (html: string) => {
+  const render = (html: string, surface: boolean) => {
     try {
       setCurrentHtml(html);
       // Skip reload until the first document commits; the pending
@@ -597,6 +608,25 @@ export async function runWebviewApprovalLoop(options: {
       view.reload();
     } catch (error) {
       report(`Approval window render failed: ${error instanceof Error ? error.message : error}`);
+    }
+    // Surface the window only for real requests, never for the idle
+    // document: topmost + focused, so the focused-window hotkey
+    // (Ctrl+Alt+Enter) is one click away at most.
+    if (!surface) return;
+    try {
+      retained.win.show();
+    } catch {
+      // Window-level show is best-effort; focus below is the real goal.
+    }
+    try {
+      retained.win.focus();
+    } catch (error) {
+      report(`Approval window focus failed: ${error instanceof Error ? error.message : error}`);
+    }
+    try {
+      retained.win.setAlwaysOnTop(true);
+    } catch {
+      // Compositors (notably Wayland) may drop topmost; never fatal.
     }
   };
   const tick = async () => {
@@ -627,7 +657,7 @@ export async function runWebviewApprovalLoop(options: {
     lastShown = key;
     ticksSinceRender = 0;
     if (!current) {
-      render(renderIdleHtml());
+      render(renderIdleHtml(), false);
       return;
     }
     render(
@@ -639,6 +669,7 @@ export async function runWebviewApprovalLoop(options: {
         choices: current.choices,
         expires: current.expires,
       }),
+      true,
     );
   };
   const timer = setInterval(() => {

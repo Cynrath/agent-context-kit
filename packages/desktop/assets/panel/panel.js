@@ -263,10 +263,6 @@ const extra = {
   "Geliştirme dalı": ["Development branch", "Entwicklungs-Branch"],
   "Kontrol aralığı": ["Check interval", "Prüfintervall"],
   "Otomatik yeniden başlat": ["Restart automatically", "Automatisch neu starten"],
-  "Yerel hazırlık: ackit-desktop prepare": [
-    "Local preparation: ackit-desktop prepare",
-    "Lokale Vorbereitung: ackit-desktop prepare",
-  ],
   Aday: ["Candidate", "Kandidat"],
   "Son kontrol": ["Last check", "Letzte Prüfung"],
   Etkin: ["Active", "Aktiv"],
@@ -1234,7 +1230,7 @@ function renderPreferences() {
     ["Uygulama", state.productVersion],
     ["Durum dizini", state.stateDir],
     ["Yerel işlem", state.brokerDir],
-    ["Yerel onay", state.nativeDigest ?? "—"],
+    ["Yerel onay", state.approvalEngine ?? "—"],
   ]) {
     info.append(node("dt", T(name)), node("dd", value));
   }

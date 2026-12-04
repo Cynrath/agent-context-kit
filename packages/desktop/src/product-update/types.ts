@@ -5,9 +5,9 @@
  * and the web panel. No network, no process control, no paths here: pure
  * types plus narrow validation used by the resolver, verifier, and store.
  *
- * The legacy local-prepare flow (`update-state.ts`: `updateLocal` /
- * `rollbackLocal`) keeps its own vocabulary and semantics; nothing here
- * changes it.
+ * The retired local-prepare flow (`updateLocal` / `rollbackLocal`,
+ * removed with the C# helpers in TASK-0141) kept its own vocabulary and
+ * semantics; nothing here changed it.
  */
 
 /** Product distribution channels (ADR-0039). Default is `stable`. */

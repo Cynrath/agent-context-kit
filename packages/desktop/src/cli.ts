@@ -5,21 +5,19 @@
  * Commands (all state under the ACKit-private state directory; the
  * standalone installation is never touched):
  *
- *   ackit-desktop status [--json]      broker/native/state report
- *   ackit-desktop prepare              build the digest-pinned native helper
- *   ackit-desktop launch [--no-tray]   run the resident approval producer
+ *   ackit-desktop status [--json]      broker and state report
+ *   ackit-desktop launch [--no-tray]   run the resident (approvals, tray, panel)
  *   ackit-desktop stop                 signal a resident launch to stop
  *   ackit-desktop settings             roots, permissions, update preferences
  *   ackit-desktop permissions          allow/ask/deny rule summary
  *   ackit-desktop audit [--limit N]    bounded broker audit tail
  *   ackit-desktop approvals            pending approval requests
  *   ackit-desktop autostart [on|off]   login startup (opt-in, owned entries)
- *   ackit-desktop update               re-prepare local artifacts (no network)
- *   ackit-desktop rollback             restore the previous preparation
  *   ackit-desktop approve-ui [--demo]  cross-platform approval window
  *                  (OS webview; default attaches to this state dir, --demo
  *                  runs a self-contained disposable round-trip)
- *   ackit-desktop auto-update [on|off] idle auto-prepare preference
+ *   ackit-desktop auto-update [on|off] legacy auto-prepare preference
+ *                  (read by product auto-checks; no local preparation runs)
  *   ackit-desktop migrate [--from DIR] [--apply] [--include-categories]
  *                  [--allow-widen] [--rollback]
  *                  explicit opt-in import from standalone state (dry-run;
@@ -36,10 +34,7 @@ import {
   desktopStateDir,
   launch,
   launchDetached,
-  prepare,
-  rollbackLocal,
   status,
-  updateLocal,
 } from "./lifecycle.js";
 import { superviseHandoff } from "./product-update/handoff.js";
 import { isSlotId } from "./product-update/slots.js";
@@ -58,8 +53,7 @@ function usage(out: (line: string) => void): number {
       "Usage: ackit-desktop <command> [options]",
       "",
       "Commands:",
-      "  status [--json]      broker, native helper and state report",
-      "  prepare              build the digest-pinned native helper",
+      "  status [--json]      broker and state report",
       "  start [--no-tray] [--panel] start the detached resident and optionally open local management",
       "  launch [--detach] [--no-tray] run the resident approval producer",
       "                       (default foreground for debug; --detach = verified ready, no console)",
@@ -71,9 +65,7 @@ function usage(out: (line: string) => void): number {
       "  approvals            pending approval requests",
       "  autostart [on|off]   login startup (opt-in, owned entries only)",
       "  approve-ui [--demo]  cross-platform approval window (OS webview)",
-      "  update               re-prepare local artifacts (no network)",
-      "  rollback             restore the previous preparation",
-      "  auto-update [on|off] (legacy) idle local-prepare preference; product auto-checks: `ackit update auto` / local panel",
+      "  auto-update [on|off] legacy auto-prepare preference (read by product auto-checks: `ackit update auto` / local panel)",
       "  migrate [--from DIR] [--apply] [--include-categories]",
       "                  [--allow-widen] [--rollback]",
       "                       explicit opt-in import from standalone state",
@@ -111,10 +103,6 @@ export async function runDesktopCli(
         } else {
           out(`ACKit Desktop status (state: ${paths.stateDir})`);
           out(
-            `  prepared: ${s.prepared ? "yes" : "no"}${s.native.digest ? ` (${s.native.digest})` : ""}`,
-          );
-          if (s.stale !== "") out(`  stale: ${s.stale}`);
-          out(
             `  running: ${s.running ? "yes" : "no"}  ready: ${s.ready ? "yes" : "no"}  pending: ${s.pending}`,
           );
           // Explicit UI field, distinct from broker readiness: never infer
@@ -124,12 +112,8 @@ export async function runDesktopCli(
           // connected through the resident). Never implies broker readiness.
           out(`  transport: ${s.ui.transport}`);
           out(
-            `  native helper: ${s.native.exe ?? "(none, this platform)"} valid=${s.native.valid}`,
-          );
-          out(
             `  autostart: ${s.autostart ? "on" : "off"}  product auto-checks: ${s.updateEnabled ? "on" : "off"}`,
           );
-          if (s.update) out(`  last local prepare: ${s.update.state} ${s.update.at}`);
           if (s.productUpdate) {
             out(
               `  product: ${s.productUpdate.version} ${s.productUpdate.channel} (${s.productUpdate.installationKind})`,
@@ -145,15 +129,6 @@ export async function runDesktopCli(
           }
           if (s.session) out(`  session pid: ${s.session.pid} live=${s.session.live}`);
         }
-        return 0;
-      }
-      case "prepare": {
-        const r = await prepare(paths);
-        out(
-          `Prepared native helper ${r.digest} (${r.platform})${r.rebuilt ? "" : " (already current)"}`,
-        );
-        if (r.exe) out(`  executable: ${r.exe}`);
-        else out("  no native executable on this platform; broker runs headless-capable");
         return 0;
       }
       case "start": {
@@ -252,7 +227,6 @@ export async function runDesktopCli(
         const s = await status(paths, env);
         out(`state directory: ${paths.stateDir}`);
         out(`broker directory: ${paths.brokerDir}`);
-        out(`native: ${s.native.digest ?? "not prepared"} valid=${s.native.valid}`);
         out(
           `autostart: ${s.autostart ? "on" : "off"}  auto-update: ${s.updateEnabled ? "on" : "off"}`,
         );
@@ -364,20 +338,6 @@ export async function runDesktopCli(
         out(
           `Login startup: ${(await autostartStatus().catch(() => false)) ? "enabled" : "disabled"}.`,
         );
-        return 0;
-      }
-      case "update": {
-        const r = await updateLocal(paths);
-        out(
-          r.updated
-            ? `Updated local preparation to ${r.digest}.`
-            : `Already current (${r.digest}).`,
-        );
-        return 0;
-      }
-      case "rollback": {
-        const prev = await rollbackLocal(paths);
-        out(`Restored previous preparation ${prev.digest}.`);
         return 0;
       }
       case "migrate": {

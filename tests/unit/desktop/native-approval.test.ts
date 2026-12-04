@@ -5,7 +5,7 @@ import {
   type ApprovalItem,
   approvalUiStrings,
   createApprovalNotifier,
-  showNativeApproval,
+  retiredNativeShow,
 } from "../../../packages/desktop/src/native-approval.js";
 
 function item(id: string): ApprovalItem {
@@ -137,8 +137,33 @@ describe("ackit desktop native approval channel", () => {
     }
   });
 
-  it.runIf(process.platform !== "win32")("refuses to spawn without a verified helper", () => {
-    expect(() => showNativeApproval(item("d".repeat(48)))).toThrow(/preparation/i);
+  it("retired native entry throws fail-closed (never auto-approves)", async () => {
+    expect(() => retiredNativeShow(item("d".repeat(48)))).toThrow(/retired/);
+    // The notifier default show is the retired stub: a pending request stays
+    // pending (broker expiry decides deny), onError fires, nothing resolves.
+    const items = [item("e".repeat(48))];
+    const decisions: [string, string][] = [];
+    let errors = 0;
+    const notifier = createApprovalNotifier({
+      interval: 60000,
+      pending: async () => [...items],
+      decide: async (id, choice) => {
+        decisions.push([id, choice]);
+      },
+      onError: () => {
+        errors++;
+      },
+    });
+    try {
+      const pause = () => new Promise((r) => setImmediate(r));
+      await notifier.tick();
+      await pause();
+      expect(decisions).toEqual([]);
+      expect(errors).toBe(1);
+      expect(items).toHaveLength(1);
+    } finally {
+      notifier.stop();
+    }
   });
 
   it("labels the persistent read choice in every catalog language", () => {
@@ -154,25 +179,4 @@ describe("ackit desktop native approval channel", () => {
     // The key is wired into the approval UI string table.
     expect(approvalUiStrings()["Kalıcı oku"]).toBeDefined();
   });
-
-  it.runIf(process.platform === "win32")(
-    "never auto-approves: headless rejects, visible resolves deny-only",
-    { timeout: 30000 },
-    async () => {
-      const handle = showNativeApproval(item("e".repeat(48)), { validateShown: true });
-      try {
-        const outcome = await handle.result.then(
-          (value) => ({ value }),
-          (error: Error) => ({ error }),
-        );
-        if ("value" in outcome) {
-          expect(outcome.value).toBe("deny");
-        } else {
-          expect(outcome.error.message).toMatch(/visible window|failed after opening/i);
-        }
-      } finally {
-        handle.cancel();
-      }
-    },
-  );
 });

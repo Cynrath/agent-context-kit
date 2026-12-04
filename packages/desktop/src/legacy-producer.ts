@@ -3,15 +3,15 @@
  *
  * Bridges the local-tools `LocalCore.consent()` file protocol
  * (`<id>.request.json` → `<id>.decision.json` in the approval directory) to
- * the real Desktop broker (`./broker.js`) and the verified native approval
- * window (`./native-approval.js`).
+ * the real Desktop broker (`./broker.js`). The resident notifier presents
+ * each request in the WebView approval window (`./webview-show.js`).
  *
  * Why this bridge exists: the managed MCP profile authorizes through
  * local-tools policy, which files approval requests and waits for a decision
  * file. A test-only decision writer is not a usable producer. This module is
  * the real producer: every request is re-validated, filed as a nonce-bound
- * broker approval, presented in the native window, and the user's decision is
- * published back exactly once. Anything invalid, expired, revoked or
+ * broker approval, presented in the approval window, and the user's decision
+ * is published back exactly once. Anything invalid, expired, revoked or
  * unavailable resolves to deny — the consumer fails closed by construction.
  *
  * Publication uses direct `wx` writes (no overwrite, no transient
@@ -22,7 +22,7 @@
 import { lstat, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { type BrokerHandle, cancel, decide, readRequest, requestApproval } from "./broker.js";
-import type { ApprovalChoice, showNativeApproval } from "./native-approval.js";
+import type { ApprovalChoice, ApprovalShow } from "./native-approval.js";
 
 const REQUEST = /^([a-f0-9]{48})\.request\.json$/;
 const BROKER_CHOICES = new Set([
@@ -119,7 +119,7 @@ export type LegacyProducerOptions = {
   dir: string;
   handle: BrokerHandle;
   /** Optional isolated-test presenter. Production uses the resident notifier only. */
-  show?: typeof showNativeApproval;
+  show?: ApprovalShow;
   report?: (message: string) => void;
   intervalMs?: number;
 };

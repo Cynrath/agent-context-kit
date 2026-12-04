@@ -26,6 +26,7 @@ const item = (id: string): WebviewShowItem => ({
 function fakeHostFactory() {
   const state = {
     reloads: 0,
+    fronts: 0,
     themes: [] as string[],
     visible: [] as boolean[],
     exits: 0,
@@ -41,6 +42,9 @@ function fakeHostFactory() {
     },
     reload: () => {
       state.reloads += 1;
+    },
+    bringToFront: () => {
+      state.fronts += 1;
     },
     setTheme: (theme) => {
       state.themes.push(theme);
@@ -176,6 +180,8 @@ describe("presenter routing through a fake host", () => {
       await tick();
       await tick();
       expect(state.reloads).toBe(1);
+      // Every new request surfaces the window (topmost + focused).
+      expect(state.fronts).toBe(2);
       second.cancel();
       await expect(second.result).rejects.toThrow(/cancelled/);
       // Cancelling renders idle (second reload); the superseded first show

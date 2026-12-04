@@ -23,7 +23,6 @@ git checkout feat/unified-local-toolkit
 git status --short --branch
 pnpm install --frozen-lockfile
 pnpm build
-node packages/desktop/scripts/prepare-native.mjs
 node .\dist\cli\index.js --version
 node .\dist\cli\index.js doctor
 node packages/desktop/dist/cli.js status

@@ -85,7 +85,7 @@ const anchors = {
   "workspace security (mcp roots)": "mcp roots",
   // Desktop facts added with the real native port (TASK-0116+). Needles
   // stay lowercase: the corpus is lowercased before matching.
-  "desktop install (ackit-desktop prepare)": "ackit-desktop",
+  "desktop install (ackit-desktop status)": "ackit-desktop",
   "desktop approval (60-second expiry)": "60-second expiry",
   "desktop state dir (ACKIT_DESKTOP_STATE_DIR)": "ackit_desktop_state_dir",
   "desktop rollback (rollback restores)": "rollback",

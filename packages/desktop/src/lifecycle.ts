@@ -1,9 +1,9 @@
 /**
- * ACKit Desktop lifecycle: prepare, launch, status, stop, local update/rollback.
+ * ACKit Desktop lifecycle: launch, status, stop, local update/rollback.
  *
- * Coordinates the digest-pinned native helper (`./native-build.js`), the
- * private approval broker (`./broker.js`), the native producer loop
- * (`./native-approval.js`), the tray host (`./tray.js`), login startup
+ * Coordinates the private approval broker (`./broker.js`), the WebView
+ * approval presenter (`./webview-show.js`), the legacy consent bridge
+ * (`./legacy-producer.js`), the tray host (`./tray.js`), login startup
  * (`./autostart.js`) and transactional local-artifact update state
  * (`./update-state.js`).
  *
@@ -62,16 +62,8 @@ import {
 import { pickWorkspaceFolder } from "./folder-picker.js";
 import { startLegacyProducer } from "./legacy-producer.js";
 import { catalogLanguages, refreshSystemUi, systemUi, t, uiFor } from "./locale.js";
-import type { ApprovalChoice, ApprovalItem } from "./native-approval.js";
-import { createApprovalNotifier } from "./native-approval.js";
-import {
-  buildNativeApproval,
-  buildNativeSettings,
-  currentNativeDigest,
-  isGuiExecutable,
-  settingsExecutable,
-  staleNativeReason,
-} from "./native-build.js";
+import type { ApprovalChoice, ApprovalItem, ApprovalShow } from "./native-approval.js";
+import { createApprovalNotifier, retiredNativeShow } from "./native-approval.js";
 import { listDevelopmentBranches, runGit } from "./product-update/git.js";
 import type { ObservedRelease, ProductCandidate, Quiescence } from "./product-update/index.js";
 import {
@@ -100,8 +92,6 @@ import {
 import {
   applySettingsResult,
   connectStoredProfile,
-  launchSettingsForm,
-  type SettingsActive,
   type SettingsResult,
   type SettingsTab,
   settingsSnapshot,
@@ -122,14 +112,7 @@ import {
 } from "./tunnel.js";
 import { saveTunnelProfile } from "./tunnel-profile.js";
 import { loadUiPrefs, saveUiPrefs } from "./ui-prefs.js";
-import {
-  acquireUpdateLock,
-  assertUpdateAllowed,
-  autoUpdateEnabled,
-  readUpdateResult,
-  recordUpdate,
-  recoverUpdateLock,
-} from "./update-state.js";
+import { assertUpdateAllowed, autoUpdateEnabled, recoverUpdateLock } from "./update-state.js";
 import { deleteSealed, hasSealed, loadSealed, saveSealed, sealedIdentity } from "./vault.js";
 import { createWebPanel, PanelFault, type WebPanel } from "./web-panel.js";
 import { createWebviewShow, resolveResidentShow } from "./webview-show.js";
@@ -138,7 +121,6 @@ import { canonicalWorkspaceDir, insideRoots } from "./workspace-prefs.js";
 export type DesktopPaths = {
   stateDir: string;
   brokerDir: string;
-  stampFile: string;
   sessionFile: string;
   pausedFile: string;
 };
@@ -161,97 +143,9 @@ export function desktopPaths(
   return {
     stateDir: root,
     brokerDir: path.join(root, "broker"),
-    stampFile: path.join(root, "native.json"),
     sessionFile: path.join(root, "session.json"),
     pausedFile: path.join(root, "paused"),
   };
-}
-
-export type NativeStamp = {
-  version: 1;
-  digest: string;
-  exe: string | null;
-  platform: string;
-  builtAt: string;
-};
-
-async function readStamp(paths: DesktopPaths): Promise<NativeStamp | null> {
-  try {
-    const st = await lstat(paths.stampFile);
-    if (!st.isFile() || st.isSymbolicLink() || st.size > 4096) return null;
-    const v = JSON.parse(await readFile(paths.stampFile, "utf8")) as Partial<NativeStamp>;
-    if (v.version !== 1 || typeof v.digest !== "string" || !/^[a-f0-9]{24}$/.test(v.digest))
-      return null;
-    if (v.exe !== null && (typeof v.exe !== "string" || !path.isAbsolute(v.exe))) return null;
-    return v as NativeStamp;
-  } catch {
-    return null;
-  }
-}
-
-async function writeStamp(paths: DesktopPaths, stamp: NativeStamp): Promise<void> {
-  await mkdir(paths.stateDir, { recursive: true, mode: 0o700 });
-  const tmp = `${paths.stampFile}.tmp-${randomBytes(6).toString("hex")}`;
-  try {
-    await writeFile(tmp, JSON.stringify(stamp), { flag: "wx", mode: 0o600 });
-    await rename(tmp, paths.stampFile);
-  } finally {
-    await unlink(tmp).catch(() => {});
-  }
-}
-
-/** Ensure the native helper is prepared; rebuilds when the stamp is stale. */
-export async function prepare(paths?: DesktopPaths): Promise<{
-  digest: string;
-  exe: string | null;
-  rebuilt: boolean;
-  platform: string;
-}> {
-  const p = paths ?? desktopPaths();
-  const digest = currentNativeDigest();
-  const existing = await readStamp(p);
-  if (
-    existing?.digest === digest &&
-    (existing.exe === null || isGuiExecutable(existing.exe)) &&
-    existing.platform === process.platform &&
-    (process.platform !== "win32" || isGuiExecutable(settingsExecutable()))
-  ) {
-    return { digest, exe: existing.exe, rebuilt: false, platform: process.platform };
-  }
-  const exe = buildNativeApproval();
-  const settingsExe = buildNativeSettings();
-  if (settingsExe !== null && !isGuiExecutable(settingsExe)) {
-    throw new Error("Prepared settings executable is missing or invalid; re-run preparation");
-  }
-  const stamp: NativeStamp = {
-    version: 1,
-    digest,
-    exe,
-    platform: process.platform,
-    builtAt: new Date().toISOString(),
-  };
-  await writeStamp(p, stamp);
-  return { digest, exe, rebuilt: true, platform: process.platform };
-}
-
-/** Non-empty when the prepared stamp no longer matches the checked-out sources. */
-export async function stampStaleReason(paths?: DesktopPaths): Promise<string> {
-  const loaded = staleNativeReason();
-  if (loaded !== "") return loaded;
-  const p = paths ?? desktopPaths();
-  const stamp = await readStamp(p);
-  if (!stamp) return "Native helper not prepared; run preparation before launching";
-  const current = currentNativeDigest();
-  if (stamp.digest !== current || stamp.platform !== process.platform) {
-    return `Prepared native revision ${stamp.digest} does not match checkout ${current}; re-run preparation`;
-  }
-  if (stamp.exe !== null && !isGuiExecutable(stamp.exe)) {
-    return "Prepared native executable is missing or invalid; re-run preparation";
-  }
-  if (process.platform === "win32" && !isGuiExecutable(settingsExecutable())) {
-    return "Prepared native settings executable is missing or invalid; re-run preparation";
-  }
-  return "";
 }
 
 export type SessionValue = {
@@ -621,16 +515,12 @@ async function readTunnelUi(p: DesktopPaths): Promise<DesktopTransport> {
 }
 
 export type DesktopStatus = {
-  prepared: boolean;
-  stale: string;
   running: boolean;
   ready: boolean;
   pending: number;
-  native: { digest: string | null; exe: string | null; valid: boolean };
   autostart: boolean;
-  /** Product auto-check preference (the tray checkmark); legacy local-prepare stays separate. */
+  /** Product auto-check preference (the tray checkmark). */
   updateEnabled: boolean;
-  update: Awaited<ReturnType<typeof readUpdateResult>>;
   /** Shared product-update state; read-only here, never a network call. */
   productUpdate: {
     version: string;
@@ -650,8 +540,6 @@ export async function status(
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<DesktopStatus> {
   const p = paths ?? desktopPaths(undefined, env);
-  const stamp = await readStamp(p);
-  const stale = await stampStaleReason(p);
   const session = await readSession(p);
   const live = session ? sessionLive(session) : false;
   let paused = false;
@@ -670,19 +558,11 @@ export async function status(
   const tray: DesktopTrayUi = live ? ((await readTrayUi(p)) ?? "starting") : "unavailable";
   const transport: DesktopTransport = live ? await readTunnelUi(p) : "stopped";
   return {
-    prepared: stamp !== null,
-    stale,
     running,
-    ready: running && stale === "",
+    ready: running,
     pending: pendingCount,
-    native: {
-      digest: stamp?.digest ?? null,
-      exe: stamp?.exe ?? null,
-      valid: stamp?.exe == null ? stamp !== null : isGuiExecutable(stamp.exe),
-    },
     autostart: await autostartStatus().catch(() => false),
     updateEnabled: await readProductAuto(p.stateDir).catch(() => false),
-    update: await readUpdateResult(p.stateDir).catch(() => null),
     productUpdate: await readProductSummary(p.stateDir).catch(() => null),
     session: session ? { pid: session.pid, startedAt: session.startedAt, live } : null,
     // Out-of-process view: memory-only grants live in the resident process
@@ -714,9 +594,8 @@ export type LaunchOptions = {
   stateDir?: string;
   env?: NodeJS.ProcessEnv;
   noTray?: boolean;
-  show?: typeof import("./native-approval.js").showNativeApproval;
+  show?: ApprovalShow;
   report?: (message: string) => void;
-  launchSettings?: typeof launchSettingsForm;
   /** Explicit browser launch on resident startup; otherwise lazy via tray. */
   openPanel?: boolean;
   /**
@@ -777,10 +656,6 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
   const env = options.env ?? process.env;
   const p = desktopPaths(options.stateDir, env);
   await assertUpdateAllowed(p.stateDir, env["ACKIT_DESKTOP_UPDATE_OWNER"]);
-  const stale = await stampStaleReason(p);
-  if (stale !== "") {
-    await prepare(p);
-  }
   const resident = await readSession(p);
   if (resident && sessionLive(resident)) {
     throw new Error("ACKit Desktop is already running for this state directory");
@@ -845,8 +720,8 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
   };
   const report = options.report ?? (() => {});
   // Shared product-update engine: the same store and typed controller the
-  // root CLI (`ackit update`) uses. Local native preparation
-  // (`updateLocal`/`rollbackLocal`) stays a separate maintenance flow.
+  // root CLI (`ackit update`) uses. Local C# preparation is retired; the
+  // product updater is the only update flow.
   const productController = new ProductController({
     stateDir: p.stateDir,
     version: installedProductVersion(),
@@ -902,7 +777,7 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
     },
   });
   scheduler.start();
-  const nativeShow = options.show ?? (await import("./native-approval.js")).showNativeApproval;
+  const nativeShow = options.show ?? retiredNativeShow;
   // WebView is the default presenter; the window is shared, lazy, and owned
   // by this resident. The native helper stays only as the fallback while
   // GUI capability is missing (Node <24, headless session, init failure) and
@@ -927,11 +802,6 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
     const base = options.show ?? resolveResidentShow({ webview: webviewShow, native: nativeShow });
     return base(item, wired);
   };
-  const openSettings = options.launchSettings ?? launchSettingsForm;
-  // The single native settings form is owned by this resident: the same
-  // record is handed to every open request so stop()/quit can never orphan
-  // a live window that would otherwise keep editing against a dead broker.
-  const settingsActive: SettingsActive = { current: null };
   let webPanel: WebPanel | null = null;
   let panelOpening: Promise<WebPanel> | null = null;
   const tell = (text: string) => {
@@ -1093,7 +963,9 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
     return {
       ...snapshot,
       platform: process.platform,
-      folderPicker: process.platform === "win32" && isGuiExecutable(settingsExecutable()),
+      // Native folder picker retired with the C# helpers: all platforms use
+      // manual absolute-path entry (the panel validates it the same way).
+      folderPicker: false,
       credentialStored: await hasSealed("tunnel-credential", env, p.stateDir).catch(() => false),
       ...readGrantSnapshot(),
       readGrantSession: readGrantSession === true,
@@ -1669,10 +1541,8 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
         case "open":
         case "permissions":
         case "audit": {
-          // The reusable native settings form opens on the requested tab. The
-          // form runs in a GUI-subsystem process: no console window appears
-          // and the resident broker loop is never blocked. Results are
-          // validated and applied when the form closes.
+          // Settings surface as the authenticated loopback browser panel on
+          // the requested tab (the retired C# form used to open here).
           const settingsTab = action === "open" ? "settings" : action;
           const tabLabel =
             settingsTab === "settings"
@@ -1683,72 +1553,7 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
                   ? "Denetim kayıtları"
                   : "Bekleyen onaylar";
           trayMessage = { id: randomBytes(8).toString("hex"), text: t(tabLabel) };
-          if (options.launchSettings === undefined) {
-            await openBrowserPanel(settingsTab).catch(() => tell("Local management panel failed"));
-            return;
-          }
-          openSettings({
-            paths: p,
-            env,
-            active: settingsActive,
-            tab: settingsTab,
-            pending: async () => {
-              const items = await pending(handle).catch(() => []);
-              return items.map((r) => ({
-                id: r.id,
-                action: r.action,
-                target: r.target,
-                preview: r.preview,
-                expires: r.expires,
-              }));
-            },
-            decide: decideById,
-            report: tell,
-            // The open form's lifecycle buttons dispatch through this same
-            // controller (not a second engine): pause keeps the form alive so
-            // settings stay manageable while the broker is down; quit shuts
-            // the owned form down with everything else. Refresh never reaches
-            // here (answered with a fresh snapshot in settings-ui).
-            act: async (op, target) => {
-              if (op === "tunnel-connect") {
-                await connectStoredProfile({
-                  stateDir: p.stateDir,
-                  env,
-                  connect: (opts) => ctrl.tunnelConnect(opts),
-                });
-              } else if (op === "tunnel-disconnect") {
-                await ctrl.tunnelDisconnect();
-              } else if (op === "revoke-read-grants") {
-                await ctrl.revokeReadGrants("live");
-              } else if (op === "revoke-all-read-grants") {
-                await ctrl.revokeReadGrants("all");
-              } else if (op === "remove-read-consent") {
-                const m = /^(persistent|block):([a-f0-9]{32})$/.exec(target ?? "");
-                if (!m?.[1] || !m?.[2]) throw new Error("Invalid consent reference");
-                const removed = await ctrl.removeReadConsent(m[1] as "persistent" | "block", m[2]);
-                if (!removed.removed) throw new Error("Consent record not found");
-              } else {
-                await ctrl.action(op);
-              }
-              try {
-                const st = await ctrl.status();
-                return {
-                  message: "",
-                  state: {
-                    running: st.running,
-                    ready: st.ready,
-                    pending: st.pending ?? 0,
-                    transport: st.ui.transport,
-                  },
-                };
-              } catch {
-                return {
-                  message: "",
-                  state: { running: false, ready: false, pending: 0, transport: "stopped" },
-                };
-              }
-            },
-          });
+          await openBrowserPanel(settingsTab).catch(() => tell("Local management panel failed"));
           return;
         }
         case "autostart": {
@@ -1763,8 +1568,7 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
         }
         case "update": {
           // Tray/CLI product check: explicit check through the shared
-          // controller. Local native preparation stays available as
-          // `ackit-desktop prepare` (maintenance, never a product update).
+          // controller (the only update flow; local preparation retired).
           busy = true;
           updateBusy = true;
           try {
@@ -2041,18 +1845,6 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
         webviewShow.stop();
       } catch {
         // Owned window teardown is best-effort; the broker sweep below is authoritative.
-      }
-      // Never orphan the owned settings window: close it before the broker
-      // goes away so Save cannot race against a dead consent path.
-      const ownedForm = settingsActive.current;
-      settingsActive.current = null;
-      delete settingsActive.tab;
-      if (ownedForm && ownedForm.exitCode === null && ownedForm.signalCode === null) {
-        try {
-          ownedForm.kill();
-        } catch {
-          // Owned form cleanup is best-effort; the close handler resets state.
-        }
       }
       await trayHandle?.stop().catch(() => {});
       await closeBroker(handle);
@@ -2346,70 +2138,6 @@ export async function launchDetached(
       throw new Error("Detached resident did not become ready in time; use status/stop to inspect");
     }
     await new Promise((r) => setTimeout(r, pollMs));
-  }
-}
-
-/** Re-prepare local artifacts transactionally (no network). */
-export async function updateLocal(
-  paths?: DesktopPaths,
-): Promise<{ updated: boolean; digest: string }> {
-  const p = paths ?? desktopPaths();
-  const lock = await acquireUpdateLock(p.stateDir);
-  try {
-    await recordUpdate(p.stateDir, "checking");
-    const before = await readStamp(p);
-    const prepared = await prepare(p);
-    if (before?.digest === prepared.digest && before.platform === prepared.platform) {
-      await recordUpdate(p.stateDir, "current", prepared.digest);
-      return { updated: false, digest: prepared.digest };
-    }
-    if (before) {
-      const prevFile = path.join(p.stateDir, "native.prev.json");
-      const tmp = `${prevFile}.tmp-${randomBytes(6).toString("hex")}`;
-      await mkdir(p.stateDir, { recursive: true, mode: 0o700 });
-      await writeFile(tmp, JSON.stringify(before), { flag: "wx", mode: 0o600 });
-      await rename(tmp, prevFile).catch(async (error) => {
-        await unlink(tmp).catch(() => {});
-        throw error;
-      });
-    }
-    await recordUpdate(p.stateDir, "success", prepared.digest);
-    return { updated: true, digest: prepared.digest };
-  } catch (error) {
-    await recordUpdate(p.stateDir, "failed").catch(() => {});
-    throw error;
-  } finally {
-    await lock.release();
-  }
-}
-
-/** Roll back to the previously prepared stamp (local artifacts only). */
-export async function rollbackLocal(paths?: DesktopPaths): Promise<NativeStamp> {
-  const p = paths ?? desktopPaths();
-  const lock = await acquireUpdateLock(p.stateDir);
-  try {
-    await recordUpdate(p.stateDir, "checking");
-    const prevFile = path.join(p.stateDir, "native.prev.json");
-    let previous: NativeStamp;
-    try {
-      const st = await lstat(prevFile);
-      if (!st.isFile() || st.isSymbolicLink())
-        throw new Error("No previous preparation to restore");
-      const v = JSON.parse(await readFile(prevFile, "utf8")) as Partial<NativeStamp>;
-      if (v.version !== 1 || typeof v.digest !== "string")
-        throw new Error("No previous preparation to restore");
-      previous = v as NativeStamp;
-    } catch {
-      throw new Error("No previous preparation to restore");
-    }
-    await writeStamp(p, previous);
-    await recordUpdate(p.stateDir, "rolled-back", previous.digest);
-    return previous;
-  } catch (error) {
-    await recordUpdate(p.stateDir, "failed").catch(() => {});
-    throw error;
-  } finally {
-    await lock.release();
   }
 }
 

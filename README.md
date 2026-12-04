@@ -465,11 +465,11 @@ $env:ACKIT_LOCAL_APPROVAL_DIR = "<disposable-state-dir>"  # broker session
 Every mutation binds the canonical root, exact arguments, input digest,
 expiry and single-use identity, and is revalidated before execution; denied,
 expired or revoked approvals fail closed and preserve originals. The broker
-(`packages/desktop`: native approval, tray, shortcut, vault, locale catalog)
+(`packages/desktop`: WebView approval, tray, shortcut, vault, locale catalog)
 and handlers (`packages/local-tools`: files, processes, search, XLSX/DOCX/PDF)
 are isolated workspace packages — the root install stays lightweight and
 offline-first with no browser downloads or silent updates. Launch the real
-broker with disposable state (`ackit desktop status/prepare/launch/stop` or
+broker with disposable state (`ackit desktop status/launch/stop` or
 `ackit-desktop` from the packed optional distribution); the managed MCP
 server authorizes against it with zero test-only decision writers.
 

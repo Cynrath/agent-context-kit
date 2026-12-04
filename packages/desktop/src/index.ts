@@ -60,7 +60,6 @@ export type {
   DetachedResident,
   LaunchDetachedOptions,
   LaunchOptions,
-  NativeStamp,
   SessionValue,
   SettingsTab,
 } from "./lifecycle.js";
@@ -73,10 +72,7 @@ export {
   isResidentLive,
   launch,
   launchDetached,
-  prepare,
-  rollbackLocal,
   status,
-  updateLocal,
 } from "./lifecycle.js";
 export type { ApprovalPreview, HourCycle, TimeFormatPref } from "./locale.js";
 export {
@@ -100,29 +96,12 @@ export {
   t,
   uiFor,
 } from "./locale.js";
-export type { ApprovalChoice, ApprovalItem, ApprovalUi } from "./native-approval.js";
+export type { ApprovalChoice, ApprovalItem, ApprovalShow, ApprovalUi } from "./native-approval.js";
 export {
   approvalUiStrings,
   createApprovalNotifier,
-  showNativeApproval,
+  retiredNativeShow,
 } from "./native-approval.js";
-export {
-  approvalExecutable,
-  buildNativeApproval,
-  buildNativeSettings,
-  compileNativeApproval,
-  compileNativeSettings,
-  currentNativeDigest,
-  digestSettingsSources,
-  digestSources,
-  dotnetFrameworks,
-  guiProblem,
-  isGuiExecutable,
-  loadedNativeDigest,
-  safeNativeEnv,
-  settingsExecutable,
-  staleNativeReason,
-} from "./native-build.js";
 export type {
   AdoptBase,
   BuildRunner,
@@ -252,7 +231,6 @@ export type {
 } from "./settings-ui.js";
 export {
   applySettingsResult,
-  launchSettingsForm,
   settingsSnapshot,
 } from "./settings-ui.js";
 export type { TrayAction, TrayState } from "./tray.js";

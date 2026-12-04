@@ -1,7 +1,7 @@
 {
   "name": "@cynrath/ackit-desktop",
   "version": "0.5.5",
-  "description": "Optional desktop broker for ACKit managed profile: native approval, tray, shortcut, vault and update helpers (platform-isolated).",
+  "description": "Optional desktop broker for ACKit managed profile: WebView approval, tray, shortcut, vault and update helpers (platform-isolated).",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
@@ -20,7 +20,6 @@
   },
   "files": [
     "dist",
-    "native",
     "tray",
     "assets",
     "scripts",
@@ -30,8 +29,7 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
-    "prepare-native": "node ./scripts/prepare-native.mjs"
+    "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
     "@audio/decode-mp3": "1.3.1",

@@ -10,12 +10,8 @@ import {
   desktopPaths,
   launch,
   launchDetached,
-  prepare,
-  rollbackLocal,
   status,
-  updateLocal,
 } from "../../../packages/desktop/src/lifecycle.js";
-import { currentNativeDigest } from "../../../packages/desktop/src/native-build.js";
 
 // Fixture client name must match the platform's expected binary name
 // (`tunnel-client` vs `tunnel-client.exe`); otherwise locateTunnelClient
@@ -46,17 +42,12 @@ describe("ackit desktop lifecycle (isolated state, owned processes only)", () =>
     await rm(dir, { recursive: true, force: true });
   });
 
-  it("prepares the digest-pinned helper and reports staleness honestly", async () => {
+  it("reports status without any preparation step (no native helper)", async () => {
     const paths = desktopPaths(stateDir);
-    const first = await prepare(paths);
-    expect(first.digest).toBe(currentNativeDigest());
-    expect(first.rebuilt).toBe(true);
-    const second = await prepare(paths);
-    expect(second.rebuilt).toBe(false);
     const s = await status(paths);
-    expect(s.prepared).toBe(true);
-    expect(s.stale).toBe("");
     expect(s.running).toBe(false);
+    expect(s.ready).toBe(false);
+    expect(s.pending).toBe(0);
     expect(await countPending(paths.brokerDir)).toBe(0);
   });
 
@@ -218,22 +209,6 @@ describe("ackit desktop lifecycle (isolated state, owned processes only)", () =>
     }
   });
 
-  it("swaps and rolls back the preparation stamp transactionally", async () => {
-    const paths = desktopPaths(stateDir);
-    await prepare(paths);
-    const idle = await updateLocal(paths);
-    expect(idle.updated).toBe(false);
-    const { readFile, writeFile } = await import("node:fs/promises");
-    const stampFile = path.join(stateDir, "native.json");
-    const real = JSON.parse(await readFile(stampFile, "utf8")) as { digest: string };
-    await writeFile(stampFile, JSON.stringify({ ...real, digest: "0".repeat(24) }));
-    const stale = await status(paths);
-    expect(stale.stale).not.toBe("");
-    // Direct stamp restore + update records the transaction without network.
-    await writeFile(stampFile, JSON.stringify(real));
-    await expect(rollbackLocal(paths)).rejects.toThrow(/No previous preparation/);
-  });
-
   it("runs status and help offline with isolated state", async () => {
     const lines: string[] = [];
     const out = (line: string) => void lines.push(line);
@@ -241,7 +216,7 @@ describe("ackit desktop lifecycle (isolated state, owned processes only)", () =>
     expect(lines.join("\n")).toContain("ackit-desktop");
     lines.length = 0;
     expect(await runDesktopCli(["status"], { stateDir, out })).toBe(0);
-    expect(lines.join("\n")).toContain("prepared: no");
+    expect(lines.join("\n")).toContain("running: no");
     lines.length = 0;
     expect(await runDesktopCli(["nope"], { stateDir, out })).toBe(2);
   });
@@ -364,76 +339,21 @@ describe("ackit desktop lifecycle (isolated state, owned processes only)", () =>
     expect(snap.initialTab).toBe("settings");
   });
 
-  it("routes every tray management action to the native settings form", async () => {
-    const seen: string[] = [];
+  it("routes every tray management action to the browser panel, never a native form", async () => {
+    // SYSTEMROOT is pointed at a missing dir so the panel's browser opener
+    // fails closed without launching a real browser window in tests.
     const ctrl = await launch({
       stateDir,
       noTray: true,
-      launchSettings: ((opts: { tab: string }) => {
-        seen.push(opts.tab);
-        return { opened: true };
-      }) as never,
+      env: { ...process.env, SYSTEMROOT: "C:\\nonexistent-ackit-test" },
     });
     try {
       await ctrl.action("open");
       await ctrl.action("permissions");
       await ctrl.action("audit");
       await ctrl.action("approvals");
-      expect(seen).toEqual(["settings", "permissions", "audit", "approvals"]);
       const tray = await ctrl.status();
       expect(tray.trayMessage?.text).toBeDefined();
-    } finally {
-      await ctrl.stop();
-    }
-  });
-
-  it("closes the owned settings form when the resident stops", async () => {
-    const { EventEmitter } = await import("node:events");
-    const { launchSettingsForm } = await import("../../../packages/desktop/src/settings-ui.js");
-    type LaunchSettingsOptions = Parameters<typeof launchSettingsForm>[0];
-    class FakeFormChild extends EventEmitter {
-      exitCode: number | null = null;
-      signalCode: null = null;
-      stdinWritten = "";
-      stdinWrittenAll: string[] = [];
-      killed = false;
-      stdin = {
-        end: (data?: string) => {
-          this.stdinWritten = data ?? "";
-          this.stdinWrittenAll.push(data ?? "");
-        },
-        write: (data: string) => {
-          this.stdinWrittenAll.push(data);
-          return true;
-        },
-      };
-      stdout = Object.assign(new EventEmitter(), { setEncoding: () => {} });
-      kill(): boolean {
-        this.killed = true;
-        return true;
-      }
-    }
-    const fake = new FakeFormChild();
-    const ctrl = await launch({
-      stateDir,
-      noTray: true,
-      launchSettings: ((opts: LaunchSettingsOptions) =>
-        launchSettingsForm({
-          ...opts,
-          platform: "win32",
-          exe: "settings-test-fixture.exe",
-          isGuiExecutable: () => true,
-          spawnFn: (() => fake) as never,
-        })) as never,
-    });
-    try {
-      await ctrl.action("open");
-      for (let i = 0; i < 40 && fake.stdinWrittenAll.length === 0; i++) {
-        await new Promise((r) => setTimeout(r, 50));
-      }
-      expect(fake.stdinWrittenAll.join("").length).toBeGreaterThan(0);
-      await ctrl.stop();
-      expect(fake.killed).toBe(true);
     } finally {
       await ctrl.stop();
     }

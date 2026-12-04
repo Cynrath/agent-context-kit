@@ -1,25 +1,18 @@
 /**
- * ACKit Desktop native approval invocation.
+ * ACKit Desktop approval engine (broker notifier + view contract).
  *
  * Ported from the reviewed `chatgpt-local-mcp` `control/native-approval.mjs`
- * (MIT, Eduard Ruzga and Desktop Commander Contributors). Deliberate
- * differences (ADR-0036):
- * - the helper identity is the ACKit digest-pinned executable
- *   (`./native-build.js`); the standalone installation is never consulted;
- * - the UI subset carries the offline-local `ackitApprovalNotice` catalog key
- *   instead of the hosted tunnel sharing line;
- * - `displayAction`/`preview` localization uses the ACKit catalog
- *   (`./locale.js`); paths, commands, diffs, hashes and file text are never
- *   transformed.
+ * (MIT, Eduard Ruzga and Desktop Commander Contributors). The C# popup that
+ * used to present requests was retired in TASK-0141 (WebView is the resident
+ * default); this module keeps the engine: the exactly-once notifier, the
+ * request/choice types, and the catalog-backed UI strings.
  *
  * A test-only decision writer is not a substitute for this module: approval
- * is granted only by the verified GUI executable reporting a visible window
- * (`NATIVE_SHOWN`) and printing a choice from the request's choice list.
+ * is granted only by a presented window reporting a visible window and
+ * printing a choice from the request's choice list.
  */
 
-import { spawn } from "node:child_process";
-import { type ApprovalPreview, localizeAction, localizePreview, systemUi } from "./locale.js";
-import { approvalExecutable, isGuiExecutable, safeNativeEnv } from "./native-build.js";
+import { systemUi } from "./locale.js";
 
 export type ApprovalChoice =
   | "deny"
@@ -70,9 +63,14 @@ export function approvalUiStrings(ui: ApprovalUi = systemUi()): Record<string, s
   return Object.fromEntries(UI_KEYS.map((k) => [k, ui.strings[k] ?? k]));
 }
 
-export function showNativeApproval(
+/**
+ * Presenter contract for one approval request. The resident WebView
+ * presenter (see webview-show.ts) implements this; tests inject fakes.
+ * The retired C# popup used to implement it — see git history.
+ */
+export type ApprovalShow = (
   item: ApprovalItem,
-  options: {
+  options?: {
     onShown?: () => void;
     onHotkey?: (ready: boolean) => void;
     validateShown?: boolean;
@@ -80,138 +78,31 @@ export function showNativeApproval(
     sound?: import("./ui-prefs.js").ApprovalSound;
     soundData?: string;
     ui?: ApprovalUi;
-  } = {},
-) {
-  const {
-    onShown = () => {},
-    onHotkey = () => {},
-    validateShown = false,
-    theme = "System",
-    sound = "chime",
-    soundData,
-    ui = systemUi(),
-  } = options;
-  const exe = approvalExecutable();
-  if (!isGuiExecutable(exe))
-    throw new Error("Verified Windows GUI executable unavailable; run preparation");
-  const env = safeNativeEnv();
-  if (!["System", "Light", "Dark"].includes(theme)) throw new Error("Invalid theme");
-  const args = ["--theme", theme];
-  if (validateShown) args.push("--validate-shown");
-  // GUI-subsystem executable cannot allocate a PowerShell/console window. Do not
-  // apply SW_HIDE to its first form: the user must see the approval itself.
-  const child = spawn(exe, args, { env, windowsHide: false, stdio: ["pipe", "pipe", "pipe"] });
-  let output = "";
-  let diagnostic = "";
-  let shown = false;
-  let hotkeyReported: boolean | undefined;
-  child.stderr.setEncoding("utf8");
-  child.stderr.on("data", (chunk: string) => {
-    // Only the fixed protocol marker is exposed. Never log raw PowerShell errors or previews.
-    diagnostic = (diagnostic + chunk).slice(-4096);
-    if (!shown && /(^|\r?\n)NATIVE_SHOWN\r?\n/.test(diagnostic)) {
-      shown = true;
-      onShown();
-    }
-    const hotkeys = [
-      ...diagnostic.matchAll(/(?:^|\r?\n)NATIVE_HOTKEY_(READY|UNAVAILABLE)(?=\r?\n)/g),
-    ];
-    const hotkey = hotkeys.at(-1);
-    if (hotkey && hotkeyReported !== (hotkey[1] === "READY")) {
-      hotkeyReported = hotkey[1] === "READY";
-      onHotkey(hotkeyReported);
-    }
-  });
-  const result = new Promise<ApprovalChoice>((resolve, reject) => {
-    child.stdout.setEncoding("utf8");
-    child.stdout.on("data", (v: string) => {
-      output += v;
-      if (output.length > 100) {
-        child.kill();
-        reject(new Error("Invalid native output"));
-      }
-    });
-    child.on("error", reject);
-    child.stdin.on("error", reject);
-    child.on("close", (code) => {
-      const value = output.trim();
-      if (code === 0 && shown && (item.choices as string[]).includes(value)) {
-        resolve(value as ApprovalChoice);
-      } else {
-        reject(
-          new Error(
-            shown
-              ? "Native dialog failed after opening"
-              : "Native dialog did not report a visible window",
-          ),
-        );
-      }
-    });
-    // ASCII JSON keeps the redirected GUI process protocol independent of console encoding.
-    const previewItem: ApprovalPreview = {
-      action: item.action,
-      preview: item.preview ?? "",
-    };
-    const strings = approvalUiStrings(ui);
-    if (item.preview?.startsWith("Connected MCP:")) {
-      strings["ackitApprovalNotice"] =
-        ui.strings["ackitConnectedApprovalNotice"] ??
-        "Approved results may reach the connected MCP client.";
-    }
-    const encode = (value: unknown): string =>
-      JSON.stringify(value).replace(
-        /[\u007f-\uffff]/g,
-        (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
-      );
-    const payload = {
-      ...item,
-      sound,
-      preview: localizePreview(previewItem, ui),
-      ui: { brand: ui.brand, language: ui.language, strings },
-      displayAction: item.displayAction ?? localizeAction(item.action, ui),
-    };
-    const custom = sound === "custom" && soundData ? encode({ ...payload, soundData }) : null;
-    child.stdin.end(custom && custom.length <= 1048576 ? custom : encode(payload), "ascii");
-  });
-  const timeout = setTimeout(
-    () => {
-      try {
-        child.kill();
-      } catch {
-        // Owned child cleanup is best-effort after expiry.
-      }
-    },
-    Math.max(1000, Math.min(65000, item.expires - Date.now() + 1000)),
-  );
-  result.then(
-    () => clearTimeout(timeout),
-    () => clearTimeout(timeout),
-  );
-  return {
-    result,
-    cancel: () => {
-      clearTimeout(timeout);
-      try {
-        child.kill();
-      } catch {
-        // Owned child cleanup is best-effort on cancel.
-      }
-    },
-  };
+  },
+) => {
+  result: Promise<ApprovalChoice>;
+  cancel: () => void;
+};
+
+/**
+ * Fail-closed default presenter: used only when no presenter is injected.
+ * It throws synchronously so the notifier takes its deny-on-error path and
+ * the request stays pending until the broker expires it. Never auto-approves.
+ */
+export function retiredNativeShow(_item: ApprovalItem): never {
+  throw new Error("Native approval retired; use the WebView presenter or inject a test double");
 }
 
 export function createApprovalNotifier(options: {
   pending: () => Promise<ApprovalItem[]>;
   decide: (id: string, choice: ApprovalChoice) => Promise<void>;
-  show?: typeof showNativeApproval;
+  show?: ApprovalShow;
   onError?: () => void;
   onShown?: () => void;
   /**
-   * Hotkey readiness per active request. The native window reports
-   * `NATIVE_HOTKEY_READY` / `NATIVE_HOTKEY_UNAVAILABLE` over stderr and
-   * retries registration while the window stays visible; this callback
-   * forwards those transitions scoped to the currently visible request id.
-   * Stale events after cancel/stop/expiry are dropped, never replayed.
+   * Hotkey readiness per active request. The presenter reports readiness
+   * scoped to the currently visible request id; stale events after
+   * cancel/stop/expiry are dropped, never replayed.
    */
   onHotkey?: (id: string, ready: boolean) => void;
   interval?: number;
@@ -219,13 +110,13 @@ export function createApprovalNotifier(options: {
   const {
     pending,
     decide,
-    show = showNativeApproval,
+    show = retiredNativeShow,
     onError = () => {},
     onShown = () => {},
     onHotkey = () => {},
     interval = 350,
   } = options;
-  let active: { id: string; handle: ReturnType<typeof showNativeApproval> } | null = null;
+  let active: { id: string; handle: ReturnType<ApprovalShow> } | null = null;
   let busy = false;
   let closed = false;
   const attempted = new Set<string>();
@@ -245,7 +136,7 @@ export function createApprovalNotifier(options: {
       const item = items.find((x) => !attempted.has(x.id));
       if (!item) return;
       attempted.add(item.id);
-      let handle: ReturnType<typeof showNativeApproval>;
+      let handle: ReturnType<ApprovalShow>;
       try {
         // Single-popup guarantee: exactly one `show()` per broker request id.
         // `attempted` blocks re-presentation of the same id while it stays

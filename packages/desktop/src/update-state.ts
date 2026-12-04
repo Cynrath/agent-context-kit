@@ -3,11 +3,11 @@
  *
  * Ports the owned-state mechanics of the reviewed `chatgpt-local-mcp`
  * `control/update-lock.mjs` + `control/update-state.mjs` (MIT, Eduard Ruzga
- * and Desktop Commander Contributors) for explicit user-initiated local
- * artifact preparation. Deliberate differences (ADR-0036):
- * - no git, no fetch, no network, no remote origin pinning: `update` only
- *   re-prepares the digest-pinned native helper from the local checkout and
- *   swaps the local stamp transactionally;
+ * and Desktop Commander Contributors) for explicit user-initiated operations.
+ * The retired C# local-prepare flow used this lock; the remaining users are
+ * the product updater's quiescence gate and the opt-in auto-update
+ * preference. Deliberate differences (ADR-0036):
+ * - no git, no fetch, no network, no remote origin pinning;
  * - ownership env is `ACKIT_DESKTOP_UPDATE_OWNER`; state lives under the
  *   ACKit namespace.
  */

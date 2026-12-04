@@ -1,10 +1,11 @@
 /**
  * ACKit Desktop sealed vault (Windows DPAPI, CurrentUser).
  *
- * Ported from the reviewed `chatgpt-local-mcp` `control/policy.mjs` vault
- * (`saveKey`/`loadKey`/`deleteKey` via the verified GUI helper's
- * `--vault-protect`/`--vault-unprotect` modes). Deliberate differences
- * (ADR-0036):
+ * Ported from the reviewed `chatgpt-local-mcp` `control/policy.mjs` vault.
+ * Deliberate differences (ADR-0036, TASK-0141):
+ * - the OS primitive is invoked through an owned PowerShell one-liner
+ *   (`ProtectedData`, exact argv, no shell) instead of the retired compiled
+ *   C# helper: same CurrentUser boundary, no toolchain, no prepared exe;
  * - the vault stores named ACKit sealed blobs (persisted permissions,
  *   settings), never provider keys: there is no provider-key concept in the
  *   offline ACKit profile, so the source's `sk-...` key-shape validation is
@@ -24,7 +25,6 @@ import {
   stateBase,
   statMaybe,
 } from "@cynrath/ackit-local-tools";
-import { approvalExecutable, isGuiExecutable, safeNativeEnv } from "./native-build.js";
 
 const MAGIC = Buffer.from("ACKDT-DPAPI-1\n", "ascii");
 const MAX_SEALED = 16384;
@@ -41,19 +41,71 @@ function vaultFile(stateDir: string | undefined, env: NodeJS.ProcessEnv, name: s
   return path.join(base, `${name}.dpapi`);
 }
 
+/**
+ * Owned PowerShell resolver (Windows only, exact path, no PATH lookup, no
+ * shell). Same resolution precedent as the settings-form focus probe in
+ * `./settings-ui.js`: `%SystemRoot%\System32\WindowsPowerShell\v1.0`.
+ */
+function ownedPowerShell(env: NodeJS.ProcessEnv = process.env): string {
+  const root = env["SystemRoot"] ?? env["SYSTEMROOT"] ?? "C:\\Windows";
+  return path.win32.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+}
+
+/**
+ * Restricted child environment: the same allowlist the native helper used.
+ * No caller secrets, tokens, or repo paths leak into the DPAPI child.
+ */
+function restrictedEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  return Object.fromEntries(
+    Object.entries(env).filter(([k]) =>
+      /^(SYSTEMROOT|WINDIR|PATH|PATHEXT|TEMP|TMP|USERPROFILE|LOCALAPPDATA|APPDATA|SYSTEMDRIVE|HOMEDRIVE|HOMEPATH|COMSPEC)$/i.test(
+        k,
+      ),
+    ),
+  );
+}
+
+// Fixed DPAPI scripts (no interpolation: secret bytes travel via stdin, never
+// the command line, and the command line itself is an exact argv array with
+// `shell: false`). `ReadToEnd` consumes the piped base64 payload;
+// `ProtectedData` is the OS CurrentUser store — the same boundary the
+// compiled helper used, with no C# toolchain or prepared executable.
+const DPAPI_PROTECT_SCRIPT = [
+  "$ErrorActionPreference='Stop'",
+  "Add-Type -AssemblyName System.Security",
+  "$raw=[Console]::In.ReadToEnd()",
+  "$bytes=[Convert]::FromBase64String($raw.Trim())",
+  "if($bytes.Length -lt 1){exit 3}",
+  "$out=[Security.Cryptography.ProtectedData]::Protect($bytes,$null,[Security.Cryptography.DataProtectionScope]::CurrentUser)",
+  "[Console]::Out.Write([Convert]::ToBase64String($out))",
+].join(";");
+
+const DPAPI_UNPROTECT_SCRIPT = [
+  "$ErrorActionPreference='Stop'",
+  "Add-Type -AssemblyName System.Security",
+  "$raw=[Console]::In.ReadToEnd()",
+  "$bytes=[Convert]::FromBase64String($raw.Trim())",
+  "if($bytes.Length -lt 1){exit 3}",
+  "$out=[Security.Cryptography.ProtectedData]::Unprotect($bytes,$null,[Security.Cryptography.DataProtectionScope]::CurrentUser)",
+  "[Console]::Out.Write([Convert]::ToBase64String($out))",
+].join(";");
+
 function dpapi(mode: "protect" | "unprotect", data: Buffer): Promise<Buffer> {
   if (process.platform !== "win32" || data.length < 1 || data.length > MAX_SEALED) {
     throw new Error("Windows DPAPI unavailable");
   }
-  const exe = approvalExecutable();
-  if (!isGuiExecutable(exe)) throw new Error("Verified native helper unavailable");
   return new Promise((resolve, reject) => {
-    const child = spawn(exe, [`--vault-${mode}`], {
-      env: safeNativeEnv(),
-      windowsHide: true,
-      shell: false,
-      stdio: ["pipe", "pipe", "ignore"],
-    });
+    const child = spawn(
+      ownedPowerShell(),
+      [
+        "-NoLogo",
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        mode === "protect" ? DPAPI_PROTECT_SCRIPT : DPAPI_UNPROTECT_SCRIPT,
+      ],
+      { env: restrictedEnv(), windowsHide: true, shell: false, stdio: ["pipe", "pipe", "ignore"] },
+    );
     let out = "";
     let settled = false;
     const finish = (err: Error | null, value?: Buffer) => {

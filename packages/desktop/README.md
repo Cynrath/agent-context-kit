@@ -1,20 +1,23 @@
 # ACKit Desktop (optional, platform-isolated)
 
-Optional desktop broker for the ACKit managed MCP profile: native approval
+Optional desktop broker for the ACKit managed MCP profile: WebView approval
 window, system tray, global shortcut, notification chime, DPAPI-backed vault,
-and a transactional local preparation/update lifecycle. All native
+and product-update integration. No compiled helpers, no toolchain: the
+normal package manager install is the whole runtime. All native OS
 requirements stay inside this package; the root package, direct profile and
 lightweight install never require it.
 
 Scope (ADR-0036):
 
-- Windows native approval popup (`native/Approval.cs`), Ctrl+Alt+Enter
-  once-only shortcut, local notification chime, DPAPI vault, tray and locale
-  catalog (tr/en/de).
+- Cross-platform approval window on the OS webview
+  (`src/webview-show.ts` + `src/webview-approval.ts`), Ctrl+Alt+Enter
+  once-only shortcut (focused window), local notification chime, DPAPI vault
+  (owned PowerShell, no compiled helper), tray and locale catalog (tr/en/de).
+  Node.js 24+ and a visible desktop session are required for the window;
+  CLI/SDK/MCP flows keep working headless on Node.js 22+ and fail closed.
 - Linux/macOS tray where supported (`tray/tray-linux.js`, `tray/tray-macos.swift`).
-- Deterministic digest-pinned preparation/build (`src/native-build.ts`),
-  same-checkout stale detection, and transactional local-artifact
-  update/rollback with no network.
+- No prepared binaries: the install closure ships the full runtime and the
+  broker validates everything at launch with no network.
 - Private file-based broker IPC with the managed profile (`src/broker.ts`);
   no hosted transport, provider credentials, telemetry or remote updates.
 - Resident producer lifecycle with session IPC, login startup and settings /
@@ -30,19 +33,17 @@ is untouched. See `THIRD-PARTY-NOTICES.md` for the per-file port record.
 
 ## Install and launch (isolated, offline)
 
-Prerequisites: Node.js 22+, the pinned pnpm (see root README), and — only
-for the Windows approval window and vault — .NET Framework `csc.exe`
-(verified automatically; the broker runs headless-capable without it).
+Prerequisites: Node.js 22+ (24+ with a visible desktop session for the
+approval window), the pinned pnpm (see root README). Headless CLI, SDK and
+MCP flows never load GUI code.
 
 From a clean checkout of this branch:
 
 ```powershell
 pnpm install --frozen-lockfile
 pnpm --filter @cynrath/ackit-desktop build
-pnpm --filter @cynrath/ackit-desktop prepare-native
 $env:ACKIT_DESKTOP_STATE_DIR = "$env:TEMP\ackit-desktop-demo"
 node packages/desktop/dist/cli.js status
-node packages/desktop/dist/cli.js prepare
 node packages/desktop/dist/cli.js start   # detached resident, no console; verified ready before return
 ```
 
@@ -69,12 +70,7 @@ node packages/desktop/dist/cli.js approve-ui --dump-html sample.html  # write th
 
 What to expect:
 
-- `prepare` builds `dist/native/approval-<digest>.exe` and
-  `dist/native/settings-<digest>.exe` (both Windows GUI subsystem,
-  validated) and records `native.json`; re-running is a no-op while the
-  checkout digest matches.
-- `status` reports preparation, staleness, broker liveness, pending
-  approvals, autostart and the last local update result. After the tray
+- `status` reports broker liveness, pending approvals and autostart. After the tray
   `Stop` action (or `stop` while paused) it reports `running: no,
   ready: no` — never falsely ready while paused.
 - `start` (or `launch --detach`) spawns a detached resident with no visible
@@ -87,40 +83,39 @@ What to expect:
   the same events to the terminal. `stop`
   shuts down the owned resident and tray; stale state is removed only
   for the recorded pid.
-- `launch` (foreground) opens the private broker, starts the native approval
-  producer loop and heartbeats liveness; `stop` (or Ctrl+C) closes the broker,
+- `launch` (foreground) opens the private broker, starts the WebView approval
+  presenter loop and heartbeats liveness; `stop` (or Ctrl+C) closes the broker,
   sweeps owned requests and removes only the owned session file.
 - Tray `Settings` (and double-click), `Permissions`, `Audit log` and
-  `Pending approvals` open the native WinForms settings window
-  (`settings-<digest>.exe`, GUI subsystem — no console window, no browser,
-  no web port by design). Tabs: Settings (product/version, state, broker,
-  native helper, language/theme selectors, autostart/auto-update toggles),
+  `Pending approvals` open the authenticated loopback browser panel on the
+  requested tab (no console window, no web port beyond loopback by design).
+  Tabs: Settings (product/version, state, broker,
+  language/theme selectors, autostart/auto-update toggles),
   Permissions (editable allow/ask/deny rules with exact patterns, add/delete,
   validated on save), Pending approvals (list with safe approve-once/deny
   per request through the same consent path as the approval popup), Audit
   (bounded event list). The Settings tab also hosts working management
   controls (Start/Stop/Restart/Refresh/Quit) that dispatch through the same
-  controller as the tray (a form Stop pauses the broker but keeps the form
-  alive for further edits; Quit closes everything), plus live status and a
-  result line; opening a second tray action focuses the owned window and
-  routes it to the requested tab without losing unsaved content. Saving
+  controller as the tray (a panel Stop pauses the broker; Quit closes
+  everything), plus live status and a
+  result line. Saving
   persists atomically through the resident and reports real errors; Cancel
   discards. `Start`/`Stop`/`Restart` change the
-  resident state fail-closed; `Update` re-prepares local artifacts only (no
-  network); login-startup entry (opt-in `autostart on`) launches the usable
-  tray app detached (`start`), never headless and never a visible terminal.
+  resident state fail-closed; login-startup entry (opt-in `autostart on`)
+  launches the usable tray app detached (`start`), never headless and never
+  a visible terminal.
 - UI language defaults to the stored preference (`ui-prefs.json` in the state
   directory: `"system"` follows the OS, otherwise a catalog code; theme
   `System`/`Light`/`Dark` likewise). The Settings tab selectors persist
-  through the resident with validation; tray, approval dialogs and localized
+  through the resident with validation; tray, approval window and localized
   reports follow immediately with no resident restart. The explicit
   `ACKIT_DESKTOP_UI_LANGUAGE=tr|en|de` environment override still wins for
   scripts/tests; unknown values are rejected and fall back to detection. The
-  theme follows the OS registry unless set to `Light`/`Dark`; the next form
-  open renders a saved theme (same words as the reference product, so no
-  new catalog keys were needed).
-- Approval requests created under the broker directory pop the native
-  window when a visible session exists; headless requests fail closed
+  theme follows the OS unless set to `Light`/`Dark`; the WebView window
+  renders the saved theme.
+- Approval requests created under the broker directory open the WebView
+  approval window when a capable session exists (Node.js 24+, visible
+  desktop); headless requests fail closed
   (`deny`) and are recorded in the bounded audit (`audit` command).
 - Secure MCP Tunnel is an explicit opt-in transport, never automatic. The
   resident owns at most one first-party `tunnel-client` child
@@ -143,14 +138,14 @@ What to expect:
   `ui-prefs.json` preference (`"system"` follows the OS: Windows display
   language, macOS locale, `$LANG`/`LC_*`), then OS detection. Unknown values
   are rejected and fall back at every level. The override applies to the
-  tray helper, the settings form and the approval dialogs; stored-preference
+  tray helper and the approval window; stored-preference
   saves apply immediately with no resident restart.
 
 ## Product updates (shared engine, user-controlled)
 
 `ackit update ...` (root CLI) and the local panel (Settings → Startup and
 updates) drive the same engine and durable store (`product-update.json` +
-journal, separate from the legacy local-prepare files):
+journal):
 
 - `ackit update status` — local report, never a network request.
 - `ackit update check [--allow-downgrade] [--offline]` — the explicit remote
@@ -178,9 +173,9 @@ journal, separate from the legacy local-prepare files):
 - Channels: stable (default, full `vX.Y.Z` release + platform artifact),
   preview (explicit SemVer pre-release), development (explicit branch +
   exact SHA, isolated frozen build, CI-gated staging).
-- Compatibility: `ackit-desktop update/rollback/auto-update` and the native
-  settings form keep their legacy local-prepare meaning (no network, ever).
-  The panel checkbox/buttons and the tray update items are product updates.
+- Compatibility: product updates flow only through `ackit update ...` and the
+  local panel (see below); the retired local-prepare commands are gone. The
+  panel checkbox/buttons and the tray update items are product updates.
   The offline-egress gate carries one narrow ADR-0039 exception for the
   updater's GitHub/registry transport module only.
 - v1 artifact layout: `ackit-<version>-<os>-<arch>.tar.gz` (strict USTAR;
@@ -191,12 +186,12 @@ journal, separate from the legacy local-prepare files):
 
 ## Layout
 
-- `native/` — digest-pinned C# approval + settings sources + manifests (Windows only).
 - `tray/` — platform tray hosts (Windows PowerShell, macOS Swift, Linux GJS).
-- `scripts/prepare-native.mjs` — preparation entrypoint (after `build`).
 - `assets/locales/catalog.json` — offline UI strings (tr/en/de, ACKit brand).
-- `src/` — `native-build`, `native-approval`, `settings-ui`, `broker`,
-  `vault`, `tray`, `autostart`, `update-state`, `lifecycle`, `cli`
+- `src/` — `webview-show`, `webview-approval`, `native-approval` (broker
+  notifier engine + view contract), `settings-ui` (canonical settings
+  service), `broker`, `vault` (owned PowerShell DPAPI, no compiled helper),
+  `tray`, `autostart`, `update-state`, `lifecycle`, `cli`
   (all strict TypeScript).
 
 Verification: `tests/unit/desktop/` (headless-deterministic; visible-window
@@ -206,12 +201,12 @@ remaining platform evidence in TASK-0116).
 
 ## Local browser management (2026-12-01 corrective feature)
 
-After building the checkout and preparing native helpers, start the resident with
+After building the checkout, start the resident with
 `ackit-desktop start --panel` or open Settings from its tray icon. The resident
 serves bundled assets on an ephemeral IPv4 loopback port only. The launch URL
 contains a short-lived single-use bootstrap ticket, not a provider credential.
-No management route is part of the tunneled MCP server. Native security prompts
-remain the only positive consent mechanism.
+No management route is part of the tunneled MCP server. The local WebView
+approval window remains the only positive consent mechanism.
 
 Manage a single ordered workspace list; the first valid root is the start
 directory for new connections (no separate default-directory setting).
@@ -227,10 +222,10 @@ Success and info toasts are transient (warning ~5s, errors persist with a
 close option); switching tabs clears them. Overview shows one Connect /
 Disconnect action plus honest process-vs-live-connection labels; restart and
 quit live under Settings maintenance or the tray.
-The native Windows folder picker is available; on other platforms enter an
-absolute directory path. The panel uses bundled HTML/CSS/JS without new runtime
-dependencies. The old native settings form is retained as an injected test seam;
-normal resident management actions open the browser. A running tunnel process
+Folder roots are entered as absolute directory paths on every platform
+(the panel validates them the same way). The panel uses bundled HTML/CSS/JS
+without new runtime dependencies. Normal resident management actions open
+the browser. A running tunnel process
 is not evidence of a live hosted MCP connection. Test the live connector after
 explicit connect; respect rate limits and do not retry automatically.
 
@@ -243,7 +238,7 @@ comparison or migration to their canonical ACKit equivalents.
 
 The local panel has independent write and search opt-ins, disabled in old
 profiles by default. Connect explicitly to apply the chosen settings. Every
-file mutation still uses the current policy, digest and native approval.
+file mutation still uses the current policy, digest and local approval.
 Connected compatibility names support bounded UTF-8 writes, edits, directory
 creation, same-extension moves, completed literal search and owned-process
 operations. The canonical typed tools remain the supported surface for rich

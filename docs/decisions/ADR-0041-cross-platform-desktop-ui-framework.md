@@ -71,6 +71,12 @@ prerequisites may be documented.
   broker expiries regardless; the loop reports interim "not ready yet" at 30 s plus a late-ready update.
   Production reuses the owned `broker-dir/webview-data` (warm after first run); disposable `--demo`
   temp dirs always pay cold init.
+- Negative (decided 2026-12-04, user-reported): no OS-global hotkey in WebViewJS (verified against the
+  installed bindings — no global-shortcut API; the C# `RegisterHotKey` has no equivalent). The approval
+  window is created topmost and brought to front + focused on every new request (`alwaysOnTop`
+  re-asserted, guarded for Wayland); Ctrl+Alt+Enter works in the focused window with an in-page hint.
+  Wayland may ignore topmost/focus — same explicit-capability class as the existing Wayland tray/focus
+  limits.
 - Neutral: POC is disposable (temp prefix, isolated state dirs) and proves a real interactive window +
   one decision round-trip + event-loop/lifecycle + fail-closed states before any packaging change.
 
