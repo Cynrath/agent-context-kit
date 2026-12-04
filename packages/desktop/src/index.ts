@@ -277,6 +277,21 @@ export {
   setCurrentHtml,
   waitForRendererReady,
 } from "./webview-approval.js";
+export type {
+  ShowHost,
+  ShowHostFactory,
+  WebviewShow,
+  WebviewShowItem,
+  WebviewShowOptions,
+} from "./webview-show.js";
+export {
+  buildChimePcm,
+  buildPageExtras,
+  chimePeak,
+  createWebviewShow,
+  guiCapable,
+  resolveResidentShow,
+} from "./webview-show.js";
 export {
   canonicalWorkspaceDir,
   insideRoots,

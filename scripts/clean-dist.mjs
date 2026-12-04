@@ -6,9 +6,7 @@
  * (e.g. `src/cli/commands/update.ts` refactored into `update/`), the old
  * `dist/**` files linger and would be packed into the release tarball as
  * dead (but import-rewritten) code. This script deletes only tsc-owned
- * extensions under the three build roots; platform artifacts
- * (`packages/desktop/dist/native/*.exe`) and any other files are kept —
- * `prepare` rebuilds native helpers on demand with digest pinning.
+ * extensions under the three build roots; any other files are kept.
  */
 import { readdirSync, rmSync } from "node:fs";
 import path from "node:path";

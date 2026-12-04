@@ -105,8 +105,12 @@ mustExist(
   "vendored desktop notices",
 );
 mustExist(
-  path.join(pkgDir, "dist", "vendor", "ackit-desktop", "native", "Approval.cs"),
-  "vendored native sources (consumer builds helpers on first run)",
+  path.join(pkgDir, "dist", "vendor", "ackit-desktop", "dist", "webview-show.js"),
+  "vendored WebView approval presenter (no compiled helpers needed)",
+);
+mustNotExist(
+  path.join(pkgDir, "dist", "vendor", "ackit-desktop", "native"),
+  "retired C# sources must not ship",
 );
 mustExist(
   path.join(pkgDir, "dist", "vendor", "ackit-desktop", "assets", "locales", "catalog.json"),

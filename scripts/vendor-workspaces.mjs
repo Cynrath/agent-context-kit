@@ -7,14 +7,11 @@
  * private workspaces that are NEVER published to the registry. This script
  * (run from `prepack`, after `pnpm build`) copies the built workspace trees
  * into `dist/vendor/<name>/` — preserving each package's internal relative
- * layout (dist, assets, native, tray subtrees) so every relative
- * `import.meta.url`, asset, and C# source lookup keeps working untouched —
+ * layout (dist, assets, tray subtrees) so every relative
+ * `import.meta.url` and asset lookup keeps working untouched —
  * and rewrites only the cross-package bare specifiers to relative paths.
  *
  * Design notes (ADR-0039 npm-first addendum track):
- * - native exe files under the vendor tree are excluded: platform build
- *   artifacts are rebuilt on the consumer machine by `prepare` from the
- *   shipped C# sources (digest-pinned, offline, Windows csc built-in).
  * - sourcemap `.map` files are shipped (debug only, never executed).
  * - `package.json` is NOT modified here: the root manifest permanently
  *   declares the workspace prod dependencies in `dependencies` (verified
@@ -69,7 +66,6 @@ const WORKSPACES = [
     copy: [
       { from: "dist", to: "dist", pruneExe: true },
       { from: "assets", to: "assets" },
-      { from: "native", to: "native" },
       { from: "tray", to: "tray" },
       { from: "THIRD-PARTY-NOTICES.md", to: "THIRD-PARTY-NOTICES.md" },
       { from: "LICENSE", to: "LICENSE" },
@@ -157,8 +153,7 @@ function main() {
       mkdirSync(path.dirname(to), { recursive: true });
       cpSync(from, to, { recursive: true });
     }
-    // Platform build artifacts are never shipped: prepare rebuilds them
-    // on the consumer machine from the shipped C# sources.
+    // No platform build artifacts are shipped (no compiled helpers remain).
     pruneExeFiles(dstBase);
   }
   // Required runtime assets (fonts for pdf-lib embedding, locales/panel).
