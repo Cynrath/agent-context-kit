@@ -47,7 +47,7 @@ with `Get-Content <stateDir>\resident.log -Tail 20` when diagnosing.
    - authorized `git status` inside the repo → succeeds.
    - benign file read (small text file in an authorized root) → succeeds.
    - an unauthorized action → **deny** (or ask → deny it yourself).
-   - `/ask` once → approve once in the native popup → succeeds once.
+   - `/ask` once → approve once in the WebView approval window → succeeds once.
 3. Revoke the root (Permissions → remove, Save), restart the resident
    (`stop` + `start`), repeat the call → must fail closed.
 4. **Bağlantıyı kes** → status `Kapalı`; resident `stop` for detached close.
@@ -60,8 +60,8 @@ connect reports it explicitly; keyed-auth UX is an open product decision
 
 - Settings tab: language tr/en/de + theme System/Light/Dark persist across
   reopen; autostart/auto-update toggles persist; lifecycle buttons work.
-- Permissions tab: workspace add/edit/remove (FolderBrowser), default-cwd
-  picker, explicit new-root confirm, unknown/external selectors, all five
+- Permissions tab: workspace add/edit/remove (absolute path entry),
+  default-cwd picker, explicit new-root confirm, unknown/external selectors, all five
   category combos, rule add/update/delete + enable/disable → Save applies,
   Cancel discards, reopen shows saved state.
 - Tunnel section: profile name/root/cwd edit → Save persists (see
