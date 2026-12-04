@@ -111,6 +111,7 @@ Round-13 implementation 2026-12-04 (product source changes):
 - Dashboard GET/API now gated with the same Host/Origin bar as POST (`src/core/dashboard/server.ts`, old export kept as alias); forged-Host/Origin GET reads return 403.
 - WebViewJS `0.6.0` added (root deps + desktop optionalDeps, identical range; `engines >=22` kept everywhere, window needs 24+ via explicit runtime gate). New `packages/desktop/src/webview-approval.ts` (local-only HTML, navigation/new-window denied, incognito, strict `{id, choice}` IPC re-validated through the broker) + `ackit-desktop approve-ui [--demo]`. Live smoke on this machine: window opens, stop sweeps pending to deny, temp cleanup best-effort (WebView2 lockfile may linger briefly).
 - Gates: `pnpm typecheck` exit 0, biome clean, focused suites 41/41 (webview 8 + broker 9 + verification 18 + dashboard 6), `pnpm build` + vendor closure ready, `pnpm smoke:package` PASS with `@webviewjs/webview` in the packed closure.
+- Post-change gates on this tree (no source change since): `smoke:cli` PASS, `scan --ci` exit 0 (readiness 98/100, same known HIGH advisory), `doctor` + `task doctor` PASS.
 
 Round-04 headless/parity focused tests 2026-12-04 (HEAD `437e111`, no source changes — broker/lifecycle contract re-verified):
 - `pnpm vitest run tests/unit/desktop/broker.test.ts tests/unit/desktop/native-approval.test.ts`: 2 files, 12 passed / 1 skipped (1.78 s). Includes `never auto-approves: headless rejects, visible resolves deny-only` — headless fail-closed holds on this tree.
