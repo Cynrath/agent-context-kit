@@ -73,7 +73,6 @@ export type ApprovalShow = (
   options?: {
     onShown?: () => void;
     onHotkey?: (ready: boolean) => void;
-    validateShown?: boolean;
     theme?: string;
     sound?: import("./ui-prefs.js").ApprovalSound;
     soundData?: string;

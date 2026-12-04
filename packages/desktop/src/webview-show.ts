@@ -59,7 +59,6 @@ export type WebviewShowItem = ApprovalItem;
 export type WebviewShowOptions = {
   onShown?: () => void;
   onHotkey?: (ready: boolean) => void;
-  validateShown?: boolean;
   theme?: string;
   sound?: ShowSound;
   soundData?: string;
