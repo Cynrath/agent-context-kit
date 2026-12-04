@@ -107,3 +107,9 @@ Round-04 headless/parity focused tests 2026-12-04 (HEAD `437e111`, no source cha
 - `pnpm vitest run tests/unit/desktop/broker.test.ts tests/unit/desktop/native-approval.test.ts`: 2 files, 12 passed / 1 skipped (1.78 s). Includes `never auto-approves: headless rejects, visible resolves deny-only` — headless fail-closed holds on this tree.
 - `pnpm vitest run tests/unit/desktop/lifecycle.test.ts tests/unit/desktop/settings-ui.test.ts`: 2 files, 61 passed (67.29 s, worker limit untouched). Covers grant/revoke/snapshot/dispatch paths the common UI must reuse.
 - Real GUI (interactive window, tray/shortcut capability, DPI/multi-monitor, focus) still unproven — tracked separately per AC-008, never inferred from these headless results.
+
+Round-05 hygiene bundle 2026-12-04 (HEAD `9b11fee`, product sources unchanged):
+- `pnpm smoke:cli`: PASS (`cli-scaffold smoke: all assertions passed`).
+- `node dist/cli/index.js scan --ci`: exit 0 (binary-skips only for known assets/fonts/images; readiness 98/100, threshold 80 — pass; single HIGH is the known duplicate-content advisory in `docs/rebuild/decisions/ADR-0015`, not a new finding).
+- `node dist/cli/index.js doctor`: all checks passed (config/tasks/skills OK; managed assets `conflict-user-modified (3)` pre-existing, unchanged).
+- Remote: `origin/master` = `874c5537`; PR #47 still Draft/MERGEABLE/CLEAN on the feature branch. No push/merge attempted (master mutation needs explicit user authorization).
