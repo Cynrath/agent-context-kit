@@ -278,7 +278,7 @@ export {
   setAutoUpdate,
 } from "./update-state.js";
 export { deleteSealed, hasSealed, loadSealed, saveSealed } from "./vault.js";
-export type { ApprovalView, IpcDecision, WebviewLoop } from "./webview-approval.js";
+export type { ApprovalView, IpcDecision, ProbeView, WebviewLoop } from "./webview-approval.js";
 export {
   checkNodeGuiSupported,
   choiceLabel,
@@ -292,6 +292,7 @@ export {
   resolveIpcDecision,
   runWebviewApprovalLoop,
   runWebviewDemo,
+  waitForRendererReady,
 } from "./webview-approval.js";
 export {
   canonicalWorkspaceDir,

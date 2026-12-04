@@ -18,6 +18,7 @@ import {
   renderApprovalHtml,
   renderIdleHtml,
   resolveIpcDecision,
+  waitForRendererReady,
 } from "../../../packages/desktop/src/webview-approval.js";
 
 describe("webview approval view model (local HTML only, broker decides)", () => {
@@ -103,6 +104,42 @@ describe("webview approval view model (local HTML only, broker decides)", () => 
     expect(reported).toEqual([]);
     const { existsSync } = await import("node:fs");
     expect(existsSync(root)).toBe(false);
+  });
+
+  it("probes renderer readiness: ready only on load-finish plus answering bridge", async () => {
+    const loaded = {
+      on(_event: string, listener: (payload: unknown) => void) {
+        setTimeout(() => listener({}), 0);
+      },
+      evaluateScriptWithCallback(_script: string, callback: (result: string) => void) {
+        callback("ackit-probe-ok");
+      },
+    };
+    await expect(waitForRendererReady(loaded, 1000)).resolves.toBe(true);
+
+    const lyingBridge = {
+      on(_event: string, listener: (payload: unknown) => void) {
+        setTimeout(() => listener({}), 0);
+      },
+      evaluateScriptWithCallback(_script: string, callback: (result: string) => void) {
+        callback("something-else");
+      },
+    };
+    await expect(waitForRendererReady(lyingBridge, 1000)).resolves.toBe(false);
+
+    const silent: { on(): void; evaluateScriptWithCallback(): void } = {
+      on() {},
+      evaluateScriptWithCallback() {},
+    };
+    await expect(waitForRendererReady(silent, 50)).resolves.toBe(false);
+
+    const throwing = {
+      on(): void {
+        throw new Error("no native loop");
+      },
+      evaluateScriptWithCallback(): void {},
+    };
+    await expect(waitForRendererReady(throwing, 1000)).resolves.toBe(false);
   });
 });
 

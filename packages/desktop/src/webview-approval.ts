@@ -240,6 +240,61 @@ export async function ensureWebviewDataDir(dir: string): Promise<string> {
 }
 
 /**
+ * Minimal probe surface (kept narrow so tests can fake it; the real
+ * `Webview` satisfies it at runtime and is validated below).
+ */
+export type ProbeView = {
+  on(event: string, listener: (payload: unknown) => void): unknown;
+  evaluateScriptWithCallback(script: string, callback: (result: string) => void): unknown;
+};
+
+function asProbeView(view: unknown): ProbeView | null {
+  if (typeof view !== "object" || view === null) return null;
+  const candidate = view as Record<string, unknown>;
+  if (typeof candidate["on"] !== "function") return null;
+  if (typeof candidate["evaluateScriptWithCallback"] !== "function") return null;
+  return candidate as unknown as ProbeView;
+}
+
+/**
+ * Renderer readiness probe: resolves true only when a page actually finished
+ * loading AND the host→page script bridge answers. A silent black window
+ * (renderer never commits, bridge dead) resolves false after the timeout —
+ * the caller reports it and pending approvals keep failing closed instead
+ * of pretending the UI works.
+ */
+export function waitForRendererReady(view: unknown, timeoutMs = 15000): Promise<boolean> {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (ok: boolean) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve(ok);
+    };
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    const probe = asProbeView(view);
+    if (!probe) {
+      finish(false);
+      return;
+    }
+    try {
+      probe.on("page-load-finished", () => {
+        try {
+          probe.evaluateScriptWithCallback("'ackit-probe-ok'", (result) =>
+            finish(result === "ackit-probe-ok"),
+          );
+        } catch {
+          finish(false);
+        }
+      });
+    } catch {
+      finish(false);
+    }
+  });
+}
+
+/**
  * Open one approval window against `dir` and serve its pending queue until
  * stopped. Exactly-once per request is enforced by the broker (`decide`
  * writes `wx`); concurrent requests are served oldest-first in place.
@@ -290,6 +345,13 @@ export async function runWebviewApprovalLoop(options: {
   app.run();
   let lastShown = "";
   let stopped = false;
+  void waitForRendererReady(view).then((ready) => {
+    report(
+      ready
+        ? "Approval renderer ready."
+        : "Approval renderer failed to load local content; requests stay pending and fail closed on expiry.",
+    );
+  });
   const render = (html: string) => {
     try {
       view.loadHtml(html);
