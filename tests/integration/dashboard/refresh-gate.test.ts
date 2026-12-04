@@ -91,8 +91,15 @@ describe("dashboard POST refresh host gate (audit run-1 fix 4)", () => {
     expect(res.status).toBe(200);
   });
 
-  it("leaves GET readable by design even with a forged Host", async () => {
+  it("refuses a GET with a forged Host (DNS-rebinding read shape)", async () => {
     const res = await getScan({ Host: "attacker.example" });
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(403);
+    expect(res.body).toContain("RPT-FOREIGN-HOST-REFUSED");
+  });
+
+  it("refuses a GET with a foreign Origin (cross-origin exfiltration shape)", async () => {
+    const res = await getScan({ Origin: "https://attacker.example" });
+    expect(res.status).toBe(403);
+    expect(res.body).toContain("RPT-FOREIGN-HOST-REFUSED");
   });
 });

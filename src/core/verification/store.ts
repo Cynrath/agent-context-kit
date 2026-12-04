@@ -59,6 +59,47 @@ export class VerdictStore {
     return path.join(this.repositoryRoot, ".ackit", "workflow", taskId, "verdicts");
   }
 
+  /**
+   * Durable high-water mark for allocated verdict ids (audit run-1 fix 6,
+   * hardening). `list()` only sees live files, so deleting the highest
+   * `VR-####.yaml` (or wiping the directory) would otherwise let max+1 reuse
+   * a dead id and its stale references. The `.seq` file records the highest
+   * id ever allocated; allocation floors at that mark, so a deleted highest
+   * id is never re-issued and history can only move forward. The mark is
+   * best-effort: concurrent writers resolve collisions through the existing
+   * exclusive-create retry, and a stale mark merely falls back to the
+   * directory listing (never weaker than before). The mark file is not a
+   * verdict (no `.yaml` suffix) so `list()` ignores it.
+   */
+  private seqPath(taskId: string): string {
+    return path.join(this.dir(taskId), ".seq");
+  }
+
+  private async readSeqFloor(taskId: string): Promise<number> {
+    try {
+      const raw = await fsp.readFile(this.seqPath(taskId), "utf8");
+      const n = Number.parseInt(raw.trim(), 10);
+      return Number.isSafeInteger(n) && n >= 0 ? n : 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  private async bumpSeqFloor(taskId: string, allocated: number): Promise<void> {
+    try {
+      const current = await this.readSeqFloor(taskId);
+      if (allocated > current) {
+        await fsp.writeFile(this.seqPath(taskId), `${allocated}\n`, {
+          encoding: "utf8",
+          mode: 0o600,
+        });
+      }
+    } catch {
+      // Best-effort: the directory listing still guards every live id, and
+      // the exclusive-create retry still guards concurrent allocation.
+    }
+  }
+
   async list(taskId: string): Promise<VerdictRecord[]> {
     requireTaskId(taskId);
     let entries: Dirent[];
@@ -164,22 +205,23 @@ export class VerdictStore {
     // unknown key) fails here with VERDICT-INVALID — self-declared hashes
     // are never trusted.
     //
-    // Audit run-1 fix: the id derives from the CURRENT maximum numeric id,
-    // not the entry count — a filesystem-level delete of a middle VR-*.yaml
-    // must never cause id reuse and silent history overwrite (append-only
-    // contract, mirroring CheckpointStore.nextId). The final write is
-    // exclusive (`wx`) with bounded retry so a concurrent registration
+    // Audit run-1 fix: the id derives from the CURRENT maximum numeric id
+    // floored by the durable `.seq` high-water mark — a filesystem-level
+    // delete of the highest (or every) VR-*.yaml must never cause id reuse
+    // and silent history overwrite (append-only contract). The final write
+    // is exclusive (`wx`) with bounded retry so a concurrent registration
     // collides loudly instead of overwriting history.
     let attempt = 0;
     for (;;) {
       attempt += 1;
       const existing = await this.list(taskId);
-      let maxId = 0;
+      let maxId = await this.readSeqFloor(taskId);
       for (const record of existing) {
         const match = /^VR-(\d{4})$/.exec(record.id);
         if (match?.[1] !== undefined) maxId = Math.max(maxId, Number.parseInt(match[1], 10));
       }
-      const nextId = `VR-${String(maxId + 1).padStart(4, "0")}`;
+      const nextNum = maxId + 1;
+      const nextId = `VR-${String(nextNum).padStart(4, "0")}`;
       const candidate = { ...(input as Record<string, unknown>), id: nextId, taskId };
       const result = VerdictSchema.safeParse(candidate);
       if (!result.success) {
@@ -308,6 +350,7 @@ export class VerdictStore {
         }
         throw error;
       }
+      await this.bumpSeqFloor(taskId, nextNum);
       return bound;
     }
   }

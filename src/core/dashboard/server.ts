@@ -51,14 +51,19 @@ function stripPort(authority: string): string {
 }
 
 /**
- * Audit run-1 fix: the loopback bind is not peer authentication — any local
- * TCP peer (or DNS-rebinding/form-POST attacker page) reaches the same
- * handler. State-changing POSTs therefore require the request to target this
- * server: the Host authority must match the bound host (loopback aliases are
- * interchangeable on a loopback bind), and a present Origin must match too.
- * GETs stay readable by design for the local operator viewing their own data.
+ * The loopback bind is not peer authentication — any local TCP peer (or
+ * DNS-rebinding/form-POST attacker page) reaches the same handler.
+ * State-changing POSTs AND report-reading GETs therefore require the
+ * request to target this server: the Host authority must match the bound
+ * host (loopback aliases are interchangeable on a loopback bind), and a
+ * present Origin must match too. The dashboard's own page issues
+ * same-origin fetches (no Origin header, matching Host), so it keeps
+ * working; cross-origin browser reads (DNS-rebinding exfiltration shape)
+ * and forged-Host probes are refused. Same-machine local users remain
+ * inside the trust boundary by design (owner-only transport would be the
+ * further step, not this gate).
  */
-export function isRefreshRequestAllowed(
+export function isDashboardRequestAllowed(
   boundHost: string,
   req: Pick<import("node:http").IncomingMessage, "headers">,
 ): boolean {
@@ -85,6 +90,9 @@ export function isRefreshRequestAllowed(
   }
   return true;
 }
+
+/** Legacy alias (audit run-1 name); prefer `isDashboardRequestAllowed`. */
+export const isRefreshRequestAllowed = isDashboardRequestAllowed;
 
 export async function serveDashboard(options: {
   host?: string;
@@ -131,6 +139,17 @@ export async function serveDashboard(options: {
     res.setHeader("X-Frame-Options", "DENY");
     res.setHeader("Cache-Control", "no-store");
 
+    // Report reads carry findings/graph/readiness/task data: the same
+    // Host/Origin bar as state-changing POSTs (DNS-rebinding reads and
+    // forged-Host probes are refused; the dashboard's own same-origin
+    // fetches carry a matching Host and no Origin, so they keep working).
+    if (!isDashboardRequestAllowed(host, req)) {
+      res.statusCode = 403;
+      res.setHeader("Content-Type", "application/json; charset=utf-8");
+      res.end(JSON.stringify({ ok: false, code: "RPT-FOREIGN-HOST-REFUSED" }));
+      return;
+    }
+
     if (url.pathname === "/api/scan.json") {
       res.setHeader("Content-Type", "application/json; charset=utf-8");
       const findings = cachedScan?.result.findings ?? [];
@@ -175,7 +194,7 @@ export async function serveDashboard(options: {
       return;
     }
     if (url.pathname === "/api/refresh" && req.method === "POST") {
-      if (!isRefreshRequestAllowed(host, req)) {
+      if (!isDashboardRequestAllowed(host, req)) {
         res.statusCode = 403;
         res.setHeader("Content-Type", "application/json; charset=utf-8");
         res.end(JSON.stringify({ ok: false, code: "RPT-FOREIGN-HOST-REFUSED" }));
