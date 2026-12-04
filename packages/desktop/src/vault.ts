@@ -25,6 +25,7 @@ import {
   stateBase,
   statMaybe,
 } from "@cynrath/ackit-local-tools";
+import { ownedPowerShellExe, restrictedEnv } from "./owned-powershell.js";
 
 const MAGIC = Buffer.from("ACKDT-DPAPI-1\n", "ascii");
 const MAX_SEALED = 16384;
@@ -41,29 +42,9 @@ function vaultFile(stateDir: string | undefined, env: NodeJS.ProcessEnv, name: s
   return path.join(base, `${name}.dpapi`);
 }
 
-/**
- * Owned PowerShell resolver (Windows only, exact path, no PATH lookup, no
- * shell). Same resolution precedent as the settings-form focus probe in
- * `./settings-ui.js`: `%SystemRoot%\System32\WindowsPowerShell\v1.0`.
- */
-function ownedPowerShell(env: NodeJS.ProcessEnv = process.env): string {
-  const root = env["SystemRoot"] ?? env["SYSTEMROOT"] ?? "C:\\Windows";
-  return path.win32.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-}
-
-/**
- * Restricted child environment: the same allowlist the native helper used.
- * No caller secrets, tokens, or repo paths leak into the DPAPI child.
- */
-function restrictedEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  return Object.fromEntries(
-    Object.entries(env).filter(([k]) =>
-      /^(SYSTEMROOT|WINDIR|PATH|PATHEXT|TEMP|TMP|USERPROFILE|LOCALAPPDATA|APPDATA|SYSTEMDRIVE|HOMEDRIVE|HOMEPATH|COMSPEC)$/i.test(
-        k,
-      ),
-    ),
-  );
-}
+/** Owned PowerShell resolver + restricted env live in `./owned-powershell.js`
+ * (shared with the global-hotkey helper); the vault only adds its two
+ * fixed DPAPI scripts below. */
 
 // Fixed DPAPI scripts (no interpolation: secret bytes travel via stdin, never
 // the command line, and the command line itself is an exact argv array with
@@ -96,7 +77,7 @@ function dpapi(mode: "protect" | "unprotect", data: Buffer): Promise<Buffer> {
   }
   return new Promise((resolve, reject) => {
     const child = spawn(
-      ownedPowerShell(),
+      ownedPowerShellExe(),
       [
         "-NoLogo",
         "-NoProfile",

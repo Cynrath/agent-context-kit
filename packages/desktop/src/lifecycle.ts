@@ -60,6 +60,7 @@ import {
   touchActive,
 } from "./broker.js";
 import { pickWorkspaceFolder } from "./folder-picker.js";
+import { createHotkeyBinding } from "./global-hotkey.js";
 import { startLegacyProducer } from "./legacy-producer.js";
 import { catalogLanguages, refreshSystemUi, systemUi, t, uiFor } from "./locale.js";
 import type { ApprovalChoice, ApprovalItem, ApprovalShow } from "./native-approval.js";
@@ -115,7 +116,7 @@ import { loadUiPrefs, saveUiPrefs } from "./ui-prefs.js";
 import { assertUpdateAllowed, autoUpdateEnabled, recoverUpdateLock } from "./update-state.js";
 import { deleteSealed, hasSealed, loadSealed, saveSealed, sealedIdentity } from "./vault.js";
 import { createWebPanel, PanelFault, type WebPanel } from "./web-panel.js";
-import { createWebviewShow, resolveResidentShow } from "./webview-show.js";
+import { createWebviewShow } from "./webview-show.js";
 import { canonicalWorkspaceDir, insideRoots } from "./workspace-prefs.js";
 
 export type DesktopPaths = {
@@ -779,10 +780,9 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
   scheduler.start();
   const nativeShow = options.show ?? retiredNativeShow;
   // WebView is the default presenter; the window is shared, lazy, and owned
-  // by this resident. The native helper stays only as the fallback while
-  // GUI capability is missing (Node <24, headless session, init failure) and
-  // is removed entirely once parity acceptance lands. No second broker
-  // handle is ever claimed: decisions flow through `decideById` below.
+  // by this resident. When it cannot present (Node <24, headless session,
+  // init failure, tests), the retired native stub throws fail-closed. No
+  // second broker handle is ever claimed: decisions flow through decideById.
   const webviewShow = createWebviewShow({
     stateDir: p.stateDir,
     report: (message) => {
@@ -799,8 +799,29 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
         prefs.approvalSound === "custom" && !custom ? "chime" : (prefs.approvalSound ?? "chime"),
       ...(custom ? { soundData: custom.wave.toString("base64") } : {}),
     };
-    const base = options.show ?? resolveResidentShow({ webview: webviewShow, native: nativeShow });
-    return base(item, wired);
+    if (options.show) return options.show(item, wired);
+    let handle: { result: Promise<ApprovalChoice>; cancel: () => void };
+    try {
+      handle = webviewShow.show(item, wired);
+    } catch {
+      // WebView unavailable (Node <24, headless, init failure): the retired
+      // native stub throws fail-closed instead of a second engine.
+      return nativeShow(item, wired);
+    }
+    hotkeyBinding.track({ id: item.id, choices: [...item.choices], expires: item.expires });
+    const done = () => hotkeyBinding.track(null);
+    void handle.result.then(done, done);
+    return {
+      result: handle.result,
+      cancel: () => {
+        hotkeyBinding.track(null);
+        try {
+          handle.cancel();
+        } catch {
+          // Owned window cleanup is best-effort; the broker sweep below is authoritative.
+        }
+      },
+    };
   };
   let webPanel: WebPanel | null = null;
   let panelOpening: Promise<WebPanel> | null = null;
@@ -839,6 +860,20 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
     if (!req) throw new Error("Approval no longer pending");
     await decide(handle, id, req.nonce, choice);
   };
+
+  // OS-global hotkey binding (Windows only, no-op elsewhere): the helper
+  // process is started lazily on the first successfully shown request and
+  // lives for the resident lifetime. A chord press decides "once" for the
+  // currently tracked request only, through the same broker-bound path as
+  // every other decision (nonce + expiry + choice re-validated). Cancel,
+  // decide, expiry, and stop all untrack first, so a stale chord can never
+  // grant anything.
+  const hotkeyBinding = createHotkeyBinding({
+    report: (message) => {
+      trayMessage = { id: randomBytes(8).toString("hex"), text: message.slice(0, 120) };
+    },
+    decide: (id) => decideById(id, "once"),
+  });
 
   const notifier = createApprovalNotifier({
     pending: async (): Promise<ApprovalItem[]> => {
@@ -1841,6 +1876,11 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
       stopHeartbeat();
       notifier.stop();
       stopLegacy();
+      try {
+        hotkeyBinding.stop();
+      } catch {
+        // Owned hotkey child cleanup is best-effort.
+      }
       try {
         webviewShow.stop();
       } catch {

@@ -8,7 +8,6 @@ import {
   chimePeak,
   createWebviewShow,
   guiCapable,
-  resolveResidentShow,
   type ShowHost,
   type WebviewShowItem,
 } from "../../../packages/desktop/src/webview-show.js";
@@ -260,52 +259,5 @@ describe("presenter routing through a fake host", () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
-  });
-});
-
-describe("resident default selection", () => {
-  it("prefers WebView and never touches native on success", async () => {
-    let nativeCalls = 0;
-    const show = resolveResidentShow({
-      webview: {
-        show: () => ({ result: Promise.resolve("once" as const), cancel: () => {} }),
-      },
-      native: (() => {
-        nativeCalls += 1;
-        throw new Error("must not run");
-      }) as never,
-    });
-    await expect(show(item("a".repeat(48))).result).resolves.toBe("once");
-    expect(nativeCalls).toBe(0);
-  });
-
-  it("falls back to native only on synchronous WebView failure", async () => {
-    const show = resolveResidentShow({
-      webview: {
-        show: () => {
-          throw new Error("no GUI session");
-        },
-      },
-      native: (() => ({
-        result: Promise.resolve("deny" as const),
-        cancel: () => {},
-      })) as never,
-    });
-    await expect(show(item("b".repeat(48))).result).resolves.toBe("deny");
-  });
-
-  it("never falls back on async rejection (already fail-closed)", async () => {
-    let nativeCalls = 0;
-    const show = resolveResidentShow({
-      webview: {
-        show: () => ({ result: Promise.reject(new Error("expired")), cancel: () => {} }),
-      },
-      native: (() => {
-        nativeCalls += 1;
-        return { result: Promise.resolve("once" as const), cancel: () => {} };
-      }) as never,
-    });
-    await expect(show(item("c".repeat(48))).result).rejects.toThrow(/expired/);
-    expect(nativeCalls).toBe(0);
   });
 });

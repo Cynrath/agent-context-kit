@@ -35,6 +35,7 @@ import {
   readRequest,
   requestApproval,
 } from "./broker.js";
+import { createHotkeyBinding } from "./global-hotkey.js";
 import { systemUi } from "./locale.js";
 import { type ApprovalChoice, type ApprovalUi, approvalUiStrings } from "./native-approval.js";
 
@@ -85,6 +86,26 @@ export async function loadWebview(): Promise<typeof import("@webviewjs/webview")
         "(it rides on the OS webview; no C#/Rust toolchain needed).",
     );
   }
+}
+
+/**
+ * GUI capability gate (pure, unit-tested). Node 24+ is the WebViewJS engine
+ * floor; on Linux a visible session needs DISPLAY or WAYLAND_DISPLAY
+ * (same precedent as `tray.ts`). Windows/macOS attempt creation and treat
+ * failure as incapable at `show()` time (fail-closed, never silent).
+ */
+export function guiCapable(
+  opts: { nodeVersion?: string; platform?: NodeJS.Platform | string; env?: NodeJS.ProcessEnv } = {},
+): boolean {
+  const version = opts.nodeVersion ?? process.versions.node;
+  const major = Number.parseInt(version.split(".")[0] ?? "", 10);
+  if (!Number.isSafeInteger(major) || (major as number) < 24) return false;
+  const platform = opts.platform ?? process.platform;
+  if (platform === "linux") {
+    const env = opts.env ?? process.env;
+    if (!env["DISPLAY"] && !env["WAYLAND_DISPLAY"]) return false;
+  }
+  return true;
 }
 
 /**
@@ -733,6 +754,16 @@ export async function runWebviewApprovalLoop(options: {
   // object for the whole loop lifetime (per the WebViewJS retention guide).
   const retained = { app, win, view };
   app.run();
+  // OS-global hotkey for the served queue (same contract as the resident):
+  // started lazily on the first real request, decided through the exact
+  // broker-bound IPC path below. No window interaction is required.
+  const hotkeyBinding = createHotkeyBinding({
+    report,
+    decide: (id) =>
+      (async () => {
+        await resolveIpcDecision(handle, JSON.stringify({ id, choice: "once" }));
+      })(),
+  });
   let lastShown = "";
   let stopped = false;
   let ticksSinceRender = 0;
@@ -839,6 +870,12 @@ export async function runWebviewApprovalLoop(options: {
     const key = current ? current.id : "";
     lastShown = key;
     ticksSinceRender = 0;
+    // Keep the OS-global hotkey bound to the visible request (or unbound
+    // when the queue drains); the chord decides through the same broker
+    // path as a click, so a background window never grants stale consent.
+    hotkeyBinding.track(
+      current ? { id: current.id, choices: [...current.choices], expires: current.expires } : null,
+    );
     if (!current) {
       render(renderIdleHtml(), false);
       return;
@@ -917,6 +954,11 @@ export async function runWebviewApprovalLoop(options: {
     if (stopped) return;
     stopped = true;
     clearInterval(timer);
+    try {
+      hotkeyBinding.stop();
+    } catch {
+      // Owned hotkey child cleanup is best-effort.
+    }
     try {
       retained.app.exit();
     } catch {

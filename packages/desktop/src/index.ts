@@ -47,6 +47,15 @@ export {
 } from "./broker.js";
 export type { DesktopCliOptions } from "./cli.js";
 export { runDesktopCli } from "./cli.js";
+export {
+  createHotkeyBinding,
+  type GlobalHotkeyChild,
+  type GlobalHotkeyEvents,
+  type GlobalHotkeyHandle,
+  type HotkeyBinding,
+  isHotkeyDecisionValid,
+  startGlobalHotkey,
+} from "./global-hotkey.js";
 export type { LegacyDecision, LegacyProducerOptions } from "./legacy-producer.js";
 export { startLegacyProducer } from "./legacy-producer.js";
 export type {
@@ -269,8 +278,10 @@ export {
   loadWebview,
   parseIpcDecision,
   removeDirBestEffort,
+  renderApprovalDocument,
   renderApprovalHtml,
   renderIdleHtml,
+  resolveDisplayedAction,
   resolveIpcDecision,
   runWebviewApprovalLoop,
   runWebviewDemo,
@@ -281,6 +292,7 @@ export type {
   ShowHost,
   ShowHostFactory,
   WebviewShow,
+  WebviewShowHandle,
   WebviewShowItem,
   WebviewShowOptions,
 } from "./webview-show.js";
@@ -290,7 +302,6 @@ export {
   chimePeak,
   createWebviewShow,
   guiCapable,
-  resolveResidentShow,
 } from "./webview-show.js";
 export {
   canonicalWorkspaceDir,

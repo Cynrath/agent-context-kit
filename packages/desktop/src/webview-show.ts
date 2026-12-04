@@ -33,6 +33,7 @@ import {
   createApprovalProtocolHandler,
   DOC_READBACK_SCRIPT,
   ensureWebviewDataDir,
+  guiCapable,
   loadWebview,
   makeNavigationHandler,
   parseIpcDecision,
@@ -48,7 +49,9 @@ export {
   buildChimePcm,
   buildPageExtras,
   chimePeak,
+  guiCapable,
   renderApprovalDocument,
+  resolveDisplayedAction,
 } from "./webview-approval.js";
 
 /** Sound kinds mirror the native helper (`Approval.cs` chime switch). */
@@ -70,26 +73,6 @@ export type WebviewShowHandle = {
   cancel: () => void;
 };
 
-/**
- * GUI capability gate (pure, unit-tested). Node 24+ is the WebViewJS engine
- * floor; on Linux a visible session needs DISPLAY or WAYLAND_DISPLAY
- * (same precedent as `tray.ts`). Windows/macOS attempt creation and treat
- * failure as incapable at `show()` time (fail-closed, never silent).
- */
-export function guiCapable(
-  opts: { nodeVersion?: string; platform?: NodeJS.Platform | string; env?: NodeJS.ProcessEnv } = {},
-): boolean {
-  const version = opts.nodeVersion ?? process.versions.node;
-  const major = Number.parseInt(version.split(".")[0] ?? "", 10);
-  if (!Number.isSafeInteger(major) || (major as number) < 24) return false;
-  const platform = opts.platform ?? process.platform;
-  if (platform === "linux") {
-    const env = opts.env ?? process.env;
-    if (!env["DISPLAY"] && !env["WAYLAND_DISPLAY"]) return false;
-  }
-  return true;
-}
-
 /** Minimal host surface the presenter drives; the real factory adapts the native view. */
 export type ShowHost = {
   onIpcMessage(cb: (body: string) => void): void;
@@ -107,6 +90,11 @@ export type ShowHost = {
 export type ShowHostFactory = (opts: { report: (line: string) => void }) => Promise<ShowHost>;
 
 async function createRealHost(opts: { report: (line: string) => void }): Promise<ShowHost> {
+  if (process.env["NODE_ENV"] === "test") {
+    // Unit tests must never open OS windows (determinism + headless CI);
+    // real-window proof lives in bounded E2E probes and user acceptance.
+    throw new Error("WebView host disabled under test; use an injected host");
+  }
   const report = opts.report;
   // Theme comes from the lazily loaded module: this file must never
   // statically import the native package (headless CLI safety).
@@ -251,25 +239,6 @@ export type WebviewShow = {
   setVisible: (visible: boolean) => void;
   stop: () => void;
 };
-
-export function resolveResidentShow(deps: {
-  webview: Pick<WebviewShow, "show">;
-  native: (item: WebviewShowItem, opts?: WebviewShowOptions) => WebviewShowHandle;
-}): (item: WebviewShowItem, opts?: WebviewShowOptions) => WebviewShowHandle {
-  // WebView first; the fallback only fires when the WebView presenter throws
-  // synchronously (incapable host, init failure). The fallback is the retired
-  // native stub (fail-closed throw) now that the C# helper is removed. A
-  // rejected async decision never falls back: rejections already resolved
-  // fail-closed through the broker, so falling back on them would
-  // double-present.
-  return (item, opts) => {
-    try {
-      return deps.webview.show(item, opts);
-    } catch {
-      return deps.native(item, opts);
-    }
-  };
-}
 
 export function createWebviewShow(options: {
   stateDir: string;
