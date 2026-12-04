@@ -121,3 +121,7 @@ Round-06 release truth 2026-12-04 (read-only; no publish/tag/version action take
 Round-07 parity inventory 2026-12-04 (HEAD `5de1e75`, read-only):
 - Reusable panel assets (no rewrite): `assets/panel/index.html` (24954 B), `panel.css` (19163 B), `panel.js` (90794 B); `assets/locales/catalog.json` (50579 B) with `defaultLanguage: en`, languages `tr/en/de`, 294 string keys each — single i18n catalog + visual language the common approval view-model reuses (AC §2.1).
 - Test split intact: `test:unit` vs `test:heavy` scripts present; `vitest.config.ts` keeps `pool: threads`, `maxWorkers: 2`, 60 s timeout (I/O-flake bound, coverage untouched).
+
+Round-08 residual verification 2026-12-04 (HEAD `230bbe9`, read-only):
+- `--force` config propagation holds on this tree: `task.ts:284` loads config with `base.config`; `checkpoint.ts:219-222` and `verification.ts:157-160` forward `configPath: base.config` to `enforceAckitBoundary` (`policy-boundary.ts:19-32`) — TASK-0140 Fix 5 intact, no new force bypass.
+- Docs7 wiring files present (no validation run, no admin action): `context7.json` (1725 B), `docs/docs.json` (1826 B), `docs/guides/context7-docs7.md` (5107 B); production claim/redirect still gated on release + verified prod URL.
