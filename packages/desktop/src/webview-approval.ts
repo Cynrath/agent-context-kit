@@ -294,6 +294,45 @@ export function waitForRendererReady(view: unknown, timeoutMs = 15000): Promise<
   });
 }
 
+export const APPROVAL_PROTOCOL = "ackit";
+export const APPROVAL_URL = "ackit://localhost/approval";
+
+/** Latest served document; the protocol handler always serves this. */
+let currentHtml = renderIdleHtml();
+
+export function setCurrentHtml(html: string): void {
+  currentHtml = html;
+}
+
+/**
+ * Navigation allowlist: only our own packaged document may load or reload.
+ * Everything else (remote URLs, popups, `javascript:`/`file:` schemes,
+ * custom-scheme escapes) is denied. The initial `ackit://…` load and every
+ * same-document reload pass; nothing else does.
+ */
+export function isAllowedNavigation(url: string): boolean {
+  return url === APPROVAL_URL || url.startsWith(`${APPROVAL_URL}?`);
+}
+
+/**
+ * Custom-protocol handler (Fetch API shape): serves the current approval
+ * document with a locked-down content type + CSP header. Registered on the
+ * window BEFORE the webview is created; protocol registrations are fixed at
+ * webview creation time.
+ */
+export function createApprovalProtocolHandler(): (request: Request) => Promise<Response> {
+  return async (_request: Request) =>
+    new Response(currentHtml, {
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Content-Security-Policy":
+          "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
+}
+
 /**
  * Open one approval window against `dir` and serve its pending queue until
  * stopped. Exactly-once per request is enforced by the broker (`decide`
@@ -327,10 +366,14 @@ export async function runWebviewApprovalLoop(options: {
   const report = options.report ?? (() => {});
   const app = new Application();
   const win = app.createBrowserWindow({ title: "ACKit Approval", width: 560, height: 480 });
+  // Custom protocol first: registrations are fixed at webview creation time.
+  // The bundled document loads over `ackit://` (preferred on Windows over
+  // NavigateToString-style inline HTML); every other navigation is denied.
+  win.registerProtocol(APPROVAL_PROTOCOL, createApprovalProtocolHandler());
   const view = win.createWebview({
-    html: renderIdleHtml(),
+    url: APPROVAL_URL,
     incognito: true,
-    navigationHandler: () => false,
+    navigationHandler: (url: string) => isAllowedNavigation(url),
     newWindowHandler: () => false,
   });
   view.onIpcMessage((message) => {
@@ -354,7 +397,8 @@ export async function runWebviewApprovalLoop(options: {
   });
   const render = (html: string) => {
     try {
-      view.loadHtml(html);
+      setCurrentHtml(html);
+      view.reload();
     } catch (error) {
       report(`Approval window render failed: ${error instanceof Error ? error.message : error}`);
     }

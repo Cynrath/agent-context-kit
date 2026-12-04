@@ -282,8 +282,10 @@ export type { ApprovalView, IpcDecision, ProbeView, WebviewLoop } from "./webvie
 export {
   checkNodeGuiSupported,
   choiceLabel,
+  createApprovalProtocolHandler,
   ensureWebviewDataDir,
   escapeJsonForScriptTag,
+  isAllowedNavigation,
   loadWebview,
   parseIpcDecision,
   removeDirBestEffort,
@@ -292,6 +294,7 @@ export {
   resolveIpcDecision,
   runWebviewApprovalLoop,
   runWebviewDemo,
+  setCurrentHtml,
   waitForRendererReady,
 } from "./webview-approval.js";
 export {

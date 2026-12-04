@@ -11,13 +11,16 @@ import {
 } from "../../../packages/desktop/src/broker.js";
 import {
   checkNodeGuiSupported,
+  createApprovalProtocolHandler,
   ensureWebviewDataDir,
   escapeJsonForScriptTag,
+  isAllowedNavigation,
   parseIpcDecision,
   removeDirBestEffort,
   renderApprovalHtml,
   renderIdleHtml,
   resolveIpcDecision,
+  setCurrentHtml,
   waitForRendererReady,
 } from "../../../packages/desktop/src/webview-approval.js";
 
@@ -140,6 +143,32 @@ describe("webview approval view model (local HTML only, broker decides)", () => 
       evaluateScriptWithCallback(): void {},
     };
     await expect(waitForRendererReady(throwing, 1000)).resolves.toBe(false);
+  });
+
+  it("serves the current document over the packaged custom protocol", async () => {
+    setCurrentHtml("<h1>protocol-doc</h1>");
+    const handler = createApprovalProtocolHandler();
+    const res = await handler(new Request("ackit://localhost/approval"));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toContain("text/html");
+    expect(res.headers.get("Content-Security-Policy")).toContain("default-src 'none'");
+    expect(await res.text()).toBe("<h1>protocol-doc</h1>");
+    // Re-renders replace the served document without touching navigation.
+    setCurrentHtml("<h1>v2</h1>");
+    expect(await (await handler(new Request("ackit://localhost/approval?2"))).text()).toBe(
+      "<h1>v2</h1>",
+    );
+  });
+
+  it("allows only the packaged document to navigate; everything else is denied", () => {
+    expect(isAllowedNavigation("ackit://localhost/approval")).toBe(true);
+    expect(isAllowedNavigation("ackit://localhost/approval?7")).toBe(true);
+    expect(isAllowedNavigation("https://example.com/")).toBe(false);
+    expect(isAllowedNavigation("http://127.0.0.1:9/")).toBe(false);
+    expect(isAllowedNavigation("file:///etc/passwd")).toBe(false);
+    expect(isAllowedNavigation("javascript:alert(1)")).toBe(false);
+    expect(isAllowedNavigation("app://localhost/approval")).toBe(false);
+    expect(isAllowedNavigation("ackit://evil.example/approval")).toBe(false);
   });
 });
 
