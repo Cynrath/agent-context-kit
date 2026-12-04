@@ -65,7 +65,12 @@ prerequisites may be documented.
   and the explicit updater channel); no C#/Rust toolchain for normal consumers.
 - Negative: Node `>=24` pressure on the `>=22` support line; Linux system-library prerequisites;
   Wayland focus/tray limits need capability reporting; prebuilt-addon coverage (x64/arm64 per OS) must
-  be verified per target at POC time.
+  be verified per target at POC time. Measured 2026-12-04 (WebView2 158, Node 26): first-commit init
+  latency is highly variable — ~0.7 s warm, ~19 s cold, ~152 s under contention (many live WebView2
+  hosts) — and the native event pump blocks JS timers meanwhile. Pending approvals stay fail-closed on
+  broker expiries regardless; the loop reports interim "not ready yet" at 30 s plus a late-ready update.
+  Production reuses the owned `broker-dir/webview-data` (warm after first run); disposable `--demo`
+  temp dirs always pay cold init.
 - Neutral: POC is disposable (temp prefix, isolated state dirs) and proves a real interactive window +
   one decision round-trip + event-loop/lifecycle + fail-closed states before any packaging change.
 

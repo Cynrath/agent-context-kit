@@ -195,6 +195,33 @@ describe("webview approval view model (local HTML only, broker decides)", () => 
     await expect(waitForRendererReady(throwing, 1000)).resolves.toBe(false);
   });
 
+  it("retries the readiness probe past the blank bootstrap instead of failing fast", async () => {
+    // Regression for the production blank window (2026-12-04): the OS webview
+    // commits `about:blank` first, whose load-finished fires before the real
+    // approval document. A single failed/wrong bridge answer must keep
+    // waiting; only the matching token resolves true.
+    let fires = 0;
+    let saved: ((payload: unknown) => void) | null = null;
+    const flaky = {
+      on(_event: string, listener: (payload: unknown) => void) {
+        saved = listener;
+        // First commit: blank bootstrap (eval fails). Second commit: real doc.
+        setTimeout(() => saved?.({}), 0);
+        setTimeout(() => saved?.({}), 20);
+      },
+      evaluateScriptWithCallback(
+        _script: string,
+        callback: (error: unknown, result?: string) => void,
+      ) {
+        fires += 1;
+        if (fires === 1) callback(new Error("no document"));
+        else callback(null, "ackit-probe-ok");
+      },
+    };
+    await expect(waitForRendererReady(flaky, 2000)).resolves.toBe(true);
+    expect(fires).toBe(2);
+  });
+
   it("serves the current document over the packaged custom protocol", async () => {
     setCurrentHtml("<h1>protocol-doc</h1>");
     const handler = createApprovalProtocolHandler();

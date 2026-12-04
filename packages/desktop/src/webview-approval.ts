@@ -307,7 +307,20 @@ function asProbeView(view: unknown): ProbeView | null {
  * Default 30 s is measured, not masking: a cold WebView2 first load on this
  * machine served the protocol document at ~19 s (PROTOCOL-HIT) and answered
  * the bridge at ~19.2 s, so a 15 s budget would false-negative on every cold
- * boot. Warm reloads answer in well under a second.
+ * boot. Warm reloads answer in well under a second. Under heavy contention
+ * (many live WebView2 hosts: SearchHost/OneDrive/WhatsApp/DriveFS), a fresh
+ * temp-dir cold init took ~152 s AND starved JS timers meanwhile (the native
+ * event pump blocks until first commit) — so the 30 s report is an interim
+ * "not ready yet" signal, never a final verdict; the loop keeps a late-ready
+ * monitor (see runWebviewApprovalLoop) and pending requests stay fail-closed
+ * on their own broker expiries regardless of renderer timing.
+ *
+ * Retry-until-timeout (not fail-fast): the OS webview commits an internal
+ * `about:blank` bootstrap document before/without any navigation, and its
+ * load-finished fires first. A single failed/wrong bridge answer (blank
+ * bootstrap, transient eval failure) must NOT resolve false immediately —
+ * only a matching probe token resolves true; anything else keeps waiting
+ * for the real approval document until the timeout.
  */
 export function waitForRendererReady(view: unknown, timeoutMs = 30000): Promise<boolean> {
   return new Promise((resolve) => {
@@ -326,20 +339,24 @@ export function waitForRendererReady(view: unknown, timeoutMs = 30000): Promise<
     }
     try {
       probe.on("page-load-finished", () => {
+        if (done) return;
         try {
           probe.evaluateScriptWithCallback(
             "'ackit-probe-ok'",
             (error: unknown, result?: string) => {
+              if (done) return;
               // Real bridge: (null, "ackit-probe-ok"). Legacy 1-arg fakes call
               // back with just the result, so a missing second arg means the
               // first arg IS the result with no error.
               const value = result === undefined && typeof error === "string" ? error : result;
               const failed = result === undefined ? false : error != null;
-              finish(!failed && value === "ackit-probe-ok");
+              if (!failed && value === "ackit-probe-ok") finish(true);
+              // Otherwise keep waiting: blank bootstrap or transient failure.
+              // The timeout reports persistent failure.
             },
           );
         } catch {
-          finish(false);
+          // Keep waiting; the timeout covers a persistently dead bridge.
         }
       });
     } catch {
@@ -539,16 +556,44 @@ export async function runWebviewApprovalLoop(options: {
   let lastShown = "";
   let stopped = false;
   let ticksSinceRender = 0;
+  // First-commit tracking: the OS webview serves the pending custom-protocol
+  // navigation from `currentHtml` at request time. Calling `reload()` before
+  // that first commit aborts the pending navigation (observed: the view
+  // falls back to `about:blank`, no PROTOCOL-HIT, renderer never ready).
+  // So the first content update only swaps `currentHtml` and lets the pending
+  // navigation serve it; later updates reload the committed document.
+  let hasCommittedLoad = false;
+  try {
+    view.on("page-load-finished", () => {
+      hasCommittedLoad = true;
+    });
+  } catch {
+    // Listener registration failed: fall back to reloading on every render
+    // (pre-fix behavior) rather than never reloading (stale idle forever).
+    hasCommittedLoad = true;
+  }
   void waitForRendererReady(view).then((ready) => {
+    if (ready) {
+      report("Approval renderer ready.");
+      return;
+    }
+    // Interim signal, not a final verdict: under contention cold init can
+    // take minutes (measured ~152 s with timers starved meanwhile). Requests
+    // stay pending and fail closed on their own broker expiries; if the
+    // renderer arrives late, report that instead of leaving a stale failure.
     report(
-      ready
-        ? "Approval renderer ready."
-        : "Approval renderer failed to load local content; requests stay pending and fail closed on expiry.",
+      "Approval renderer not ready yet (cold init can be slow); requests stay pending and fail closed on expiry.",
     );
+    void waitForRendererReady(view, 300000).then((late) => {
+      if (late) report("Approval renderer ready (slow initialization).");
+    });
   });
   const render = (html: string) => {
     try {
       setCurrentHtml(html);
+      // Skip reload until the first document commits; the pending
+      // custom-protocol navigation already serves the latest `currentHtml`.
+      if (!hasCommittedLoad) return;
       view.reload();
     } catch (error) {
       report(`Approval window render failed: ${error instanceof Error ? error.message : error}`);
@@ -660,13 +705,18 @@ export async function runWebviewDemo(options: {
   report(`Demo approval window opening (state: disposable, nothing live touches it).`);
   const loop = await runWebviewApprovalLoop({ dir, report });
   try {
+    // Demo-only user-interaction budget (NOT a gate): cold WebView2 init on a
+    // busy machine measured ~152 s with JS timers starved meanwhile, so a
+    // 120 s budget can expire before the user ever sees the window. 600 s
+    // gives a human time to find the window and click; closing the window or
+    // expiry still resolves deny via the broker (fail-closed unchanged).
     const { result } = await requestApproval(loop.handle, {
       action: "READ FILE",
       target: "demo-fixture.txt",
       preview:
         "Demo approval.\nChoose a button in the ACKit Approval window.\nClosing the window lets this request expire to deny.",
       choices: ["deny", "once", "session", "15m", "1h", "24h"],
-      expires: Date.now() + 120000,
+      expires: Date.now() + 600000,
     });
     const choice = await result;
     report(`Demo decision recorded: ${choice}`);
