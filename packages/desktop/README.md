@@ -62,6 +62,8 @@ node packages/desktop/dist/cli.js launch --no-tray    # foreground headless (tes
 node packages/desktop/dist/cli.js launch --detach --no-tray  # detached headless
 node packages/desktop/dist/cli.js stop                # owned stop (graceful, then stale recovery)
 node packages/desktop/dist/cli.js restart [--no-tray] # owned stop + detached start (new pid)
+node packages/desktop/dist/cli.js approve-ui --demo  # cross-platform approval window (OS webview), self-contained round-trip
+node packages/desktop/dist/cli.js approve-ui          # serve this state dir's pending queue in one window
 ```
 
 What to expect:

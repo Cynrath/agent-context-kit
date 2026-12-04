@@ -51,3 +51,11 @@ Runtime dependencies (resolved via workspace lockfile):
   `@wasm-audio-decoders/common@9.0.7` — MIT. Combined unpacked size
   ≈ 350 KiB. Loaded by dynamic import on the MP3 path only; WAV-only
   installs never initialize it, and import failure fails closed to WAV.
+- `@webviewjs/webview@0.6.0` — MIT, cross-platform approval window
+  (TASK-0141, ADR-0041 Proposed). OS system webview (Windows WebView2 /
+  macOS WebKit / Linux WebKitGTK); prebuilt N-API addon via pinned
+  optional platform packages, no install scripts, zero runtime
+  dependencies. Loaded by lazy dynamic import on the `approve-ui` path
+  only; CLI, SDK, and MCP flows never initialize it. Node.js 24+ is
+  required for the window itself (explicit runtime gate); the rest of
+  the product keeps working on Node.js 22.
