@@ -89,7 +89,7 @@ present; `ACKIT_LOCAL_ENABLE_WRITE=1` gates file/document mutations and
 shows exactly the 22 direct tools above (45 total with the profile enabled,
 verified over real stdio). Implementation lives in the isolated workspace
 packages `packages/local-tools` (policy, files, processes, search, documents)
-and `packages/desktop` (native approval, tray, shortcut, vault, locale);
+and `packages/desktop` (WebView approval, tray, shortcut, vault, locale);
 the root install downloads no browser and compiles no native code.
 
 | Tool | Purpose |
