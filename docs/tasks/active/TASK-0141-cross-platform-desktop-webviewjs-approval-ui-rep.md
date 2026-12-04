@@ -1,7 +1,7 @@
 ---
 id: "TASK-0141"
 title: "Cross-platform Desktop WebViewJS approval UI replacing C# helpers"
-status: pending
+status: active
 schemaVersion: 2
 dependencies:
   - TASK-0135
