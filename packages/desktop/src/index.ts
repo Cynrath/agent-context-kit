@@ -283,6 +283,7 @@ export {
   checkNodeGuiSupported,
   choiceLabel,
   createApprovalProtocolHandler,
+  describeWebviewEnvironment,
   ensureWebviewDataDir,
   escapeJsonForScriptTag,
   isAllowedNavigation,

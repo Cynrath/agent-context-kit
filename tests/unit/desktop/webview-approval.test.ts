@@ -12,6 +12,7 @@ import {
 import {
   checkNodeGuiSupported,
   createApprovalProtocolHandler,
+  describeWebviewEnvironment,
   ensureWebviewDataDir,
   escapeJsonForScriptTag,
   isAllowedNavigation,
@@ -98,6 +99,13 @@ describe("webview approval view model (local HTML only, broker decides)", () => 
       else process.env["WEBVIEW2_USER_DATA_FOLDER"] = saved;
       await rm(root, { recursive: true, force: true });
     }
+  });
+
+  it("describes the runtime environment for first-run diagnosis", async () => {
+    const env = await describeWebviewEnvironment();
+    expect(env.node).toMatch(/^\d+\./);
+    expect(env.webview).toMatch(/^\d+\.\d+\.\d+/);
+    expect(typeof env.dataDir).toBe("string");
   });
 
   it("removes temp state quietly, reporting leftovers instead of throwing", async () => {

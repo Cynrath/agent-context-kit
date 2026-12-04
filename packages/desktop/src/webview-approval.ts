@@ -333,6 +333,30 @@ export function createApprovalProtocolHandler(): (request: Request) => Promise<R
     });
 }
 
+/** First-run environment report (versions + data dir) for user-side diagnosis. */
+export async function describeWebviewEnvironment(): Promise<{
+  node: string;
+  webview: string;
+  dataDir: string;
+}> {
+  checkNodeGuiSupported();
+  const { createRequire } = await import("node:module");
+  const require = createRequire(import.meta.url);
+  let webview = "unknown";
+  try {
+    const pkg = require("@webviewjs/webview/package.json") as { version?: unknown };
+    if (typeof pkg.version === "string" && pkg.version !== "") webview = pkg.version;
+  } catch {
+    webview = "missing";
+  }
+  return {
+    node: process.versions.node,
+    webview,
+    dataDir:
+      process.env["WEBVIEW2_USER_DATA_FOLDER"] ?? "<owned broker-dir>/webview-data (default)",
+  };
+}
+
 /**
  * Open one approval window against `dir` and serve its pending queue until
  * stopped. Exactly-once per request is enforced by the broker (`decide`
@@ -364,6 +388,16 @@ export async function runWebviewApprovalLoop(options: {
     throw error;
   }
   const report = options.report ?? (() => {});
+  try {
+    const env = await describeWebviewEnvironment();
+    report(
+      `Approval window starting (node ${env.node}, @webviewjs/webview ${env.webview}, data ${env.dataDir}).`,
+    );
+  } catch (error) {
+    report(
+      `Approval window starting (environment unreadable: ${error instanceof Error ? error.message : error}).`,
+    );
+  }
   const app = new Application();
   const win = app.createBrowserWindow({ title: "ACKit Approval", width: 560, height: 480 });
   // Custom protocol first: registrations are fixed at webview creation time.
