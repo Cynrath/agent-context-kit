@@ -13,11 +13,9 @@
 
 ## Runtime dependencies (resolved via workspace lockfile)
 
-- `pizzip` — MIT (Stuk.io). DOCX zip handling (pure JS, offline).
-- `exceljs` — MIT (ExcelJS contributors). XLSX workbook handling (pure JS, offline).
+- `pizzip` — MIT (Stuk.io). DOCX/XLSX/PPTX zip handling and local OOXML workbook/presentation generation (pure JS, offline).
 - `pdf-lib` — MIT (Andrew Dillon and contributors). PDF creation/manipulation (pure JS, offline, no browser).
 - `unpdf` — MIT (unjs contributors). PDF text parsing (PDF.js-based, offline, no browser).
-- `pptxgenjs` — MIT (Brent Ely and contributors). PPTX presentation generation (pure JS, offline, no Chromium/Office runtime).
 - `docx` — MIT (dolanmiu and contributors). DOCX document generation (pure JS, offline).
 - `@pdf-lib/fontkit` — MIT (Andrew Dillon and contributors). Custom font embedding/measurement for `pdf-lib` (pure JS, offline).
 

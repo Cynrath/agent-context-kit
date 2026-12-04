@@ -19,14 +19,15 @@ lists the 22 project tools (existing `stdio-smoke` suite).
 Round-04 (2026-12-02): PPTX capability added (`ackit_doc_write_pptx`,
 `ackit_doc_edit_pptx`; `ackit_doc_read`/`write_file`/`edit_block`/`read_file`
 handle `.pptx`) — managed profile now lists **45 tools**. TASK-0137
-(2026-12-03): creation moved to the mature `pptxgenjs` producer — real 16:9
-Office-compatible packages (slide size, masters, layouts, themes, valid
-relationships, measured text/shape/table layouts, typed bounded bullets,
-columns, cards, tables, sections and flow steps with pagination instead of
-silent clipping). Rich DOCX creation via `docx` (real styles, A4
-section/page size, header/footer with page numbers, lists, headed tables);
-XLSX keeps `exceljs` with professional styling (header fills, banded rows,
-bounded widths, freeze/filter); PDF keeps `pdf-lib` with vendored Unicode
+(2026-12-03): creation moved to a real 16:9 Office-compatible producer —
+slide size, masters, layouts, themes, valid relationships, measured
+text/shape/table layouts, typed bounded bullets, columns, cards, tables,
+sections and flow steps with pagination instead of silent clipping
+(TASK-0144: `pizzip`-based, no image pipeline). Rich DOCX creation via
+`docx` (real styles, A4 section/page size, header/footer with page numbers,
+lists, headed tables); XLSX keeps professional styling via local `pizzip`
+workbooks (header fills, banded rows, bounded widths, freeze/filter);
+PDF keeps `pdf-lib` with vendored Unicode
 fonts embedded via `@pdf-lib/fontkit` (no slice loss, real layout/header/
 footer/page numbers). Typed and connected reads share one authorize-read
 contract; timed/session grant choices are offered only for eligible

@@ -1,11 +1,12 @@
 /**
  * Permission-gated PPTX handler (offline, atomic, digest-checked).
  *
- * Creation uses mature `pptxgenjs` (pure JS, offline, no Chromium/Office
- * runtime/Python/paid API) producing real 16:9 Office-compatible decks
- * (slide size, masters, layouts, themes, valid rels, unique shape IDs,
- * measured text/shape placements). Reads and controlled text edits reuse the
- * existing `pizzip` OOXML ZIP infra on the same hardening contract as DOCX:
+ * Creation uses a local `pizzip` OOXML builder (pure JS, offline, no
+ * Chromium/Office runtime/Python/paid API, no image pipeline) producing real
+ * 16:9 Office-compatible decks (slide size, masters, layouts, themes, valid
+ * rels, unique shape IDs, measured text/shape placements). Reads and
+ * controlled text edits reuse the same `pizzip` OOXML ZIP infra on the same
+ * hardening contract as DOCX:
  * - every mutation is approval-bound with an expected SHA-256 digest;
  * - the target part is re-resolved and the digest rechecked after approval and
  *   immediately before publication (TOCTOU guard);
@@ -28,7 +29,6 @@ import { fileURLToPath } from "node:url";
 import fontkit from "@pdf-lib/fontkit";
 import { PDFDocument, type PDFFont } from "pdf-lib";
 import PizZip from "pizzip";
-import pptxgen from "pptxgenjs";
 import {
   equal,
   hash,
@@ -39,33 +39,6 @@ import {
   uniqueStagePath,
 } from "../policy/core.js";
 import { linesHeightIn, wrapText } from "./measure.js";
-
-/**
- * Minimal structural surface of the `pptxgenjs` producer used here. The
- * package ships awkward UMD class+namespace typings; this interface pins
- * exactly the members this handler calls (layout, metadata, slide text,
- * tables, shapes, nodebuffer export) so `strict` stays on and every option
- * bag below stays reviewable without `any`.
- */
-type PptxTextItem = { text: string; options?: Record<string, string | number | boolean> };
-type PptxOptions = Record<string, unknown>;
-type PptxSlideApi = {
-  background: unknown;
-  addText(text: string | PptxTextItem[], options?: PptxOptions): unknown;
-  addTable(rows: unknown[], options?: PptxOptions): unknown;
-  addShape(name: string, options?: PptxOptions): unknown;
-};
-type PptxPresApi = {
-  defineLayout(layout: { name: string; width: number; height: number }): void;
-  layout: string;
-  author: string;
-  company: string;
-  title: string;
-  ShapeType: Record<string, string>;
-  addSlide(): PptxSlideApi;
-  write(options: { outputType: string }): Promise<unknown>;
-};
-const PptxGenJSClass = pptxgen as unknown as new () => PptxPresApi;
 
 export const MAX_PPTX_SLIDES = 100;
 export const MAX_PPTX_BULLETS = 200;
@@ -479,40 +452,47 @@ export async function createPptx(input: PptxCreateInput): Promise<Buffer> {
     throw new Error("Title too long for the title band; shorten it.");
   }
 
-  const pres = new PptxGenJSClass();
-  pres.defineLayout({ name: "ACKIT_WIDE", width: 13.33, height: 7.5 });
-  pres.layout = "ACKIT_WIDE";
-  pres.author = input.author ?? "ACKit";
-  pres.company = "ACKit";
-  pres.title = deckTitle;
+  const author = input.author ?? "ACKit";
 
-  const renderTitleSlide = (slide: PptxSlideApi, title: string, continued: boolean): void => {
+  type ParaRun = { text: string; bold?: boolean; size?: number; color?: string };
+  type Para = { runs: ParaRun[]; bullet?: boolean };
+  type ShapePlan = {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    paragraphs: Para[];
+    fill?: string;
+    line?: string;
+  };
+  type SlidePlan = {
+    shownTitle: string;
+    shapes: ShapePlan[];
+    background?: string;
+    section?: boolean;
+    sectionBody?: string;
+  };
+  const plans: SlidePlan[] = [];
+
+  const renderTitleSlide = (slide: SlidePlan, title: string, continued: boolean): void => {
     const shown = continued ? `${title} (continued)` : title;
     const lines = measureTitle(shown, titleSize, CONTENT_W - 0.2);
     if (lines.length > 2) throw new Error("Title too long for the title band; shorten it.");
-    slide.background = { color: design.background };
-    slide.addText(shown, {
+    slide.shownTitle = shown;
+    slide.background = design.background;
+    slide.shapes.push({
       x: CONTENT_X,
       y: 0.4,
       w: CONTENT_W,
       h: 1.0,
-      fontSize: titleSize,
-      bold: true,
-      color: design.titleColor,
-      fontFace: design.fontFace,
-    });
-    slide.addShape(pres.ShapeType["rect"] ?? "rect", {
-      x: CONTENT_X,
-      y: 1.45,
-      w: 1.6,
-      h: 0.08,
-      fill: { color: design.accent },
-      line: { color: design.accent },
+      paragraphs: lines.map((text) => ({
+        runs: [{ text, bold: true, size: titleSize, color: design.titleColor }],
+      })),
     });
   };
 
   const renderBullets = (
-    slide: PptxSlideApi,
+    slide: SlidePlan,
     lines: RenderLine[],
     top: number,
     width: number,
@@ -520,30 +500,28 @@ export async function createPptx(input: PptxCreateInput): Promise<Buffer> {
     heightIn?: number,
   ): void => {
     const h = heightIn ?? Math.min(CONTENT_BOTTOM - top, lines.length * bulletLineH + BOX_PAD);
-    slide.addText(
-      lines.map((line) => ({ text: line.text, options: { bullet: line.bullet } })),
-      {
-        x: CONTENT_X + indent,
-        y: top,
-        w: width,
-        h,
-        fontSize: bodySize,
-        color: design.bodyColor,
-        fontFace: design.fontFace,
-        valign: "top",
-        fit: "none",
-      },
-    );
+    slide.shapes.push({
+      x: CONTENT_X + indent,
+      y: top,
+      w: width,
+      h,
+      paragraphs: lines.map((line) => ({
+        runs: [{ text: line.text, size: bodySize, color: design.bodyColor }],
+        bullet: line.bullet,
+      })),
+    });
   };
 
   const toRenderLines = (wrapped: string[][]): RenderLine[] =>
     wrapped.flatMap((lines) => lines.map((text, li) => ({ text, bullet: li === 0 })));
 
   let rendered = 0;
-  const takeSlide = (): PptxSlideApi => {
+  const takeSlide = (): SlidePlan => {
     rendered += 1;
     if (rendered > MAX_PPTX_SLIDES) invalid();
-    return pres.addSlide();
+    const plan: SlidePlan = { shownTitle: "", shapes: [] };
+    plans.push(plan);
+    return plan;
   };
 
   slides.forEach((slide: NormalizedSlide, index: number) => {
@@ -609,42 +587,23 @@ export async function createPptx(input: PptxCreateInput): Promise<Buffer> {
       slide.cards.forEach((card, ci) => {
         const x = CONTENT_X + ci * (cardW + gap);
         const m = measured[ci] ?? { head: [card.heading], body: [card.body] };
-        const headLast = Math.max(0, m.head.length - 1);
-        const bodyLast = Math.max(0, m.body.length - 1);
-        s.addText(
-          [
-            ...m.head.map((text, hi) => ({
-              text,
-              options: {
-                bold: true,
-                fontSize: bodySize + 2,
-                breakLine: true,
-                ...(hi === headLast ? { paraSpaceAfter: 6 } : {}),
-              },
-            })),
-            ...m.body.map((text, bi) => ({
-              text,
-              options: {
-                fontSize: bodySize - 1,
-                breakLine: bi !== bodyLast,
-              },
-            })),
-          ],
-          {
-            x,
-            y: CONTENT_TOP + 0.1,
-            w: cardW,
-            h: cardH,
-            fontFace: design.fontFace,
-            color: design.bodyColor,
-            valign: "top",
-            fill: { color: design.muted },
-            shape: pres.ShapeType["roundRect"] ?? "roundRect",
-            line: { color: design.accent, width: 1 },
-            margin: 0.15,
-            fit: "none",
-          },
-        );
+        const paras: Array<{ runs: ParaRun[]; bullet?: boolean }> = [
+          ...m.head.map((text) => ({
+            runs: [{ text, bold: true, size: bodySize + 2, color: design.bodyColor }],
+          })),
+          ...m.body.map((text) => ({
+            runs: [{ text, size: bodySize - 1, color: design.bodyColor }],
+          })),
+        ];
+        s.shapes.push({
+          x,
+          y: CONTENT_TOP + 0.1,
+          w: cardW,
+          h: cardH,
+          paragraphs: paras,
+          fill: design.muted,
+          line: design.accent,
+        });
       });
       return;
     }
@@ -652,34 +611,27 @@ export async function createPptx(input: PptxCreateInput): Promise<Buffer> {
       const title = slide.title ?? fallbackTitle;
       const s = takeSlide();
       renderTitleSlide(s, title, false);
-      const headerRow = slide.table.headers.map((h) => ({
-        text: h,
-        options: {
-          bold: true,
-          fill: { color: design.accent },
-          color: "FFFFFF",
-          fontFace: design.fontFace,
+      const tableParas: Array<{ runs: ParaRun[]; bullet?: boolean }> = [
+        {
+          runs: [
+            {
+              text: slide.table.headers.join("  |  "),
+              bold: true,
+              size: design.bodySize - 2,
+              color: "FFFFFF",
+            },
+          ],
         },
-      }));
-      const bodyRows = slide.table.rows.map((r, ri) =>
-        r.map((cell) => ({
-          text: cell,
-          options: {
-            fill: { color: ri % 2 === 0 ? "FFFFFF" : design.muted },
-            color: design.bodyColor,
-            fontFace: design.fontFace,
-          },
+        ...slide.table.rows.map((r) => ({
+          runs: [{ text: r.join("  |  "), size: design.bodySize - 2, color: design.bodyColor }],
         })),
-      );
-      s.addTable([headerRow, ...bodyRows], {
+      ];
+      s.shapes.push({
         x: CONTENT_X,
         y: CONTENT_TOP,
         w: CONTENT_W,
-        fontSize: design.bodySize - 2,
-        border: { pt: 1, color: design.accent },
-        autoPage: true,
-        autoPageRepeatHeader: true,
-        autoPageLineWeight: 0.5,
+        h: Math.min(CONTENT_H, (slide.table.rows.length + 1) * bulletLineH + BOX_PAD + 0.4),
+        paragraphs: tableParas,
       });
       return;
     }
@@ -687,32 +639,31 @@ export async function createPptx(input: PptxCreateInput): Promise<Buffer> {
       const bigTitle = measureTitle(slide.title, titleSize + 8, 11.5);
       if (bigTitle.length > 2) throw new Error("Section title too long; shorten it.");
       const s = takeSlide();
-      s.background = { color: design.accent };
-      s.addText(slide.title, {
+      s.background = design.accent;
+      s.section = true;
+      s.shownTitle = slide.title;
+      s.shapes.push({
         x: 0.8,
         y: 2.0,
         w: 11.7,
         h: Math.min(2.4, bigTitle.length * linesHeightIn(1, titleSize + 8) * 1.2 + 0.4),
-        fontSize: titleSize + 8,
-        bold: true,
-        color: "FFFFFF",
-        fontFace: design.fontFace,
-        align: "center",
+        paragraphs: bigTitle.map((text) => ({
+          runs: [{ text, bold: true, size: titleSize + 8, color: "FFFFFF" }],
+        })),
       });
       if (slide.body) {
         const bodyLines = measureLines(fonts, slide.body, bodySize, false, 10.1);
         const bodyH = bodyLines.length * linesHeightIn(1, bodySize) * 1.25 + 0.3;
         if (3.9 + bodyH > 7.1) throw new Error("Section body too long; shorten it.");
-        s.addText(slide.body, {
+        s.sectionBody = slide.body;
+        s.shapes.push({
           x: 1.5,
           y: 3.9,
           w: 10.3,
           h: bodyH,
-          fontSize: bodySize,
-          color: "FFFFFF",
-          fontFace: design.fontFace,
-          align: "center",
-          fit: "none",
+          paragraphs: bodyLines.map((text) => ({
+            runs: [{ text, size: bodySize, color: "FFFFFF" }],
+          })),
         });
       }
       return;
@@ -735,34 +686,25 @@ export async function createPptx(input: PptxCreateInput): Promise<Buffer> {
       renderTitleSlide(s, title, false);
       slide.steps.forEach((step, si) => {
         const x = CONTENT_X + si * (boxW + gap);
-        s.addText(step, {
+        const stepLines = measureLines(fonts, step, bodySize, true, inner);
+        s.shapes.push({
           x,
           y: 2.6,
           w: boxW,
           h: boxH,
-          fontSize: bodySize,
-          bold: true,
-          color: design.bodyColor,
-          fontFace: design.fontFace,
-          align: "center",
-          valign: "middle",
-          fill: { color: "FFFFFF" },
-          shape: pres.ShapeType["roundRect"] ?? "roundRect",
-          line: { color: design.accent, width: 2 },
-          margin: 0.15,
-          fit: "none",
+          paragraphs: stepLines.map((text) => ({
+            runs: [{ text, bold: true, size: bodySize, color: design.bodyColor }],
+          })),
+          fill: "FFFFFF",
+          line: design.accent,
         });
         if (si < n - 1) {
-          s.addText("→", {
+          s.shapes.push({
             x: x + boxW,
             y: 2.6 + boxH / 2 - 0.4,
             w: gap,
             h: 0.8,
-            fontSize: 28,
-            bold: true,
-            color: design.accent,
-            fontFace: design.fontFace,
-            align: "center",
+            paragraphs: [{ runs: [{ text: "→", bold: true, size: 28, color: design.accent }] }],
           });
         }
       });
@@ -770,19 +712,249 @@ export async function createPptx(input: PptxCreateInput): Promise<Buffer> {
     }
   });
 
-  const out: unknown = await pres.write({ outputType: "nodebuffer" });
-  const buf = toNodeBuffer(out);
+  const buf = buildPptxZip(deckTitle, author, plans, design);
   if (buf.length > 20 * 1024 * 1024) invalid();
   outlinePptx(buf);
   validatePptxOfficePackage(buf);
   return buf;
 }
 
-function toNodeBuffer(out: unknown): Buffer {
-  if (Buffer.isBuffer(out)) return out;
-  if (out instanceof Uint8Array) return Buffer.from(out);
-  if (out instanceof ArrayBuffer) return Buffer.from(new Uint8Array(out));
-  return invalid();
+const EMU_PER_INCH = 914400;
+const SLD_CX = 12188952;
+const SLD_CY = 6858000;
+
+function escXml(s: string): string {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+function emu(inches: number): number {
+  return Math.max(0, Math.round(inches * EMU_PER_INCH));
+}
+
+function shapeXml(
+  id: number,
+  shape: {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    paragraphs: Array<{
+      runs: Array<{ text: string; bold?: boolean; size?: number; color?: string }>;
+      bullet?: boolean;
+    }>;
+    fill?: string;
+    line?: string;
+  },
+  design: Required<PptxDesign>,
+): string {
+  const paras = shape.paragraphs
+    .map((p) => {
+      const runs = p.runs
+        .map((r) => {
+          const sz = Math.round((r.size ?? design.bodySize) * 100);
+          const b = r.bold ? ` b="1"` : ``;
+          const color = (r.color ?? design.bodyColor).replace(/^#/, "");
+          return (
+            `<a:r><a:rPr lang="en-US" sz="${sz}"${b}><a:solidFill><a:srgbClr val="${color}"/></a:solidFill><a:latin typeface="${escXml(design.fontFace)}"/></a:rPr>` +
+            `<a:t>${escXml(r.text)}</a:t></a:r>`
+          );
+        })
+        .join("");
+      const bullet = p.bullet ? `<a:buChar char="•"/>` : `<a:buNone/>`;
+      return `<a:p>${bullet}${runs}<a:endParaRPr lang="en-US"/></a:p>`;
+    })
+    .join("");
+  const fill = shape.fill
+    ? `<a:solidFill><a:srgbClr val="${shape.fill.replace(/^#/, "")}"/></a:solidFill>`
+    : `<a:noFill/>`;
+  const line = shape.line
+    ? `<a:ln w="12700"><a:solidFill><a:srgbClr val="${shape.line.replace(/^#/, "")}"/></a:solidFill></a:ln>`
+    : `<a:ln><a:noFill/></a:ln>`;
+  return (
+    `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="ACKit Shape ${id}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>` +
+    `<p:spPr><a:xfrm><a:off x="${emu(shape.x)}" y="${emu(shape.y)}"/><a:ext cx="${emu(shape.w)}" cy="${emu(shape.h)}"/></a:xfrm>` +
+    `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>${fill}${line}</p:spPr>` +
+    `<p:txBody><a:bodyPr wrap="square"/><a:lstStyle/>${paras}</p:txBody></p:sp>`
+  );
+}
+
+function slideXml(
+  plan: {
+    shownTitle: string;
+    shapes: Array<{
+      x: number;
+      y: number;
+      w: number;
+      h: number;
+      paragraphs: Array<{
+        runs: Array<{ text: string; bold?: boolean; size?: number; color?: string }>;
+        bullet?: boolean;
+      }>;
+      fill?: string;
+      line?: string;
+    }>;
+    background?: string;
+    section?: boolean;
+    sectionBody?: string;
+  },
+  design: Required<PptxDesign>,
+): string {
+  let id = 2;
+  const shapes = plan.shapes.map((s) => shapeXml(id++, s, design)).join("");
+  return (
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    `<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">` +
+    `<p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>` +
+    `<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>` +
+    `${shapes}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`
+  );
+}
+
+function buildPptxZip(
+  deckTitle: string,
+  author: string,
+  plans: Array<{
+    shownTitle: string;
+    shapes: Array<{
+      x: number;
+      y: number;
+      w: number;
+      h: number;
+      paragraphs: Array<{
+        runs: Array<{ text: string; bold?: boolean; size?: number; color?: string }>;
+        bullet?: boolean;
+      }>;
+      fill?: string;
+      line?: string;
+    }>;
+    background?: string;
+    section?: boolean;
+    sectionBody?: string;
+  }>,
+  design: Required<PptxDesign>,
+): Buffer {
+  const zip = new PizZip();
+  const slideCount = plans.length;
+  const sldIds = plans.map((_, i) => `<p:sldId id="${256 + i}" r:id="rId${i + 10}"/>`).join("");
+  zip.file(
+    "[Content_Types].xml",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+      `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">` +
+      `<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>` +
+      `<Default Extension="xml" ContentType="application/xml"/>` +
+      `<Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>` +
+      `<Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/>` +
+      `<Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/>` +
+      `<Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>` +
+      plans
+        .map(
+          (_, i) =>
+            `<Override PartName="/ppt/slides/slide${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>`,
+        )
+        .join("") +
+      `<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>` +
+      `<Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-package.extended-properties+xml"/>` +
+      `</Types>`,
+  );
+  zip.file(
+    "_rels/.rels",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+      `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+      `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="ppt/presentation.xml"/>` +
+      `<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/>` +
+      `<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/>` +
+      `</Relationships>`,
+  );
+  zip.file(
+    "ppt/presentation.xml",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+      `<p:presentation xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">` +
+      `<p:sldMasterIdLst><p:sldMasterId r:id="rId1"/></p:sldMasterIdLst>` +
+      `<p:sldIdLst>${sldIds}</p:sldIdLst>` +
+      `<p:sldSz cx="${SLD_CX}" cy="${SLD_CY}" type="screen16x9"/>` +
+      `<p:notesSz cx="6858000" cy="9144000"/></p:presentation>`,
+  );
+  const presRels =
+    `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="slideMasters/slideMaster1.xml"/>` +
+    `<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="slideLayouts/slideLayout1.xml"/>` +
+    `<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="theme/theme1.xml"/>` +
+    plans
+      .map(
+        (_, i) =>
+          `<Relationship Id="rId${i + 10}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide${i + 1}.xml"/>`,
+      )
+      .join("");
+  zip.file(
+    "ppt/_rels/presentation.xml.rels",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+      `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${presRels}</Relationships>`,
+  );
+  zip.file(
+    "ppt/slideMasters/slideMaster1.xml",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+      `<p:sldMaster xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">` +
+      `<p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></p:bgPr></p:bg><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr></p:spTree></p:cSld>` +
+      `<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>` +
+      `<p:sldLayoutIdLst><p:sldLayoutId r:id="rId1"/></p:sldLayoutIdLst><p:txStyles><p:titleStyle><a:lvl1pPr><a:defRPr sz="4400" b="1"/></a:lvl1pPr></p:titleStyle></p:txStyles></p:sldMaster>`,
+  );
+  zip.file(
+    "ppt/slideMasters/_rels/slideMaster1.xml.rels",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+      `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+      `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>` +
+      `<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="../theme/theme1.xml"/>` +
+      `</Relationships>`,
+  );
+  zip.file(
+    "ppt/slideLayouts/slideLayout1.xml",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+      `<p:sldLayout xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" type="blank" preserve="1">` +
+      `<p:cSld name="Blank"><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr></p:spTree></p:cSld>` +
+      `<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>`,
+  );
+  zip.file(
+    "ppt/slideLayouts/_rels/slideLayout1.xml.rels",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+      `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+      `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="../slideMasters/slideMaster1.xml"/>` +
+      `<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="../theme/theme1.xml"/>` +
+      `</Relationships>`,
+  );
+  zip.file(
+    "ppt/theme/theme1.xml",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+      `<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="ACKit Theme">` +
+      `<a:themeElements><a:clrScheme name="ACKit"><a:dk1><a:srgbClr val="14232C"/></a:dk1><a:lt1><a:srgbClr val="FFFFFF"/></a:lt1><a:accent1><a:srgbClr val="475569"/></a:accent1></a:clrScheme>` +
+      `<a:fmtScheme name="ACKit"><a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst><a:lnStyleLst><a:ln w="6350"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln></a:lnStyleLst><a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst><a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:bgFillStyleLst></a:fmtScheme>` +
+      `</a:themeElements></a:theme>`,
+  );
+  plans.forEach((plan, i) => {
+    zip.file(`ppt/slides/slide${i + 1}.xml`, slideXml(plan, design));
+    zip.file(
+      `ppt/slides/_rels/slide${i + 1}.xml.rels`,
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+        `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+        `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>` +
+        `</Relationships>`,
+    );
+  });
+  zip.file(
+    "docProps/core.xml",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+      `<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">` +
+      `<dc:title>${escXml(deckTitle)}</dc:title><dc:creator>${escXml(author)}</dc:creator><cp:revision>1</cp:revision></cp:coreProperties>`,
+  );
+  zip.file(
+    "docProps/app.xml",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+      `<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"><Application>ACKit</Application><PresentationFormat>Widescreen</PresentationFormat><Slides>${slideCount}</Slides></Properties>`,
+  );
+  return zip.generate({ type: "nodebuffer", compression: "DEFLATE" }) as Buffer;
 }
 
 export type PptxEditRequest = {

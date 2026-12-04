@@ -1,20 +1,21 @@
 /**
  * Permission-gated XLSX handler (offline, atomic, digest-checked).
  *
- * Uses `exceljs` (pure JS, offline). All mutations go through the policy core:
- * expected digest, approval, re-resolve + digest recheck, same-directory
- * staging, atomic rename, ZIP integrity re-open, audit. Original preserved on
- * any failed validation.
+ * Uses `pizzip` (pure JS, offline) with a minimal Office-compatible workbook
+ * writer/reader. All mutations go through the policy core: expected digest,
+ * approval, re-resolve + digest recheck, same-directory staging, atomic
+ * rename, ZIP integrity re-open, audit. Original preserved on any failed
+ * validation.
  *
  * Professional tables: header fonts/fills/borders, alternating row fills,
  * bounded column widths, wrapping, freeze panes and autofilters where apt.
  * Types, numeric precision, booleans and nulls are preserved; normal strings
- * are never written as formulas. No chart claims: ExcelJS-backed output
- * carries styled tables and KPI summaries, never fake chart objects.
+ * are never written as formulas. No chart claims: output carries styled
+ * tables and KPI summaries, never fake chart objects.
  */
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import ExcelJS from "exceljs";
+import PizZip from "pizzip";
 import { equal, hash, invalid, type LocalCore, rel, uniqueStagePath } from "../policy/core.js";
 
 export type CellValue = string | number | boolean | null;
@@ -55,6 +56,12 @@ const NUMBER_FORMAT_ALLOWLIST = new Set([
   '"€"#,##0.00',
   '"₺"#,##0.00',
 ]);
+
+const CUSTOM_NUMFMT: Record<string, { id: number; code: string }> = {
+  '"$"#,##0.00': { id: 164, code: '"$"#,##0.00' },
+  '"€"#,##0.00': { id: 165, code: '"€"#,##0.00' },
+  '"₺"#,##0.00': { id: 166, code: '"₺"#,##0.00' },
+};
 
 function validateSheets(sheets: SheetInput[]): void {
   if (!Array.isArray(sheets) || sheets.length < 1 || sheets.length > MAX_SHEETS) invalid();
@@ -117,6 +124,85 @@ function validateSheets(sheets: SheetInput[]): void {
   }
 }
 
+function escapeXml(s: string): string {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+function unescapeXml(s: string): string {
+  return s
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, "&");
+}
+
+function colName(index: number): string {
+  let n = index + 1;
+  let name = "";
+  while (n > 0) {
+    const r = (n - 1) % 26;
+    name = String.fromCharCode(65 + r) + name;
+    n = Math.floor((n - 1) / 26);
+  }
+  return name;
+}
+
+function buildStyles(): string {
+  const customFmts = Object.values(CUSTOM_NUMFMT)
+    .map((c) => `<numFmt numFmtId="${c.id}" formatCode="${escapeXml(c.code)}"/>`)
+    .join("");
+  return (
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    `<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
+    `<numFmts count="3">${customFmts}</numFmts>` +
+    `<fonts count="2">` +
+    `<font><sz val="11"/><name val="Calibri"/></font>` +
+    `<font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>` +
+    `</fonts>` +
+    `<fills count="3">` +
+    `<fill><patternFill patternType="none"/></fill>` +
+    `<fill><patternFill patternType="solid"><fgColor rgb="FF176D67"/><bgColor indexed="64"/></patternFill></fill>` +
+    `<fill><patternFill patternType="solid"><fgColor rgb="FFF4F7F8"/><bgColor indexed="64"/></patternFill></fill>` +
+    `</fills>` +
+    `<borders count="3">` +
+    `<border><left/><right/><top/><bottom/><diagonal/></border>` +
+    `<border><left style="thin"><color rgb="FF176D67"/></left><right style="thin"><color rgb="FF176D67"/></right><top style="thin"><color rgb="FF176D67"/></top><bottom style="thin"><color rgb="FF176D67"/></bottom><diagonal/></border>` +
+    `<border><left style="thin"><color rgb="FFD1D5DB"/></left><right style="thin"><color rgb="FFD1D5DB"/></right><top style="thin"><color rgb="FFD1D5DB"/></top><bottom style="thin"><color rgb="FFD1D5DB"/></bottom><diagonal/></border>` +
+    `</borders>` +
+    `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>` +
+    `<cellXfs count="7">` +
+    `<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>` +
+    `<xf numFmtId="0" fontId="1" fillId="1" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>` +
+    `<xf numFmtId="0" fontId="0" fillId="0" borderId="2" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>` +
+    `<xf numFmtId="0" fontId="0" fillId="2" borderId="2" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>` +
+    `<xf numFmtId="164" fontId="0" fillId="0" borderId="2" xfId="0" applyNumberFormat="1" applyBorder="1"/><xf numFmtId="165" fontId="0" fillId="0" borderId="2" xfId="0" applyNumberFormat="1" applyBorder="1"/><xf numFmtId="166" fontId="0" fillId="0" borderId="2" xfId="0" applyNumberFormat="1" applyBorder="1"/>` +
+    `</cellXfs>` +
+    `</styleSheet>`
+  );
+}
+
+function styleForCell(
+  isHeader: boolean,
+  isBanded: boolean,
+  fmt: string | undefined,
+  isNumber: boolean,
+): number {
+  if (isHeader) return 1;
+  if (isNumber && fmt) {
+    if (fmt === '"$"#,##0.00') return 4;
+    if (fmt === '"€"#,##0.00') return 5;
+    if (fmt === '"₺"#,##0.00') return 6;
+    return isBanded ? 3 : 2;
+  }
+  return isBanded ? 3 : 2;
+}
+
 export async function createWorkbookGated(
   core: LocalCore,
   relPath: string,
@@ -129,11 +215,20 @@ export async function createWorkbookGated(
   const before = await core.digest(p);
   if (before !== expectedSha256) invalid();
   validateSheets(sheets);
-  const workbook = new ExcelJS.Workbook();
-  workbook.creator = "ACKit";
-  workbook.created = new Date("2026-01-01T00:00:00Z");
-  workbook.modified = new Date("2026-01-01T00:00:00Z");
-  for (const sheet of sheets) {
+
+  const shared: string[] = [];
+  const sharedIndex = new Map<string, number>();
+  const intern = (s: string): number => {
+    const hit = sharedIndex.get(s);
+    if (hit !== undefined) return hit;
+    const id = shared.length;
+    shared.push(s);
+    sharedIndex.set(s, id);
+    return id;
+  };
+
+  const sheetXmls: string[] = [];
+  sheets.forEach((sheet, si) => {
     const style = {
       header: true,
       freezeHeader: true,
@@ -141,74 +236,146 @@ export async function createWorkbookGated(
       bandedRows: true,
       ...sheet.style,
     };
-    const ws = workbook.addWorksheet(sheet.name, {
-      views:
-        style.freezeHeader && sheet.rows.length > 1 ? [{ state: "frozen", ySplit: 1 }] : undefined,
-    });
-    for (const row of sheet.rows) ws.addRow(row as unknown[]);
     const colCount = Math.max(0, ...sheet.rows.map((r) => r.length));
-    // Bounded column widths: explicit user widths win; otherwise measured from
-    // content length, clamped to a readable 12–48 range.
-    for (let c = 1; c <= colCount; c++) {
-      const explicit = style.columnWidths?.[c - 1];
+    const widths: number[] = [];
+    for (let c = 0; c < colCount; c++) {
+      const explicit = style.columnWidths?.[c];
       if (explicit !== undefined) {
-        ws.getColumn(c).width = explicit;
+        widths[c] = explicit;
         continue;
       }
       let longest = 10;
-      ws.getColumn(c).eachCell?.(({ value }: { value?: unknown }) => {
-        const text = value === null || value === undefined ? "" : String(value);
+      for (const row of sheet.rows) {
+        const v = row[c];
+        const text = v === null || v === undefined ? "" : String(v);
         if (text.length > longest) longest = text.length;
-      });
-      ws.getColumn(c).width = Math.min(48, Math.max(12, longest + 2));
-    }
-    if (style.numberFormats) {
-      ws.eachRow((row, rowNumber) => {
-        if (style.header && rowNumber === 1) return;
-        row.eachCell((cell, colNumber) => {
-          const fmt = style.numberFormats?.[colNumber - 1];
-          if (fmt && typeof cell.value === "number") cell.numFmt = fmt;
-        });
-      });
-    }
-    if (sheet.rows.length > 0 && style.header) {
-      const header = ws.getRow(1);
-      header.font = { bold: true, color: { argb: "FFFFFFFF" }, size: 11 };
-      header.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
-      header.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF176D67" } };
-      header.border = {
-        top: { style: "thin", color: { argb: "FF176D67" } },
-        bottom: { style: "thin", color: { argb: "FF176D67" } },
-        left: { style: "thin", color: { argb: "FF176D67" } },
-        right: { style: "thin", color: { argb: "FF176D67" } },
-      };
-      header.height = 22;
-      if (style.filter && colCount > 0) {
-        ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: colCount } };
       }
+      widths[c] = Math.min(48, Math.max(12, longest + 2));
     }
-    if (style.bandedRows) {
-      ws.eachRow((row, rowNumber) => {
-        if (style.header && rowNumber === 1) return;
-        if (rowNumber % 2 === 0) {
-          row.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF4F7F8" } };
+    const cols =
+      colCount > 0
+        ? `<cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join("")}</cols>`
+        : "";
+    const freeze =
+      style.freezeHeader && sheet.rows.length > 1
+        ? `<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews>`
+        : `<sheetViews><sheetView workbookViewId="0"/></sheetViews>`;
+    const filter =
+      style.filter && style.header && sheet.rows.length > 0 && colCount > 0
+        ? `<autoFilter ref="A1:${colName(colCount - 1)}1"/>`
+        : "";
+    const rowsXml = sheet.rows
+      .map((row, ri) => {
+        const cells: string[] = [];
+        for (let ci = 0; ci < row.length; ci++) {
+          const v = row[ci];
+          if (v === null || v === undefined || v === "") continue;
+          const ref = `${colName(ci)}${ri + 1}`;
+          const isHeader = !!style.header && ri === 0;
+          const isBanded = !!style.bandedRows && !isHeader && ri % 2 === 0;
+          const fmt = style.numberFormats?.[ci];
+          if (typeof v === "string") {
+            const id = intern(v);
+            const s = styleForCell(isHeader, isBanded, undefined, false);
+            cells.push(`<c r="${ref}" t="s" s="${s}"><v>${id}</v></c>`);
+          } else if (typeof v === "number") {
+            const s = styleForCell(isHeader, isBanded, fmt, true);
+            const num = Number.isInteger(v) ? String(v) : String(v);
+            cells.push(`<c r="${ref}" s="${s}"><v>${num}</v></c>`);
+          } else if (typeof v === "boolean") {
+            const s = styleForCell(isHeader, isBanded, undefined, false);
+            cells.push(`<c r="${ref}" t="b" s="${s}"><v>${v ? 1 : 0}</v></c>`);
+          }
         }
-        row.alignment = { vertical: "middle", wrapText: true };
-        row.border = {
-          top: { style: "thin", color: { argb: "FFD1D5DB" } },
-          bottom: { style: "thin", color: { argb: "FFD1D5DB" } },
-          left: { style: "thin", color: { argb: "FFD1D5DB" } },
-          right: { style: "thin", color: { argb: "FFD1D5DB" } },
-        };
-      });
-    }
-    ws.pageSetup = { orientation: "landscape", fitToWidth: 1, fitToHeight: 0, paperSize: 9 };
+        const h = style.header && ri === 0 ? ` ht="22" customHeight="1"` : "";
+        return `<row r="${ri + 1}"${h}>${cells.join("")}</row>`;
+      })
+      .join("");
+    sheetXmls.push(
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+        `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
+        `${cols}${freeze}${filter}<sheetData>${rowsXml}</sheetData>` +
+        `<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>` +
+        `<pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0" paperSize="9"/>` +
+        `</worksheet>`,
+    );
+    void si;
+  });
+
+  const sharedXml =
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    `<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="${shared.length}" uniqueCount="${shared.length}">` +
+    shared.map((s) => `<si><t xml:space="preserve">${escapeXml(s)}</t></si>`).join("") +
+    `</sst>`;
+
+  const sheetRels = sheets
+    .map((s, i) => `<sheet name="${escapeXml(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`)
+    .join("");
+  const workbookXml =
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">` +
+    `<fileVersion appName="ackit" lastEdited="7" lowestEdited="6" rupBuild="10000"/>` +
+    `<workbookPr/><bookViews><workbookView xWindow="0" yWindow="0" windowWidth="20960" windowHeight="15960"/></bookViews>` +
+    `<sheets>${sheetRels}</sheets><calcPr calcId="0" concurrentCalc="0"/></workbook>`;
+  const workbookRels =
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+    sheets
+      .map(
+        (_, i) =>
+          `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`,
+      )
+      .join("") +
+    `<Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>` +
+    `<Relationship Id="rId${sheets.length + 2}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/>` +
+    `</Relationships>`;
+
+  const contentTypes =
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">` +
+    `<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>` +
+    `<Default Extension="xml" ContentType="application/xml"/>` +
+    `<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>` +
+    sheets
+      .map(
+        (_, i) =>
+          `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`,
+      )
+      .join("") +
+    `<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>` +
+    `<Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>` +
+    `<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>` +
+    `<Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-package.extended-properties+xml"/>` +
+    `</Types>`;
+  const rels =
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+    `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>` +
+    `<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/>` +
+    `<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/>` +
+    `</Relationships>`;
+  const coreProps =
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    `<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">` +
+    `<dc:creator>ACKit</dc:creator><cp:revision>1</cp:revision><dcterms:created xsi:type="dcterms:W3CDTF">2026-01-01T00:00:00Z</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">2026-01-01T00:00:00Z</dcterms:modified></cp:coreProperties>`;
+  const appProps =
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    `<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"><Application>ACKit</Application></Properties>`;
+
+  const zip = new PizZip();
+  zip.file("[Content_Types].xml", contentTypes);
+  zip.file("_rels/.rels", rels);
+  zip.file("xl/workbook.xml", workbookXml);
+  zip.file("xl/_rels/workbook.xml.rels", workbookRels);
+  zip.file("xl/styles.xml", buildStyles());
+  zip.file("xl/sharedStrings.xml", sharedXml);
+  for (let i = 0; i < sheetXmls.length; i++) {
+    zip.file(`xl/worksheets/sheet${i + 1}.xml`, sheetXmls[i] ?? "");
   }
-  // Deterministic fictional metadata: no user/customer data.
-  const raw = (await workbook.xlsx.writeBuffer()) as unknown as Uint8Array;
-  const content = Buffer.from(
-    raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer,
-  );
+  zip.file("docProps/core.xml", coreProps);
+  zip.file("docProps/app.xml", appProps);
+  const content = zip.generate({ type: "nodebuffer", compression: "DEFLATE" }) as Buffer;
+
   await core.authorize(
     "DOCUMENT WRITE",
     p,
@@ -219,12 +386,9 @@ export async function createWorkbookGated(
   const tmp = uniqueStagePath(path.dirname(p));
   await fs.writeFile(tmp, content, { flag: "wx", mode: 0o600 });
   try {
-    // Integrity proof: re-open before publication. The structural cast keeps
-    // the method on its receiver; only the Buffer identity is normalized.
-    const proof = new ExcelJS.Workbook();
-    const proofXlsx = proof.xlsx as unknown as { load(data: Buffer): Promise<void> };
-    await proofXlsx.load(content);
-    if (proof.worksheets.length !== sheets.length) throw new Error("XLSX integrity check failed");
+    const staged = await fs.readFile(tmp);
+    const proof = await readWorkbookBuffer(staged);
+    if (proof.sheetCount !== sheets.length) throw new Error("XLSX integrity check failed");
     await fs.rename(tmp, p);
   } catch (e) {
     await fs.unlink(tmp).catch(() => undefined);
@@ -235,34 +399,115 @@ export async function createWorkbookGated(
   return { path: rel(core.root, p), sha256 };
 }
 
+function parseSharedStrings(xml: string): string[] {
+  const out: string[] = [];
+  for (const m of xml.matchAll(/<si>([\s\S]*?)<\/si>/g)) {
+    const inner = m[1] ?? "";
+    const parts: string[] = [];
+    for (const t of inner.matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)) {
+      parts.push(unescapeXml(t[1] ?? ""));
+    }
+    out.push(parts.join(""));
+  }
+  return out;
+}
+
+function parseSheetRows(xml: string, shared: string[]): CellValue[][] {
+  const rows: CellValue[][] = [];
+  for (const rm of xml.matchAll(/<row[^>]*>([\s\S]*?)<\/row>/g)) {
+    const inner = rm[1] ?? "";
+    const cells: Array<{ ref: string; value: CellValue }> = [];
+    for (const cm of inner.matchAll(/<c([^>]*)>([\s\S]*?)<\/c>|<c([^>]*)\/>/g)) {
+      const attrs = cm[1] ?? cm[3] ?? "";
+      const body = cm[2] ?? "";
+      const refM = /r="([A-Z]+)(\d+)"/.exec(attrs);
+      const ref = refM?.[1] ?? "";
+      const tM = /t="([^"]+)"/.exec(attrs);
+      const t = tM?.[1];
+      const fHas = /<f[\s>]/.test(body);
+      const vM = /<v>([\s\S]*?)<\/v>/.exec(body);
+      const vRaw = vM?.[1] ?? "";
+      let value: CellValue = null;
+      if (t === "s") {
+        const id = Number.parseInt(vRaw, 10);
+        const hit = Number.isSafeInteger(id) ? shared[id] : undefined;
+        value = typeof hit === "string" ? hit : null;
+      } else if (t === "b") {
+        value = vRaw === "1" ? true : vRaw === "0" ? false : null;
+      } else if (t === "inlineStr") {
+        const tInner = /<t[^>]*>([\s\S]*?)<\/t>/.exec(body)?.[1] ?? "";
+        value = unescapeXml(tInner);
+      } else if (t === "str" || t === "e") {
+        value = unescapeXml(vRaw);
+      } else {
+        if (fHas) {
+          if (vRaw === "") value = null;
+          else if (/^(TRUE|FALSE)$/i.test(vRaw)) value = /^TRUE$/i.test(vRaw);
+          else {
+            const n = Number(vRaw);
+            value = vRaw !== "" && Number.isFinite(n) ? n : unescapeXml(vRaw);
+          }
+        } else if (vRaw === "") {
+          value = null;
+        } else {
+          const n = Number(vRaw);
+          value = vRaw !== "" && Number.isFinite(n) ? n : unescapeXml(vRaw);
+        }
+      }
+      cells.push({ ref, value });
+    }
+    cells.sort((a, b) => (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0));
+    const maxCol = cells.reduce((n, c) => {
+      let idx = 0;
+      for (const ch of c.ref) idx = idx * 26 + (ch.charCodeAt(0) - 64);
+      return Math.max(n, idx);
+    }, 0);
+    const rowArr: CellValue[] = new Array(maxCol).fill(null);
+    for (const c of cells) {
+      let idx = 0;
+      for (const ch of c.ref) idx = idx * 26 + (ch.charCodeAt(0) - 64);
+      if (idx >= 1) rowArr[idx - 1] = c.value;
+    }
+    while (rowArr.length > 0 && rowArr[rowArr.length - 1] === null) rowArr.pop();
+    if (rowArr.length > 0) rows.push(rowArr);
+  }
+  return rows;
+}
+
+async function readWorkbookBuffer(buf: Buffer): Promise<{
+  sheets: Array<{ name: string; rows: CellValue[][]; totals?: number }>;
+  sheetCount: number;
+}> {
+  let zip: PizZip;
+  try {
+    zip = new PizZip(buf);
+  } catch {
+    throw new Error("Invalid XLSX: unreadable ZIP container");
+  }
+  const wbFile = zip.file("xl/workbook.xml");
+  if (!wbFile) throw new Error("Invalid XLSX: missing xl/workbook.xml");
+  const wbXml = wbFile.asText();
+  const names: string[] = [];
+  for (const sm of wbXml.matchAll(/<sheet[^>]*name="([^"]+)"[^>]*>/g)) {
+    names.push(unescapeXml(sm[1] ?? ""));
+  }
+  const sharedFile = zip.file("xl/sharedStrings.xml");
+  const shared = sharedFile ? parseSharedStrings(sharedFile.asText()) : [];
+  const sheets = names.map((name, i) => {
+    const f = zip.file(`xl/worksheets/sheet${i + 1}.xml`);
+    const rows = f ? parseSheetRows(f.asText(), shared) : [];
+    let totals: number | undefined;
+    const last = rows[rows.length - 1];
+    if (last?.[0] === "Total" && typeof last[1] === "number") totals = last[1];
+    return { name, rows, ...(totals !== undefined ? { totals } : {}) };
+  });
+  return { sheets, sheetCount: sheets.length };
+}
+
 export async function readWorkbook(file: string): Promise<{
   sheets: Array<{ name: string; rows: CellValue[][]; totals?: number }>;
   sheetCount: number;
 }> {
-  const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.readFile(file);
-  const sheets = workbook.worksheets.map((ws) => {
-    const rows: CellValue[][] = [];
-    ws.eachRow({ includeEmpty: false }, (row) => {
-      const values = (row.values ?? []) as unknown[];
-      rows.push(
-        values.slice(1).map((v): CellValue => {
-          if (v === null || v === undefined) return null;
-          if (typeof v === "object" && v !== null && "result" in (v as Record<string, unknown>)) {
-            const r = (v as Record<string, unknown>)["result"];
-            if (typeof r === "string" || typeof r === "number" || typeof r === "boolean") return r;
-            return null;
-          }
-          return typeof v === "string" || typeof v === "number" || typeof v === "boolean"
-            ? v
-            : null;
-        }),
-      );
-    });
-    let totals: number | undefined;
-    const last = rows[rows.length - 1];
-    if (last?.[0] === "Total" && typeof last[1] === "number") totals = last[1];
-    return { name: ws.name, rows, ...(totals !== undefined ? { totals } : {}) };
-  });
-  return { sheets, sheetCount: sheets.length };
+  const buf = await fs.readFile(file);
+  return readWorkbookBuffer(buf);
 }
