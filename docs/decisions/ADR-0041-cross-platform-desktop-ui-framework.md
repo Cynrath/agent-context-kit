@@ -1,6 +1,6 @@
 # ADR-0041: Cross-platform Desktop UI framework selection (single common approval UI)
 
-Status: Proposed · Date: 2026-12-04 · Scope: TASK-0141 ( prisma: replaces Windows-only C# approval/settings helpers)
+Status: Proposed · Date: 2026-12-04 · Scope: TASK-0141 (removes Windows-only C# approval/settings helpers)
 
 ## Context
 
