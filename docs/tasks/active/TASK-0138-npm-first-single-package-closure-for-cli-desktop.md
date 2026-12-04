@@ -1,12 +1,12 @@
 ---
 id: "TASK-0138"
 title: "npm-first single-package closure for CLI Desktop MCP document tools"
-status: active
+status: completed
 schemaVersion: 2
 dependencies:
   []
 createdAt: "2026-12-03"
-completedAt: null
+completedAt: 2026-12-04
 ---
 
 

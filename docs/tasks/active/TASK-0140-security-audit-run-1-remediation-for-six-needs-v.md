@@ -1,12 +1,12 @@
 ---
 id: "TASK-0140"
 title: "Security audit run-1 remediation for six needs-validation leads"
-status: pending
+status: completed
 schemaVersion: 2
 dependencies:
   []
 createdAt: "2026-12-03"
-completedAt: null
+completedAt: 2026-12-04
 ---
 
 
