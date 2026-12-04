@@ -17,6 +17,7 @@ import {
   ensureWebviewDataDir,
   escapeJsonForScriptTag,
   isAllowedNavigation,
+  makeNavigationHandler,
   parseIpcDecision,
   removeDirBestEffort,
   renderApprovalHtml,
@@ -44,9 +45,12 @@ describe("webview approval view model (local HTML only, broker decides)", () => 
       expires: Date.now() + 60000,
     });
     expect(html).toContain("Content-Security-Policy");
+    expect(html).toContain('name="viewport"');
     expect(html).toContain('data-choice="deny"');
     expect(html).toContain('data-choice="once"');
     expect(html).toContain('data-choice="1h"');
+    expect(html).toContain('class="btn btn-deny" data-choice="deny"');
+    expect(html).toContain('class="btn btn-primary" data-choice="once"');
     // Deny is offered first (fail-closed order preserved from the request).
     expect(html.indexOf('data-choice="deny"')).toBeLessThan(html.indexOf('data-choice="once"'));
     // Untrusted text travels inside the inert JSON block, never raw HTML.
@@ -182,14 +186,30 @@ describe("webview approval view model (local HTML only, broker decides)", () => 
     expect(isAllowedNavigation("ackit://localhost/approval")).toBe(true);
     expect(isAllowedNavigation("ackit://localhost/approval/")).toBe(true);
     expect(isAllowedNavigation("ackit://localhost/approval?7")).toBe(true);
+    expect(isAllowedNavigation("http://ackit.localhost/approval")).toBe(true);
+    expect(isAllowedNavigation("http://ackit.localhost/approval/")).toBe(true);
     expect(isAllowedNavigation("https://example.com/")).toBe(false);
+    expect(isAllowedNavigation("https://ackit.localhost/approval")).toBe(false);
     expect(isAllowedNavigation("http://127.0.0.1:9/")).toBe(false);
+    expect(isAllowedNavigation("http://localhost/approval")).toBe(false);
     expect(isAllowedNavigation("file:///etc/passwd")).toBe(false);
     expect(isAllowedNavigation("javascript:alert(1)")).toBe(false);
     expect(isAllowedNavigation("app://localhost/approval")).toBe(false);
     expect(isAllowedNavigation("ackit://evil.example/approval")).toBe(false);
     expect(isAllowedNavigation("ackit://localhost/other")).toBe(false);
+    expect(isAllowedNavigation("http://ackit.localhost/other")).toBe(false);
     expect(isAllowedNavigation("not a url at all")).toBe(false);
+  });
+
+  it("logs each navigation decision for field diagnosis", () => {
+    const lines: string[] = [];
+    const guard = makeNavigationHandler((line) => void lines.push(line));
+    expect(guard("ackit://localhost/approval")).toBe(true);
+    expect(guard("https://evil.example/")).toBe(false);
+    expect(lines).toEqual([
+      "nav allow: ackit://localhost/approval",
+      "nav deny: https://evil.example/",
+    ]);
   });
 });
 

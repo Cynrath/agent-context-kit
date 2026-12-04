@@ -35,6 +35,7 @@ import {
   readRequest,
   requestApproval,
 } from "./broker.js";
+import { systemUi } from "./locale.js";
 import { type ApprovalChoice, approvalUiStrings } from "./native-approval.js";
 
 const ID_PATTERN = /^[a-f0-9]{48}$/;
@@ -104,6 +105,7 @@ export function choiceLabel(choice: ApprovalChoice): string {
 
 /** Full local HTML document for one approval request (no external refs). */
 export function renderApprovalHtml(view: ApprovalView): string {
+  const { language } = systemUi();
   const payload = escapeJsonForScriptTag(
     JSON.stringify({
       id: view.id,
@@ -114,44 +116,72 @@ export function renderApprovalHtml(view: ApprovalView): string {
       expires: view.expires,
     }),
   );
+  const primary = view.choices.includes("once") ? "once" : view.choices.find((c) => c !== "deny");
   const buttons = view.choices
-    .map(
-      (c) =>
-        `<button type="button" data-choice="${c}">${choiceLabel(c).replace(/&/g, "&amp;").replace(/</g, "&lt;")}</button>`,
-    )
+    .map((c) => {
+      const cls = c === "deny" ? "btn btn-deny" : c === primary ? "btn btn-primary" : "btn";
+      return `<button type="button" class="${cls}" data-choice="${c}">${choiceLabel(c).replace(/&/g, "&amp;").replace(/</g, "&lt;")}</button>`;
+    })
     .join("\n      ");
   // Labels come from the trusted locale catalog and carry no markup; the
   // request-supplied id/action/target/preview below travel only inside the
   // inert JSON block and are rendered with textContent.
   return `<!doctype html>
-<html lang="en">
+<html lang="${language.replace(/[^a-z-]/gi, "") || "en"}">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline';">
 <title>ACKit Approval</title>
-<style>body{font-family:system-ui,sans-serif;margin:1rem;max-width:34rem}button{display:block;width:100%;margin:.3rem 0;padding:.6rem;font-size:1rem}#preview{white-space:pre-wrap;word-break:break-word;background:#f4f4f4;padding:.5rem;max-height:12rem;overflow:auto}</style>
+<style>
+:root { color-scheme: light dark; }
+* { box-sizing: border-box; }
+body { font-family: system-ui, "Segoe UI", Roboto, sans-serif; font-size: 14px; line-height: 1.45; margin: 0; background: Canvas; color: CanvasText; }
+.card { max-width: 36rem; margin: 1.25rem auto; padding: 0 1.25rem 1.5rem; }
+header.brand { display: flex; align-items: center; gap: .6rem; padding: .9rem 0 .4rem; }
+.badge { font-size: .72rem; font-weight: 700; letter-spacing: .06em; padding: .15rem .5rem; border: 1px solid GrayText; border-radius: 999px; }
+h1 { font-size: 1.05rem; margin: 0; font-weight: 600; }
+dl.facts { margin: .5rem 0 0; }
+.facts > div { display: grid; grid-template-columns: 6.5rem 1fr; gap: .5rem; padding: .35rem 0; border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
+.facts dt { color: GrayText; }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
+pre#preview { white-space: pre-wrap; word-break: break-word; max-height: 12rem; overflow: auto; background: Field; color: FieldText; border: 1px solid GrayText; border-radius: .5rem; padding: .6rem .7rem; font-family: ui-monospace, Consolas, monospace; font-size: .82rem; }
+#choices { margin-top: .8rem; display: grid; gap: .45rem; }
+.btn { display: block; width: 100%; padding: .65rem .8rem; font-size: .95rem; border-radius: .5rem; border: 1px solid ButtonBorder; background: ButtonFace; color: ButtonText; cursor: pointer; }
+.btn:hover { filter: brightness(.97); }
+.btn:active { filter: brightness(.94); }
+.btn:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+.btn-primary { background: Highlight; border-color: transparent; color: HighlightText; font-weight: 600; }
+.btn-deny { color: #a50e0e; }
+@media (prefers-color-scheme: dark) { .btn-deny { color: #ff9d94; } }
+@media (max-width: 30rem) { .card { margin: .5rem; padding: 0 .9rem 1rem; } .facts > div { grid-template-columns: 1fr; gap: 0; } }
+</style>
 </head>
 <body>
-<h1>Approval requested</h1>
-<p><strong>Action:</strong> <span id="action"></span></p>
-<p><strong>Target:</strong> <span id="target"></span></p>
-<p><strong>Expires:</strong> <span id="expires"></span></p>
-<pre id="preview"></pre>
-<div id="choices">
+<main class="card">
+  <header class="brand"><span class="badge">ACKit</span><h1>Approval requested</h1></header>
+  <dl class="facts">
+    <div><dt>Action</dt><dd id="action"></dd></div>
+    <div><dt>Target</dt><dd id="target"></dd></div>
+    <div><dt>Expires</dt><dd id="expires"></dd></div>
+  </dl>
+  <pre id="preview"></pre>
+  <div id="choices">
       ${buttons}
-</div>
+  </div>
+</main>
 <script type="application/json" id="req">${payload}</script>
 <script>
 (function () {
   var req = JSON.parse(document.getElementById("req").textContent);
   document.getElementById("action").textContent = req.action;
   document.getElementById("target").textContent = req.target;
-  document.getElementById("expires").textContent = new Date(req.expires).toISOString();
+  document.getElementById("expires").textContent = new Date(req.expires).toLocaleString();
   document.getElementById("preview").textContent = req.preview;
   document.querySelectorAll("#choices button").forEach(function (btn) {
     btn.addEventListener("click", function () {
       window.ipc.postMessage(JSON.stringify({ id: req.id, choice: btn.getAttribute("data-choice") }));
-      btn.disabled = true;
+      document.querySelectorAll("#choices button").forEach(function (b) { b.disabled = true; });
     });
   });
 })();
@@ -166,8 +196,10 @@ export function renderIdleHtml(): string {
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none';">
 <title>ACKit Approval</title>
+<style>:root{color-scheme:light dark}body{font-family:system-ui,sans-serif;margin:0;background:Canvas;color:CanvasText;display:grid;place-items:center;min-height:100vh}p{color:GrayText}</style>
 </head>
 <body><p>No pending approvals. This window approves local operations only.</p></body>
 </html>`;
@@ -307,10 +339,12 @@ export function setCurrentHtml(html: string): void {
 /**
  * Navigation allowlist: only our own packaged document may load or reload.
  * Everything else (remote URLs, popups, `javascript:`/`file:` schemes,
- * custom-scheme escapes) is denied. The WebView normalizes the URL before
- * the handler runs (e.g. a trailing slash may appear), so match on the
- * parsed protocol/host/pathname instead of the raw string — a raw-string
- * comparison risks vetoing our own initial load and leaving a black window.
+ * custom-scheme escapes) is denied. Two spellings of the same document are
+ * accepted: the canonical `ackit://localhost/approval` form, and the
+ * normalized `http://ackit.localhost/approval` form that Windows WebView2
+ * actually consults the guard with (observed end to end: the guard logged
+ * `nav deny: http://ackit.localhost/approval` and nothing ever loaded).
+ * Plain `http(s)://` to any other host stays denied.
  */
 export function isAllowedNavigation(url: string): boolean {
   let parsed: URL;
@@ -319,9 +353,11 @@ export function isAllowedNavigation(url: string): boolean {
   } catch {
     return false;
   }
-  if (parsed.protocol !== "ackit:") return false;
-  if (parsed.hostname !== "localhost") return false;
-  return parsed.pathname === "/approval" || parsed.pathname === "/approval/";
+  const pathOk = parsed.pathname === "/approval" || parsed.pathname === "/approval/";
+  if (!pathOk) return false;
+  if (parsed.protocol === "ackit:" && parsed.hostname === "localhost") return true;
+  if (parsed.protocol === "http:" && parsed.hostname === "ackit.localhost") return true;
+  return false;
 }
 
 /**
@@ -380,6 +416,20 @@ export function buildDemoHtml(now = Date.now()): string {
 }
 
 /**
+ * Navigation guard factory: allows only our packaged document, denies
+ * everything else, and reports each decision. The report is the field
+ * diagnostic: it shows the EXACT url the native side consults, so a
+ * black window can be told apart from a vetoed navigation.
+ */
+export function makeNavigationHandler(report: (line: string) => void): (url: string) => boolean {
+  return (url: string) => {
+    const ok = isAllowedNavigation(url);
+    report(`nav ${ok ? "allow" : "deny"}: ${url.slice(0, 160)}`);
+    return ok;
+  };
+}
+
+/**
  * Open one approval window against `dir` and serve its pending queue until
  * stopped. Exactly-once per request is enforced by the broker (`decide`
  * writes `wx`); concurrent requests are served oldest-first in place.
@@ -429,7 +479,7 @@ export async function runWebviewApprovalLoop(options: {
   const view = win.createWebview({
     url: APPROVAL_URL,
     incognito: true,
-    navigationHandler: (url: string) => isAllowedNavigation(url),
+    navigationHandler: makeNavigationHandler(report),
     newWindowHandler: () => false,
   });
   view.onIpcMessage((message) => {
@@ -444,6 +494,7 @@ export async function runWebviewApprovalLoop(options: {
   app.run();
   let lastShown = "";
   let stopped = false;
+  let ticksSinceRender = 0;
   void waitForRendererReady(view).then((ready) => {
     report(
       ready
@@ -469,8 +520,23 @@ export async function runWebviewApprovalLoop(options: {
     }
     const current = list[0];
     const key = current ? current.id : "";
-    if (key === lastShown) return;
+    if (key === lastShown) {
+      ticksSinceRender += 1;
+      // Periodic liveness line: proves the loop is alive and shows what the
+      // webview believes is loaded, even when the screen stays black.
+      if (ticksSinceRender % 10 === 0) {
+        try {
+          report(`webview url: ${String(view.url())} (pending: ${list.length})`);
+        } catch (error) {
+          report(
+            `webview url unreadable: ${error instanceof Error ? error.message : error} (pending: ${list.length})`,
+          );
+        }
+      }
+      return;
+    }
     lastShown = key;
+    ticksSinceRender = 0;
     if (!current) {
       render(renderIdleHtml());
       return;
@@ -534,7 +600,15 @@ export async function runWebviewDemo(options: {
   report?: (line: string) => void;
 }): Promise<ApprovalChoice> {
   checkNodeGuiSupported();
-  const report = options.report ?? (() => {});
+  const outerReport = options.report ?? (() => {});
+  const logPath = path.join(tmpdir(), `ackit-webview-demo-${Date.now().toString(36)}.log`);
+  const report = (line: string) => {
+    outerReport(line);
+    void import("node:fs/promises").then(({ appendFile }) =>
+      appendFile(logPath, `${new Date().toISOString()} ${line}\n`, "utf8").catch(() => {}),
+    );
+  };
+  report(`Demo log (persisted for diagnosis): ${logPath}`);
   const dir = await mkdtemp(path.join(tmpdir(), "ackit-webview-demo-"));
   report(`Demo approval window opening (state: disposable, nothing live touches it).`);
   const loop = await runWebviewApprovalLoop({ dir, report });
