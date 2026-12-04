@@ -274,10 +274,19 @@ export async function ensureWebviewDataDir(dir: string): Promise<string> {
 /**
  * Minimal probe surface (kept narrow so tests can fake it; the real
  * `Webview` satisfies it at runtime and is validated below).
+ *
+ * The native `evaluateScriptWithCallback` calls back with
+ * `(error, result)` — see `WebviewScriptThreadsafeFunction` in the
+ * WebViewJS bindings and the IPC guide
+ * (`evaluateScriptWithCallback('document.title', (error, title) => ...)`).
+ * The probe accepts both the real 2-arg shape and legacy 1-arg fakes.
  */
 export type ProbeView = {
   on(event: string, listener: (payload: unknown) => void): unknown;
-  evaluateScriptWithCallback(script: string, callback: (result: string) => void): unknown;
+  evaluateScriptWithCallback(
+    script: string,
+    callback: (error: unknown, result?: string) => void,
+  ): unknown;
 };
 
 function asProbeView(view: unknown): ProbeView | null {
@@ -294,8 +303,13 @@ function asProbeView(view: unknown): ProbeView | null {
  * (renderer never commits, bridge dead) resolves false after the timeout —
  * the caller reports it and pending approvals keep failing closed instead
  * of pretending the UI works.
+ *
+ * Default 30 s is measured, not masking: a cold WebView2 first load on this
+ * machine served the protocol document at ~19 s (PROTOCOL-HIT) and answered
+ * the bridge at ~19.2 s, so a 15 s budget would false-negative on every cold
+ * boot. Warm reloads answer in well under a second.
  */
-export function waitForRendererReady(view: unknown, timeoutMs = 15000): Promise<boolean> {
+export function waitForRendererReady(view: unknown, timeoutMs = 30000): Promise<boolean> {
   return new Promise((resolve) => {
     let done = false;
     const finish = (ok: boolean) => {
@@ -313,8 +327,16 @@ export function waitForRendererReady(view: unknown, timeoutMs = 15000): Promise<
     try {
       probe.on("page-load-finished", () => {
         try {
-          probe.evaluateScriptWithCallback("'ackit-probe-ok'", (result) =>
-            finish(result === "ackit-probe-ok"),
+          probe.evaluateScriptWithCallback(
+            "'ackit-probe-ok'",
+            (error: unknown, result?: string) => {
+              // Real bridge: (null, "ackit-probe-ok"). Legacy 1-arg fakes call
+              // back with just the result, so a missing second arg means the
+              // first arg IS the result with no error.
+              const value = result === undefined && typeof error === "string" ? error : result;
+              const failed = result === undefined ? false : error != null;
+              finish(!failed && value === "ackit-probe-ok");
+            },
           );
         } catch {
           finish(false);
@@ -342,11 +364,14 @@ export function setCurrentHtml(html: string): void {
  * custom-scheme escapes) is denied. Two spellings of the same document are
  * accepted: the canonical `ackit://localhost/approval` form, and the
  * normalized `http://ackit.localhost/approval` form that Windows WebView2
- * actually consults the guard with (observed end to end: the guard logged
- * `nav deny: http://ackit.localhost/approval` and nothing ever loaded).
- * Plain `http(s)://` to any other host stays denied.
+ * actually consults the guard with. Plain `about:blank` is the internal
+ * bootstrap empty document the OS webview creates before/without any
+ * navigation — denying it breaks the renderer init, so it is allowed as a
+ * Bootstrap-only exception (it carries no approval content and grants
+ * nothing). Plain `http(s)://` to any other host stays denied.
  */
 export function isAllowedNavigation(url: string): boolean {
+  if (url === "about:blank") return true;
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -364,19 +389,33 @@ export function isAllowedNavigation(url: string): boolean {
  * Custom-protocol handler (Fetch API shape): serves the current approval
  * document with a locked-down content type + CSP header. Registered on the
  * window BEFORE the webview is created; protocol registrations are fixed at
- * webview creation time.
+ * webview creation time. Unknown paths (e.g. `/favicon.ico`, which WebView2
+ * requests automatically) get a 404 instead of the approval document.
  */
 export function createApprovalProtocolHandler(): (request: Request) => Promise<Response> {
-  return async (_request: Request) =>
-    new Response(currentHtml, {
-      headers: {
-        "Content-Type": "text/html; charset=utf-8",
-        "Content-Security-Policy":
-          "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'",
-        "Cache-Control": "no-store",
-        "X-Content-Type-Options": "nosniff",
-      },
-    });
+  const headers = {
+    "Content-Type": "text/html; charset=utf-8",
+    "Content-Security-Policy":
+      "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+  };
+  return async (request: Request) => {
+    let pathOk = false;
+    try {
+      const parsed = new URL(request.url);
+      pathOk = parsed.pathname === "/approval" || parsed.pathname === "/approval/";
+    } catch {
+      pathOk = false;
+    }
+    if (!pathOk) {
+      return new Response("Not found", {
+        status: 404,
+        headers: { ...headers, "Content-Type": "text/plain; charset=utf-8" },
+      });
+    }
+    return new Response(currentHtml, { headers });
+  };
 }
 
 /** First-run environment report (versions + data dir) for user-side diagnosis. */
@@ -491,6 +530,11 @@ export async function runWebviewApprovalLoop(options: {
       }
     })().catch(() => {});
   });
+  // Strong refs: the root Application owns native resources, but the JS
+  // wrappers need live references for methods/listeners. `win` is otherwise
+  // unreferenced after setup, so retain all three handles in one reachable
+  // object for the whole loop lifetime (per the WebViewJS retention guide).
+  const retained = { app, win, view };
   app.run();
   let lastShown = "";
   let stopped = false;
@@ -553,6 +597,9 @@ export async function runWebviewApprovalLoop(options: {
     );
   };
   const timer = setInterval(() => {
+    // Touch the retained window handle so it stays reachable (and valid)
+    // for the whole loop; disposal surfaces here instead of silently later.
+    void retained.win;
     void tick().catch(() => {});
   }, options.pollMs ?? 500);
   const stop = async () => {
@@ -560,7 +607,7 @@ export async function runWebviewApprovalLoop(options: {
     stopped = true;
     clearInterval(timer);
     try {
-      app.exit();
+      retained.app.exit();
     } catch {
       // Native teardown is best-effort; broker sweep below is authoritative.
     }

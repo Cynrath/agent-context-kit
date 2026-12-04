@@ -142,6 +142,34 @@ describe("webview approval view model (local HTML only, broker decides)", () => 
     };
     await expect(waitForRendererReady(loaded, 1000)).resolves.toBe(true);
 
+    // Real native shape: (error, result). A null error with the probe token
+    // must count as ready (regression: single-arg parsing read the error).
+    const realBridge = {
+      on(_event: string, listener: (payload: unknown) => void) {
+        setTimeout(() => listener({}), 0);
+      },
+      evaluateScriptWithCallback(
+        _script: string,
+        callback: (error: unknown, result?: string) => void,
+      ) {
+        callback(null, "ackit-probe-ok");
+      },
+    };
+    await expect(waitForRendererReady(realBridge, 1000)).resolves.toBe(true);
+
+    const realError = {
+      on(_event: string, listener: (payload: unknown) => void) {
+        setTimeout(() => listener({}), 0);
+      },
+      evaluateScriptWithCallback(
+        _script: string,
+        callback: (error: unknown, result?: string) => void,
+      ) {
+        callback(new Error("eval failed"));
+      },
+    };
+    await expect(waitForRendererReady(realError, 1000)).resolves.toBe(false);
+
     const lyingBridge = {
       on(_event: string, listener: (payload: unknown) => void) {
         setTimeout(() => listener({}), 0);
@@ -180,6 +208,11 @@ describe("webview approval view model (local HTML only, broker decides)", () => 
     expect(await (await handler(new Request("ackit://localhost/approval?2"))).text()).toBe(
       "<h1>v2</h1>",
     );
+    // Non-approval paths (e.g. automatic /favicon.ico) get a 404, never the
+    // approval document.
+    const favicon = await handler(new Request("ackit://localhost/favicon.ico"));
+    expect(favicon.status).toBe(404);
+    expect(await favicon.text()).not.toContain("v2");
   });
 
   it("allows only the packaged document to navigate; everything else is denied", () => {
@@ -188,6 +221,9 @@ describe("webview approval view model (local HTML only, broker decides)", () => 
     expect(isAllowedNavigation("ackit://localhost/approval?7")).toBe(true);
     expect(isAllowedNavigation("http://ackit.localhost/approval")).toBe(true);
     expect(isAllowedNavigation("http://ackit.localhost/approval/")).toBe(true);
+    // Internal bootstrap empty document: allowed so the renderer can init;
+    // it carries no approval content and grants nothing.
+    expect(isAllowedNavigation("about:blank")).toBe(true);
     expect(isAllowedNavigation("https://example.com/")).toBe(false);
     expect(isAllowedNavigation("https://ackit.localhost/approval")).toBe(false);
     expect(isAllowedNavigation("http://127.0.0.1:9/")).toBe(false);
