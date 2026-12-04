@@ -28,6 +28,7 @@ function fakeHostFactory() {
     reloads: 0,
     fronts: 0,
     pageFocus: 0,
+    readback: null as string | null,
     themes: [] as string[],
     visible: [] as boolean[],
     exits: 0,
@@ -41,6 +42,7 @@ function fakeHostFactory() {
     onLoadFinished: (cb) => {
       state.loaded = cb;
     },
+    evaluateScript: async () => state.readback,
     reload: () => {
       state.reloads += 1;
     },
@@ -179,7 +181,12 @@ describe("presenter routing through a fake host", () => {
       await tick();
       await tick();
       expect(state.reloads).toBe(0);
+      // Commit serves the right document: bridge readback matches, no reload.
+      state.readback = "d".repeat(48);
       state.loaded?.();
+      await tick();
+      await tick();
+      expect(state.reloads).toBe(0);
       const second = show.show(item("e".repeat(48)));
       await tick();
       await tick();
@@ -194,6 +201,45 @@ describe("presenter routing through a fake host", () => {
       // rejects and never resolves late.
       expect(state.reloads).toBe(2);
       await expect(firstOutcome).resolves.toMatch(/Superseded/);
+      show.stop();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("re-renders only on a proven stale commit, then stays quiet", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "ackit-wvshow-"));
+    try {
+      const { state, factory } = fakeHostFactory();
+      const show = createWebviewShow({ stateDir: dir, capable: true, hostFactory: factory });
+      const pending = show.show(item("f".repeat(48)));
+      const done = pending.result.then(
+        () => "resolved",
+        (e) => (e instanceof Error ? e.message : String(e)),
+      );
+      await tick();
+      await tick();
+      // Commit served a stale document (request arrived mid-navigation):
+      // the readback mismatch forces exactly one corrective re-render.
+      state.readback = "stale-doc";
+      state.loaded?.();
+      await tick();
+      await tick();
+      await tick();
+      expect(state.reloads).toBe(1);
+      // Next commit shows the right document: quiet, no reload storm.
+      state.readback = "f".repeat(48);
+      state.loaded?.();
+      await tick();
+      await tick();
+      expect(state.reloads).toBe(1);
+      // Commit with nothing active (cancelled/expired elsewhere): no-op.
+      pending.cancel();
+      await expect(done).resolves.toMatch(/cancelled/);
+      state.loaded?.();
+      await tick();
+      await tick();
+      expect(state.reloads).toBe(2);
       show.stop();
     } finally {
       await rm(dir, { recursive: true, force: true });

@@ -31,12 +31,14 @@ import {
   APPROVAL_PROTOCOL,
   APPROVAL_URL,
   createApprovalProtocolHandler,
+  DOC_READBACK_SCRIPT,
   ensureWebviewDataDir,
   loadWebview,
   makeNavigationHandler,
   parseIpcDecision,
   renderApprovalDocument,
   renderIdleHtml,
+  resolveDisplayedAction,
   setCurrentHtml,
 } from "./webview-approval.js";
 
@@ -96,6 +98,8 @@ export type ShowHost = {
   reload(): void;
   bringToFront(): void;
   focusPage(): void;
+  /** Best-effort page interrogation; resolves null when the bridge cannot answer. */
+  evaluateScript(script: string): Promise<string | null>;
   setTheme(theme: "System" | "Light" | "Dark"): void;
   setVisible(visible: boolean): void;
   exit(): void;
@@ -195,6 +199,26 @@ async function createRealHost(opts: { report: (line: string) => void }): Promise
         report(`Approval page focus failed: ${error instanceof Error ? error.message : error}`);
       }
     },
+    evaluateScript: (script: string) =>
+      new Promise<string | null>((resolve) => {
+        try {
+          view.evaluateScriptWithCallback(script, (error: unknown, result?: string) => {
+            const raw = result === undefined ? (typeof error === "string" ? error : null) : result;
+            if (typeof raw !== "string") {
+              resolve(null);
+              return;
+            }
+            try {
+              const parsed: unknown = JSON.parse(raw);
+              resolve(typeof parsed === "string" ? parsed : raw);
+            } catch {
+              resolve(raw);
+            }
+          });
+        } catch {
+          resolve(null);
+        }
+      }),
     setTheme: (theme) => {
       try {
         const mapped =
@@ -267,7 +291,48 @@ export function createWebviewShow(options: {
   let activeId = "";
   let activeChoices: string[] = [];
   let settleActive: ((choice: ApprovalChoice | null, error?: Error) => void) | null = null;
+  // Latest served document by display intent. The commit-time verify below
+  // re-serves it when the committed document turns out to be stale (request
+  // filed while the initial navigation was still in flight).
+  let lastHtml = renderIdleHtml();
+  let verifyStrikes = 0;
   const factory = options.hostFactory ?? createRealHost;
+
+  // Commit-time self-heal (same race as runWebviewApprovalLoop): a commit
+  // may serve a document that was already stale when the request arrived.
+  // Read back what is actually displayed and re-serve the latest document
+  // on a proven mismatch. Bounded so a permanently broken renderer cannot
+  // spin; the broker TTL still fails everything closed.
+  const verifyDisplayed = () => {
+    if (closed || activeId === "") return;
+    const current = host;
+    if (!current) return;
+    void current
+      .evaluateScript(DOC_READBACK_SCRIPT)
+      .then((shown) => {
+        if (closed || activeId === "") return;
+        if (resolveDisplayedAction(shown, activeId) !== "rerender") {
+          verifyStrikes = 0;
+          return;
+        }
+        verifyStrikes += 1;
+        if (verifyStrikes > 5) {
+          if (verifyStrikes === 6) {
+            report(
+              "Approval view keeps showing stale content; leaving it (request stays pending, fail-closed on expiry).",
+            );
+          }
+          return;
+        }
+        try {
+          setCurrentHtml(lastHtml);
+          current.reload();
+        } catch {
+          // Best-effort; the next commit retries.
+        }
+      })
+      .catch(() => {});
+  };
 
   async function ensureHost(): Promise<ShowHost> {
     if (host) return host;
@@ -294,6 +359,7 @@ export function createWebviewShow(options: {
       });
       created.onLoadFinished(() => {
         committed = true;
+        verifyDisplayed();
       });
       host = created;
       return created;
@@ -312,7 +378,8 @@ export function createWebviewShow(options: {
 
   function renderIdle(): void {
     try {
-      setCurrentHtml(renderIdleHtml());
+      lastHtml = renderIdleHtml();
+      setCurrentHtml(lastHtml);
       if (host && committed) host.reload();
     } catch {
       // Idle render is best-effort; the next show re-renders anyway.
@@ -364,23 +431,23 @@ export function createWebviewShow(options: {
       };
       activeId = item.id;
       activeChoices = [...(item.choices as string[])];
+      verifyStrikes = 0;
       void (async () => {
         try {
           const h = await ensureHost();
           if (settled || closed) return;
-          setCurrentHtml(
-            renderApprovalDocument(
-              {
-                id: item.id,
-                action: item.action,
-                target: item.target,
-                preview: item.preview ?? "",
-                choices: item.choices,
-                expires: item.expires,
-              },
-              { sound: opts.sound ?? "chime", soundData: opts.soundData, ui: opts.ui },
-            ),
+          lastHtml = renderApprovalDocument(
+            {
+              id: item.id,
+              action: item.action,
+              target: item.target,
+              preview: item.preview ?? "",
+              choices: item.choices,
+              expires: item.expires,
+            },
+            { sound: opts.sound ?? "chime", soundData: opts.soundData, ui: opts.ui },
           );
+          setCurrentHtml(lastHtml);
           if (committed) h.reload();
           // Pending navigation serves the latest document when nothing has
           // committed yet (same pre-commit rule as runWebviewApprovalLoop).

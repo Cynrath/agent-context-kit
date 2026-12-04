@@ -20,8 +20,10 @@ import {
   makeNavigationHandler,
   parseIpcDecision,
   removeDirBestEffort,
+  renderApprovalDocument,
   renderApprovalHtml,
   renderIdleHtml,
+  resolveDisplayedAction,
   resolveIpcDecision,
   setCurrentHtml,
   waitForRendererReady,
@@ -273,6 +275,47 @@ describe("webview approval view model (local HTML only, broker decides)", () => 
       "nav allow: ackit://localhost/approval",
       "nav deny: https://evil.example/",
     ]);
+  });
+
+  it("decides commit-time re-render from the displayed vs pending ids", () => {
+    const id = "d".repeat(48);
+    // Matching document, or nothing pending: leave the view alone.
+    expect(resolveDisplayedAction(id, id)).toBe("ok");
+    expect(resolveDisplayedAction("stale", null)).toBe("ok");
+    expect(resolveDisplayedAction(null, null)).toBe("ok");
+    // Unreadable bridge or wrong document with a live request: re-render.
+    expect(resolveDisplayedAction(null, id)).toBe("rerender");
+    expect(resolveDisplayedAction("unreadable", id)).toBe("rerender");
+    expect(resolveDisplayedAction("no-req", id)).toBe("rerender");
+    expect(resolveDisplayedAction("e".repeat(48), id)).toBe("rerender");
+  });
+
+  it("builds one shared approval document with extras and markers", () => {
+    const id = "f".repeat(48);
+    const view = {
+      id,
+      action: "READ FILE",
+      target: "demo-fixture.txt",
+      preview: "pick one",
+      choices: ["deny", "once"] as ("deny" | "once")[],
+      expires: Date.now() + 60000,
+    };
+    const doc = renderApprovalDocument(view, { sound: "chime" });
+    expect(doc).toContain('data-choice="deny"');
+    expect(doc).toMatch(/<button[^>]*data-choice="once"/);
+    expect(doc).toContain("__ackitExtrasReady");
+    expect(doc).toContain('id="hotkey"');
+    expect(doc).toContain("Ctrl + Alt + Enter");
+    expect(doc).toContain(JSON.stringify(id).slice(1, 10));
+    // No hotkey affordance when once is not offered (the extras script still
+    // ships — its querySelector string is inert without a matching button —
+    // but no once button or hint is rendered).
+    const denyOnly = renderApprovalDocument(
+      { ...view, choices: ["deny"] as ["deny"] },
+      { sound: "off" },
+    );
+    expect(denyOnly).not.toContain('id="hotkey"');
+    expect(denyOnly).not.toMatch(/<button[^>]*data-choice="once"/);
   });
 });
 

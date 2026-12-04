@@ -396,6 +396,32 @@ export type WebviewLoop = {
 };
 
 /**
+ * Displayed-document decision table (unit-tested): given the request id the
+ * page actually shows (`null` when the bridge cannot tell) and the oldest
+ * pending broker request (`null` when the queue is empty), decide whether the
+ * view is correct (`ok`) or must be re-rendered (`rerender`).
+ *
+ * No pending request means any content is fine — including the idle
+ * document and a just-decided request the notifier left on screen.
+ */
+export function resolveDisplayedAction(
+  shownId: string | null,
+  pendingId: string | null,
+): "ok" | "rerender" {
+  if (pendingId === null) return "ok";
+  return shownId === pendingId ? "ok" : "rerender";
+}
+
+/**
+ * Readback probe: returns the id of the request document the page actually
+ * displays, `"no-req"` for documents without one (idle/bootstrap), or
+ * `"unreadable"` when the DOM cannot be parsed. The result travels back
+ * JSON-stringified through the script bridge; callers unwrap one layer.
+ */
+export const DOC_READBACK_SCRIPT =
+  '(function(){var el=document.getElementById("req");try{return el?JSON.parse(el.textContent).id:"no-req";}catch(e){return "unreadable";}})()';
+
+/**
  * WebView2 profile directory: the OS webview persists cookies, cache, and
  * storage into a user-data folder. Defaulting to the OS Edge profile location
  * both pollutes the user's browser profile and fails where that location is
@@ -720,6 +746,10 @@ export async function runWebviewApprovalLoop(options: {
   try {
     view.on("page-load-finished", () => {
       hasCommittedLoad = true;
+      // A commit may have served a document that was already stale when the
+      // matching request arrived (see verifyDisplayed): re-check what is
+      // actually on screen instead of trusting the render we asked for.
+      verifyDisplayed();
     });
   } catch {
     // Listener registration failed: fall back to reloading on every render
@@ -802,6 +832,11 @@ export async function runWebviewApprovalLoop(options: {
       }
       return;
     }
+    showHead(list);
+  };
+  const showHead = (list: Awaited<ReturnType<typeof pending>>) => {
+    const current = list[0];
+    const key = current ? current.id : "";
     lastShown = key;
     ticksSinceRender = 0;
     if (!current) {
@@ -822,6 +857,55 @@ export async function runWebviewApprovalLoop(options: {
       ),
       true,
     );
+  };
+  // Commit-time self-heal: the first navigation may commit a document that
+  // was already stale when the request arrived (request filed while the
+  // initial navigation was in flight). The tick's key check cannot see that
+  // — it only tracks what was *asked for*. So after every commit, read back
+  // what is actually displayed and re-render the live queue head on a
+  // proven mismatch. Bounded (strikes) so a permanently broken renderer
+  // cannot spin the loop; the broker TTL still fails everything closed.
+  let verifyStrikes = 0;
+  const verifyDisplayed = () => {
+    try {
+      view.evaluateScriptWithCallback(DOC_READBACK_SCRIPT, (error: unknown, result?: string) => {
+        if (stopped) return;
+        void (async () => {
+          let list: Awaited<ReturnType<typeof pending>>;
+          try {
+            list = await pending(handle);
+          } catch {
+            return;
+          }
+          const first = list.length > 0 ? list[0] : undefined;
+          const pendingId = first ? first.id : null;
+          const raw = result === undefined ? (typeof error === "string" ? error : null) : result;
+          let shown: string | null = null;
+          if (typeof raw === "string") {
+            try {
+              const parsed: unknown = JSON.parse(raw);
+              shown = typeof parsed === "string" ? parsed : raw;
+            } catch {
+              shown = raw;
+            }
+          }
+          if (resolveDisplayedAction(shown, pendingId) !== "rerender") {
+            verifyStrikes = 0;
+            return;
+          }
+          verifyStrikes += 1;
+          if (verifyStrikes === 6) {
+            report(
+              "Approval view keeps showing stale content; leaving it (requests stay pending and fail closed on expiry).",
+            );
+          }
+          if (verifyStrikes > 5) return;
+          showHead(list);
+        })().catch(() => {});
+      });
+    } catch {
+      // Bridge unavailable right now; the next commit retries.
+    }
   };
   const timer = setInterval(() => {
     // Touch the retained window handle so it stays reachable (and valid)
