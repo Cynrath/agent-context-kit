@@ -180,6 +180,7 @@ describe("webview approval view model (local HTML only, broker decides)", () => 
 
   it("allows only the packaged document to navigate; everything else is denied", () => {
     expect(isAllowedNavigation("ackit://localhost/approval")).toBe(true);
+    expect(isAllowedNavigation("ackit://localhost/approval/")).toBe(true);
     expect(isAllowedNavigation("ackit://localhost/approval?7")).toBe(true);
     expect(isAllowedNavigation("https://example.com/")).toBe(false);
     expect(isAllowedNavigation("http://127.0.0.1:9/")).toBe(false);
@@ -187,6 +188,8 @@ describe("webview approval view model (local HTML only, broker decides)", () => 
     expect(isAllowedNavigation("javascript:alert(1)")).toBe(false);
     expect(isAllowedNavigation("app://localhost/approval")).toBe(false);
     expect(isAllowedNavigation("ackit://evil.example/approval")).toBe(false);
+    expect(isAllowedNavigation("ackit://localhost/other")).toBe(false);
+    expect(isAllowedNavigation("not a url at all")).toBe(false);
   });
 });
 

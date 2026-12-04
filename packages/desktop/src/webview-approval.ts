@@ -307,11 +307,21 @@ export function setCurrentHtml(html: string): void {
 /**
  * Navigation allowlist: only our own packaged document may load or reload.
  * Everything else (remote URLs, popups, `javascript:`/`file:` schemes,
- * custom-scheme escapes) is denied. The initial `ackit://…` load and every
- * same-document reload pass; nothing else does.
+ * custom-scheme escapes) is denied. The WebView normalizes the URL before
+ * the handler runs (e.g. a trailing slash may appear), so match on the
+ * parsed protocol/host/pathname instead of the raw string — a raw-string
+ * comparison risks vetoing our own initial load and leaving a black window.
  */
 export function isAllowedNavigation(url: string): boolean {
-  return url === APPROVAL_URL || url.startsWith(`${APPROVAL_URL}?`);
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "ackit:") return false;
+  if (parsed.hostname !== "localhost") return false;
+  return parsed.pathname === "/approval" || parsed.pathname === "/approval/";
 }
 
 /**
