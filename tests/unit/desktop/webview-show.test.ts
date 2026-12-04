@@ -1,0 +1,253 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  buildChimePcm,
+  buildPageExtras,
+  chimePeak,
+  createWebviewShow,
+  guiCapable,
+  resolveResidentShow,
+  type ShowHost,
+  type WebviewShowItem,
+} from "../../../packages/desktop/src/webview-show.js";
+
+const item = (id: string): WebviewShowItem => ({
+  id,
+  kind: "operation",
+  action: "READ FILE",
+  target: "fixture.txt",
+  preview: "preview",
+  choices: ["deny", "once"],
+  expires: Date.now() + 60000,
+});
+
+function fakeHostFactory() {
+  const state = {
+    reloads: 0,
+    themes: [] as string[],
+    visible: [] as boolean[],
+    exits: 0,
+    ipc: null as ((body: string) => void) | null,
+    loaded: null as (() => void) | null,
+  };
+  const host: ShowHost = {
+    onIpcMessage: (cb) => {
+      state.ipc = cb;
+    },
+    onLoadFinished: (cb) => {
+      state.loaded = cb;
+    },
+    reload: () => {
+      state.reloads += 1;
+    },
+    setTheme: (theme) => {
+      state.themes.push(theme);
+    },
+    setVisible: (visible) => {
+      state.visible.push(visible);
+    },
+    exit: () => {
+      state.exits += 1;
+    },
+  };
+  return {
+    state,
+    factory: async () => host,
+  };
+}
+
+const tick = () => new Promise((r) => setTimeout(r, 10));
+
+describe("resident WebView capability gate", () => {
+  it("requires Node 24+ and a visible Linux session", () => {
+    expect(guiCapable({ nodeVersion: "22.14.0", platform: "win32", env: {} })).toBe(false);
+    expect(guiCapable({ nodeVersion: "24.0.0", platform: "win32", env: {} })).toBe(true);
+    expect(guiCapable({ nodeVersion: "26.14.0", platform: "darwin", env: {} })).toBe(true);
+    expect(guiCapable({ nodeVersion: "26.14.0", platform: "linux", env: {} })).toBe(false);
+    expect(guiCapable({ nodeVersion: "26.14.0", platform: "linux", env: { DISPLAY: ":0" } })).toBe(
+      true,
+    );
+    expect(
+      guiCapable({
+        nodeVersion: "26.14.0",
+        platform: "linux",
+        env: { WAYLAND_DISPLAY: "wayland-0" },
+      }),
+    ).toBe(true);
+  });
+
+  it("throws from show() when incapable, so the notifier fails closed", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "ackit-wvshow-"));
+    try {
+      const show = createWebviewShow({ stateDir: dir, capable: false });
+      expect(() => show.show(item("a".repeat(48)))).toThrow(/visible desktop session/);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("chime PCM parity with the native helper", () => {
+  it("matches the native format and audible band", () => {
+    // The native `Validate` pins the default chime band; soft/single share
+    // the exact formula with quieter parameters (soft is softer by design).
+    const chime = buildChimePcm("chime");
+    expect(chime.length).toBe(7938);
+    const peak = chimePeak(chime);
+    expect(peak).toBeGreaterThanOrEqual(9000);
+    expect(peak).toBeLessThanOrEqual(18000);
+    // silent tail: the buffer ends after both tones decayed.
+    expect(chime[7937]).toBe(0);
+    for (const kind of ["soft", "single"] as const) {
+      const pcm = buildChimePcm(kind);
+      expect(pcm.length).toBe(7938);
+      const kindPeak = chimePeak(pcm);
+      expect(kindPeak).toBeGreaterThan(0);
+      expect(kindPeak).toBeLessThanOrEqual(peak);
+    }
+  });
+
+  it("is deterministic", () => {
+    expect(buildChimePcm("chime")).toEqual(buildChimePcm("chime"));
+  });
+});
+
+describe("page extras script", () => {
+  it("stays silent for off and oversized custom uploads", () => {
+    // The template always contains the player code paths; silence means the
+    // kind gate selects no player and no payload is embedded.
+    const off = buildPageExtras("off");
+    expect(off).toContain('var kind="off"');
+    expect(off).not.toContain("data:audio/wav;base64,QUJD");
+    const huge = "A".repeat(2 * 1024 * 1024);
+    const customHuge = buildPageExtras("custom", huge);
+    expect(customHuge).not.toContain(huge.slice(0, 64));
+    expect(customHuge).not.toContain(`data:audio/wav;base64,${huge.slice(0, 16)}`);
+  });
+
+  it("embeds bounded custom audio and the focused-window hotkey", () => {
+    const script = buildPageExtras("custom", "QUJD");
+    expect(script).toContain("data:audio/wav;base64,");
+    expect(script).toContain("QUJD");
+    expect(buildPageExtras("chime")).toContain("keydown");
+    expect(buildPageExtras("chime")).toContain("keyCode===13");
+  });
+});
+
+describe("presenter routing through a fake host", () => {
+  it("resolves the exact id+choice, ignores stale/foreign messages", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "ackit-wvshow-"));
+    try {
+      const { state, factory } = fakeHostFactory();
+      const show = createWebviewShow({ stateDir: dir, capable: true, hostFactory: factory });
+      const id = "b".repeat(48);
+      const { result } = show.show(item(id));
+      await tick();
+      await tick();
+      // Foreign id and malformed bodies are dropped, never resolve.
+      state.ipc?.(JSON.stringify({ id: "c".repeat(48), choice: "once" }));
+      state.ipc?.("garbage");
+      // Forged choice outside the offered set still parses (broker decides).
+      state.ipc?.(JSON.stringify({ id, choice: "once" }));
+      await expect(result).resolves.toBe("once");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("reloads only after the first commit and cancels fail-closed", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "ackit-wvshow-"));
+    try {
+      const { state, factory } = fakeHostFactory();
+      const show = createWebviewShow({ stateDir: dir, capable: true, hostFactory: factory });
+      const first = show.show(item("d".repeat(48)));
+      // Attach early: supersede rejects before the later assertion.
+      const firstOutcome = first.result.then(
+        () => "resolved",
+        (e) => (e instanceof Error ? e.message : String(e)),
+      );
+      await tick();
+      await tick();
+      expect(state.reloads).toBe(0);
+      state.loaded?.();
+      const second = show.show(item("e".repeat(48)));
+      await tick();
+      await tick();
+      expect(state.reloads).toBe(1);
+      second.cancel();
+      await expect(second.result).rejects.toThrow(/cancelled/);
+      // Cancelling renders idle (second reload); the superseded first show
+      // rejects and never resolves late.
+      expect(state.reloads).toBe(2);
+      await expect(firstOutcome).resolves.toMatch(/Superseded/);
+      show.stop();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("stop() ends presentation and tears the host down", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "ackit-wvshow-"));
+    try {
+      const { state, factory } = fakeHostFactory();
+      const show = createWebviewShow({ stateDir: dir, capable: true, hostFactory: factory });
+      const pending = show.show(item("f".repeat(48)));
+      await tick();
+      show.stop();
+      await expect(pending.result).rejects.toThrow();
+      expect(state.exits).toBe(1);
+      expect(() => show.show(item("0".repeat(48)))).toThrow(/closed/);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("resident default selection", () => {
+  it("prefers WebView and never touches native on success", async () => {
+    let nativeCalls = 0;
+    const show = resolveResidentShow({
+      webview: {
+        show: () => ({ result: Promise.resolve("once" as const), cancel: () => {} }),
+      },
+      native: (() => {
+        nativeCalls += 1;
+        throw new Error("must not run");
+      }) as never,
+    });
+    await expect(show(item("a".repeat(48))).result).resolves.toBe("once");
+    expect(nativeCalls).toBe(0);
+  });
+
+  it("falls back to native only on synchronous WebView failure", async () => {
+    const show = resolveResidentShow({
+      webview: {
+        show: () => {
+          throw new Error("no GUI session");
+        },
+      },
+      native: (() => ({
+        result: Promise.resolve("deny" as const),
+        cancel: () => {},
+      })) as never,
+    });
+    await expect(show(item("b".repeat(48))).result).resolves.toBe("deny");
+  });
+
+  it("never falls back on async rejection (already fail-closed)", async () => {
+    let nativeCalls = 0;
+    const show = resolveResidentShow({
+      webview: {
+        show: () => ({ result: Promise.reject(new Error("expired")), cancel: () => {} }),
+      },
+      native: (() => {
+        nativeCalls += 1;
+        return { result: Promise.resolve("once" as const), cancel: () => {} };
+      }) as never,
+    });
+    await expect(show(item("c".repeat(48))).result).rejects.toThrow(/expired/);
+    expect(nativeCalls).toBe(0);
+  });
+});

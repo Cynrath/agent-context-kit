@@ -132,6 +132,7 @@ import {
 } from "./update-state.js";
 import { deleteSealed, hasSealed, loadSealed, saveSealed, sealedIdentity } from "./vault.js";
 import { createWebPanel, PanelFault, type WebPanel } from "./web-panel.js";
+import { createWebviewShow, resolveResidentShow } from "./webview-show.js";
 import { canonicalWorkspaceDir, insideRoots } from "./workspace-prefs.js";
 
 export type DesktopPaths = {
@@ -902,16 +903,29 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
   });
   scheduler.start();
   const nativeShow = options.show ?? (await import("./native-approval.js")).showNativeApproval;
+  // WebView is the default presenter; the window is shared, lazy, and owned
+  // by this resident. The native helper stays only as the fallback while
+  // GUI capability is missing (Node <24, headless session, init failure) and
+  // is removed entirely once parity acceptance lands. No second broker
+  // handle is ever claimed: decisions flow through `decideById` below.
+  const webviewShow = createWebviewShow({
+    stateDir: p.stateDir,
+    report: (message) => {
+      trayMessage = { id: randomBytes(8).toString("hex"), text: message.slice(0, 120) };
+    },
+  });
   const show: typeof nativeShow = (item, opts) => {
     const prefs = loadUiPrefs(p.stateDir);
     const custom = prefs.approvalSound === "custom" ? loadCustomSound(p.stateDir) : null;
-    return nativeShow(item, {
+    const wired = {
       ...opts,
       theme: prefs.theme,
       sound:
         prefs.approvalSound === "custom" && !custom ? "chime" : (prefs.approvalSound ?? "chime"),
       ...(custom ? { soundData: custom.wave.toString("base64") } : {}),
-    });
+    };
+    const base = options.show ?? resolveResidentShow({ webview: webviewShow, native: nativeShow });
+    return base(item, wired);
   };
   const openSettings = options.launchSettings ?? launchSettingsForm;
   // The single native settings form is owned by this resident: the same
@@ -1601,6 +1615,7 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
           await unlink(p.pausedFile).catch(() => {});
           startHeartbeat();
           startLegacy();
+          webviewShow.setVisible(true);
           await touch();
           return;
         case "stop": {
@@ -1611,6 +1626,7 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
           canRestart = true;
           stopHeartbeat();
           stopLegacy();
+          webviewShow.setVisible(false);
           try {
             const items = await pending(handle).catch(() => []);
             for (const item of items) {
@@ -1629,6 +1645,7 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
           producerRunning = false;
           stopHeartbeat();
           stopLegacy();
+          webviewShow.setVisible(false);
           // A restart is a stop followed by a start: in-flight approvals
           // must not survive it. Cancel them first so no stale consent can
           // be decided against the fresh session (fail-closed, like stop).
@@ -2020,6 +2037,11 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
       stopHeartbeat();
       notifier.stop();
       stopLegacy();
+      try {
+        webviewShow.stop();
+      } catch {
+        // Owned window teardown is best-effort; the broker sweep below is authoritative.
+      }
       // Never orphan the owned settings window: close it before the broker
       // goes away so Save cannot race against a dead consent path.
       const ownedForm = settingsActive.current;
