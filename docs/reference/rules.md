@@ -35,13 +35,44 @@ the line immediately above it.
 app_password = redacted-sample-value
 ```
 
-The matcher reads `#` comments in dotenv files, `//` and `/* … */`
-comments in JavaScript, TypeScript and JSONC, and standalone HTML comments
-outside Markdown code fences. Multiple IDs must be comma-separated. Markers
-in unsupported formats and quoted data do not grant suppression. Invalid,
-unknown and unused eligible comments emit distinct diagnostics. Move older
-directives to a supported comment and add a reason if needed, or use a scoped
-policy suppression with reason and expiry.
+Only real comment tokens count: markers inside strings, regex literals, or
+fenced code never suppress — the finding stays active.
+
+| Family | Extensions | Comment tokens | Notes |
+|---|---|---|---|
+| JS/TS/JSONC | `js`, `jsx`, `ts`, `tsx`, `mjs`, `cjs`, `mts`, `cts`, `jsonc` | `//`, `/* */` | token-based (`js-tokens`); string/regex masquerade stays active |
+| C-style | `c`, `cc`, `cpp`, `cs`, `css`, `dart`, `go`, `h`, `hpp`, `java`, `kt`, `kts`, `less`, `php`, `rs`, `scala`, `scss`, `swift` | `//`, `/* */` (`#` also on `php`) | quote-tracked line and block comments |
+| Hash | `py`, `pyi`, `rb`, `sh`, `bash`, `zsh`, `ps1`, `psm1`, `psd1`, `toml`, `ini`, `cfg`, `yaml`, `yml`, `dockerfile`, `Dockerfile` | `#`; `<# #>` on PowerShell | `#` inside quotes is data; Python triple-quoted strings are strings, markers inside stay active |
+| dotenv | `.env`, `.env.*` | `#` | quote-aware; `#` inside quotes is data |
+| SQL | `sql` | `--`, `/* */` | line and block comments |
+| HTML | `html`, `htm`, `xml`, `xhtml`, `svg`, `vue`, `svelte`, `astro` | `<!-- -->` | single-line standalone comments; embedded script/style markers work when written as HTML comments |
+| Markdown | `md`, `mdx` | `<!-- -->` | fence-aware; markers inside fenced blocks ignored |
+| Strict JSON + unknown formats | `json`, `rst`, anything unlisted | — | NOT supported: marker yields `SCAN-SUPPRESSION-UNSUPPORTED`, finding stays active (fail-closed) |
+
+Contract (unchanged): exact rule IDs plus a reason; directive on the
+finding's line or the line directly above; multiple IDs comma-separated.
+ACKIT099 is non-suppressible — every applied directive emits an ACKIT099
+audit advisory. Invalid, unknown, unsupported, and unused markers emit
+distinct `SCAN-SUPPRESSION-*` diagnostics and never silence a finding. Move
+older directives to a supported comment and add a reason if needed, or use a
+scoped policy suppression with reason and expiry.
+
+Precision notes: ACKIT003 fires on quoted and unquoted credential-shaped
+assignments but excludes non-literal sources (`env`/`config`/`store`,
+`random`/`fromhex`, member/call/index expressions); a bare `user` key alone
+is not a finding; ACKIT004 connection-string detection is unchanged.
+ACKIT005 is advisory-only on 32+ character high-entropy value-positioned
+literals, with or without a trailing `;`, across formats; bare identifiers
+and slash/dash/underscore/`+`/`=`-joined word runs stay silent (their
+segments are letters/digits/version-like only — real encoded secrets mix
+letters and digits inside a segment or carry `+`/`=` structure), there is
+no blanket GUID/test allowlist, and uncertain matches stay advisory.
+Passphrase-style joins remain ACKIT003's job on assignment lines.
+
+Parity: CLI, JSON, SARIF, Markdown, HTML, SDK, MCP, Action, VSIX Problems,
+and readiness share `groupScanFindings`; SARIF `classification` is bound to
+the same authority; cache, baseline, and CI identity (fingerprints) are
+unchanged by suppression.
 
 Applied directives keep the original finding and fingerprint with
 `suppressed: true`. Each application emits a non-suppressible ACKIT099

@@ -3,6 +3,7 @@
 - `chatgpt-local-mcp` `control/` broker/runtime/tray/shortcut/vault/locale/
   update helpers — MIT, Copyright (c) 2024-2025 Eduard Ruzga and Desktop
   Commander Contributors. See `LICENSE` in this package.
+<!-- ackit-ignore:ACKIT005 reviewed upstream revision pin, not a credential -->
 - Reviewed revision: `c399fd38b19b280acf375387ec8448e648e650a3`.
 - Hosted transport, provider credentials, network launchers, telemetry and
   unrelated widgets are excluded per ADR-0036.

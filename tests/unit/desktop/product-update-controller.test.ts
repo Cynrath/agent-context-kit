@@ -85,7 +85,10 @@ describe("product-update controller (one lock, journaled, fail-closed)", () => {
     dir = await mkdtemp(path.join(tmpdir(), "ackit-ctrl-"));
   });
   afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
+    // Windows file locking (pending handles under parallel load) can race
+    // teardown with ENOTEMPTY; bounded retries per repo precedent
+    // (tests/e2e/core-product-test.test.ts, settings-ui.test.ts).
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it("resolves a stable candidate from release metadata", async () => {

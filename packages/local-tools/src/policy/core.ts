@@ -3,6 +3,7 @@
  *
  * Ported from reviewed `chatgpt-local-mcp` `mcp/src/policy/core.ts`
  * (MIT, Eduard Ruzga and Desktop Commander Contributors; see LICENSE).
+ * ackit-ignore:ACKIT005 reviewed upstream revision pin, not a credential
  * Reviewed revision: c399fd38b19b280acf375387ec8448e648e650a3.
  *
  * Deliberate ACKit differences (ADR-0036):

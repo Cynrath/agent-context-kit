@@ -1,7 +1,7 @@
 ---
 id: "TASK-0141"
 title: "Cross-platform Desktop WebViewJS approval UI replacing C# helpers"
-status: active
+status: blocked
 schemaVersion: 2
 dependencies:
   - TASK-0135
@@ -238,3 +238,5 @@ Round-27 honesty correction 2026-12-04 (HEAD `511cdd8`, read-only review, no sou
 - "Without C#" claim is INACCURATE as written: `packages/desktop/src/global-hotkey.ts:48-78` compiles inline C# at runtime (`Add-Type -TypeDefinition $cs -Language CSharp`, `RegisterHotKey` P/Invoke) and `packages/desktop/src/vault.ts:54-72` uses `Add-Type` for `ProtectedData`. True facts: no `.cs` source files, no build-step compiler, no shipped binary — but runtime C# compilation REMAINS via in-box PowerShell. Task/notes calling this "without C#" must read "no C# source/build artifact; narrow runtime Add-Type adapter retained". Goal §4 ("no runtime C# compilation") is NOT met by this adapter; keeping it needs explicit user acceptance as a documented narrow Windows OS adapter (same class as tray/autostart/vault adapters), otherwise the global-chord feature must be removed and the window bring-to-front + in-page hint stays the only path.
 - Digest gap: broker request carries `opHash/root` (`webview-approval.ts:338-346`) but `decide` re-validates id+nonce+choice+expiry, NOT the digest — record as "digest transported, not enforced" until closed.
 - Status honesty: AC-002/003/005/006/007 source-complete (suites/smokes/gates green per Round-24/25); AC-001/004/008 need real interactive user acceptance + platform matrix + push/exact-head CI. All 8 boxes stay `[ ]` until then — no false complete.
+
+Round-28 lifecycle 2026-12-04: status active -> blocked (canonical single-active release). Blocker = external user acceptance pending (AC-001/004/008 interactive GUI + hotkey-adapter decision + bulk push/CI auth per Round-09). Source-complete work preserved, no completion claimed. Frees slot for independent TASK-0142 without dependency.

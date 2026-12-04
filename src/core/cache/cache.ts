@@ -7,7 +7,13 @@ import type { RepositoryRoot } from "../filesystem/root.js";
 import type { ScanDiagnostic } from "../scanner/types.js";
 
 export const CACHE_DIR_RELATIVE = ".ackit/cache/scan";
-export const RULE_SCHEMA_VERSION = 2;
+// Bumped 2 -> 5 for TASK-0142: ACKIT003 RHS nonliteral guard + ACKIT005
+// value-positioned entropy scan + prose-shape guard (word joins, bare
+// identifiers, `+`/`=`-joined words) changed finding semantics; old cached
+// findings must not be trusted under the new rules. Any future change to
+// rule evaluate() semantics must bump this again: the cache key binds file
+// content, not rule source, so stale entries would otherwise survive.
+export const RULE_SCHEMA_VERSION = 5;
 
 export interface CacheEntry {
   key: string;
