@@ -125,3 +125,9 @@ Round-07 parity inventory 2026-12-04 (HEAD `5de1e75`, read-only):
 Round-08 residual verification 2026-12-04 (HEAD `230bbe9`, read-only):
 - `--force` config propagation holds on this tree: `task.ts:284` loads config with `base.config`; `checkpoint.ts:219-222` and `verification.ts:157-160` forward `configPath: base.config` to `enforceAckitBoundary` (`policy-boundary.ts:19-32`) — TASK-0140 Fix 5 intact, no new force bypass.
 - Docs7 wiring files present (no validation run, no admin action): `context7.json` (1725 B), `docs/docs.json` (1826 B), `docs/guides/context7-docs7.md` (5107 B); production claim/redirect still gated on release + verified prod URL.
+
+Round-09 single acceptance bundle 2026-12-04 (HEAD `60993e6`; exact commands from real `--help`/manifest, nothing invented):
+1. `npm install -g @cynrath/agent-context-kit` (normal path; program runs from the real npm global root, state stays OS-side) + `ackit --version` + `ackit doctor` + `ackit task doctor` + `ackit scan --ci`.
+2. Visible-session GUI POC (user runs, agent observes): real approval window → one approve + one deny + close/timeout fail-closed + single popup/sound + tray/shortcut capability note per OS (Win/Linux/macOS); headless stays fail-closed (`never auto-approves` already unit-proven).
+3. V3/final docs: 6-format create/read/edit through the installed MCP (no fixture overwrite) + real MS Office opens + PDF render + visual sign-off (25/25 prior verification is NOT user acceptance).
+4. One bulk `git push` of `feat/unified-local-toolkit` (user-authorized) → exact-head PR CI + Dogfood observed green (no polling loops) → PR #47 ready → squash merge per `protect-master` linear history (no force/history rewrite) → tag-triggered release chain (manual Marketplace gate → npm OIDC → GitHub Release), old local MCP retirement only with separate rollback-backed approval.
