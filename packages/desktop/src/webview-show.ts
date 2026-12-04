@@ -25,12 +25,7 @@
  *   stay GUI-free and headless-safe.
  */
 
-import {
-  type ApprovalChoice,
-  type ApprovalItem,
-  type ApprovalUi,
-  approvalUiStrings,
-} from "./native-approval.js";
+import type { ApprovalChoice, ApprovalItem, ApprovalUi } from "./native-approval.js";
 import type { ApprovalSound } from "./ui-prefs.js";
 import {
   APPROVAL_PROTOCOL,
@@ -40,9 +35,18 @@ import {
   loadWebview,
   makeNavigationHandler,
   parseIpcDecision,
-  renderApprovalHtml,
+  renderApprovalDocument,
   renderIdleHtml,
   setCurrentHtml,
+} from "./webview-approval.js";
+
+// Re-exported so existing importers keep working: the builders now live in
+// webview-approval.js next to renderApprovalHtml (single construction site).
+export {
+  buildChimePcm,
+  buildPageExtras,
+  chimePeak,
+  renderApprovalDocument,
 } from "./webview-approval.js";
 
 /** Sound kinds mirror the native helper (`Approval.cs` chime switch). */
@@ -85,120 +89,13 @@ export function guiCapable(
   return true;
 }
 
-/**
- * Exact chime PCM, ported sample-for-sample from `native/Approval.cs`
- * (`ApprovalChime.Create`): 22050 Hz mono 16-bit, 7938 samples (~0.36 s),
- * two-note (C5 523.251 Hz / 0.24 s + E5 659.255 Hz / 0.27 s, second offset
- * 0.085 s), 18 ms sine attack, quadratic decay, 4.5% second harmonic,
- * 0.34 gain (0.19 for `soft`). `single` plays only the first tone.
- * No audio assets, no system sounds, no network.
- */
-export function buildChimePcm(kind: "chime" | "soft" | "single"): Int16Array {
-  const rate = 22050;
-  const count = 7938;
-  const out = new Int16Array(count);
-  const firstHz = kind === "soft" ? 440 : 523.251;
-  const secondHz = kind === "soft" ? 554.365 : 659.255;
-  const gain = kind === "soft" ? 0.19 : 0.34;
-  const tone = (t: number, hz: number, duration: number): number => {
-    if (t < 0 || t >= duration) return 0;
-    const attack = Math.sin(Math.min(1, t / 0.018) * (Math.PI / 2));
-    const envelope = attack * (1 - t / duration) ** 2;
-    return envelope * (Math.sin(2 * Math.PI * hz * t) + 0.045 * Math.sin(4 * Math.PI * hz * t));
-  };
-  for (let i = 0; i < count; i++) {
-    const t = i / rate;
-    const first = tone(t, firstHz, 0.24);
-    const second = kind === "single" ? 0 : tone(t - 0.085, secondHz, 0.27);
-    out[i] = Math.round(32767 * gain * (first + second));
-  }
-  return out;
-}
-
-/** Peak sample of a PCM buffer (mirrors the native `Validate` audible band). */
-export function chimePeak(pcm: Int16Array): number {
-  let peak = 0;
-  for (const s of pcm) {
-    const a = Math.abs(s);
-    if (a > peak) peak = a;
-  }
-  return peak;
-}
-
-const MAX_CUSTOM_SOUND_BYTES = 1048576;
-
-/**
- * Page extras script: exact-math chime playback + focused-window hotkey.
- * - `chime`/`soft`/`single`: PCM computed in-page with the same constants
- *   and played once through WebAudio (offline math, no assets).
- * - `custom`: base64 wave (≤1 MB, same bound as the native helper) played
- *   through an Audio element; oversize/invalid stays silent (fail-closed).
- * - `off`: no audio. Everything is wrapped so a blocked autoplay policy or
- *   a missing WebAudio implementation can never break the decision path.
- * - Hotkey `Ctrl+Alt+Enter` posts the `once` choice when offered (focused
- *   window only — there is no OS-global registration from a WebView; the
- *   native helper's global hotkey has no equivalent here, recorded as an
- *   explicit capability note, never a silent grant: Enter alone never acts).
- */
-export function buildPageExtras(sound: ShowSound, soundDataB64?: string): string {
-  const safeKind = sound === "custom" ? "custom" : sound;
-  const encoded =
-    typeof soundDataB64 === "string" && soundDataB64.length <= (MAX_CUSTOM_SOUND_BYTES * 4) / 3
-      ? JSON.stringify(soundDataB64)
-      : "null";
-  return `(function(){try{
-var req=JSON.parse(document.getElementById("req").textContent);
-var kind=${JSON.stringify(safeKind)};
-if(kind==="chime"||kind==="soft"||kind==="single"){
-  try{
-    var rate=22050,count=7938;
-    var AC=window.AudioContext||window.webkitAudioContext;
-    if(AC){
-      var ctx=new AC({sampleRate:rate});
-      var buf=ctx.createBuffer(1,count,rate);
-      var d=buf.getChannelData(0);
-      var fHz=kind==="soft"?440:523.251, sHz=kind==="soft"?554.365:659.255;
-      var gain=kind==="soft"?0.19:0.34;
-      var tone=function(t,hz,dur){
-        if(t<0||t>=dur)return 0;
-        var attack=Math.sin(Math.min(1,t/0.018)*(Math.PI/2));
-        return attack*Math.pow(1-t/dur,2)*(Math.sin(2*Math.PI*hz*t)+0.045*Math.sin(4*Math.PI*hz*t));
-      };
-      for(var i=0;i<count;i++){
-        var t=i/rate;
-        var s=tone(t,fHz,0.24)+(kind==="single"?0:tone(t-0.085,sHz,0.27));
-        d[i]=gain*s;
-      }
-      var src=ctx.createBufferSource();src.buffer=buf;src.connect(ctx.destination);
-      if(ctx.state==="suspended"&&ctx.resume)ctx.resume();
-      src.start();
-    }
-  }catch(e){}
-}else if(kind==="custom"){
-  try{
-    var b64=${encoded};
-    if(b64){var a=new Audio("data:audio/wav;base64,"+b64);var p=a.play();if(p&&p.catch)p.catch(function(){});}
-  }catch(e){}
-}
-if(req&&req.choices&&req.choices.indexOf("once")!==-1){
-  document.addEventListener("keydown",function(ev){
-    if(ev.ctrlKey&&ev.altKey&&(ev.key==="Enter"||ev.keyCode===13)){
-      try{
-        var btn=document.querySelector('#choices button[data-choice="once"]');
-        if(btn&&!btn.disabled)btn.click();
-      }catch(e){}
-    }
-  });
-}
-}catch(e){}})();`;
-}
-
 /** Minimal host surface the presenter drives; the real factory adapts the native view. */
 export type ShowHost = {
   onIpcMessage(cb: (body: string) => void): void;
   onLoadFinished(cb: () => void): void;
   reload(): void;
   bringToFront(): void;
+  focusPage(): void;
   setTheme(theme: "System" | "Light" | "Dark"): void;
   setVisible(visible: boolean): void;
   exit(): void;
@@ -286,6 +183,16 @@ async function createRealHost(opts: { report: (line: string) => void }): Promise
         retained.win.setAlwaysOnTop(true);
       } catch {
         // Compositors (notably Wayland) may drop topmost; never fatal.
+      }
+    },
+    focusPage: () => {
+      try {
+        // Page-level keyboard focus: win.focus() lands on the window, but
+        // key events need the webview content focused for the in-page
+        // Ctrl+Alt+Enter handler to fire.
+        view.focus();
+      } catch (error) {
+        report(`Approval page focus failed: ${error instanceof Error ? error.message : error}`);
       }
     },
     setTheme: (theme) => {
@@ -457,33 +364,30 @@ export function createWebviewShow(options: {
       };
       activeId = item.id;
       activeChoices = [...(item.choices as string[])];
-      const strings = approvalUiStrings(opts.ui);
-      const hintText = strings["Ctrl + Alt + Enter: Bir kez izin ver"] ?? "Ctrl + Alt + Enter";
-      const hotkeyHint = (item.choices as string[]).includes("once")
-        ? `<p id="hotkey">${hintText.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</p>`
-        : "";
       void (async () => {
         try {
           const h = await ensureHost();
           if (settled || closed) return;
-          const doc = renderApprovalHtml({
-            id: item.id,
-            action: item.action,
-            target: item.target,
-            preview: item.preview ?? "",
-            choices: item.choices,
-            expires: item.expires,
-          });
-          const extras = buildPageExtras(opts.sound ?? "chime", opts.soundData);
           setCurrentHtml(
-            doc.replace("</body>", `<div>${hotkeyHint}</div><script>${extras}</script></body>`),
+            renderApprovalDocument(
+              {
+                id: item.id,
+                action: item.action,
+                target: item.target,
+                preview: item.preview ?? "",
+                choices: item.choices,
+                expires: item.expires,
+              },
+              { sound: opts.sound ?? "chime", soundData: opts.soundData, ui: opts.ui },
+            ),
           );
           if (committed) h.reload();
           // Pending navigation serves the latest document when nothing has
           // committed yet (same pre-commit rule as runWebviewApprovalLoop).
-          // Every new request surfaces the window: topmost + focused, so the
-          // focused-window hotkey is one click away at most.
+          // Every new request surfaces the window: topmost + window focus +
+          // page focus, so the focused-window hotkey is one click away.
           h.bringToFront();
+          h.focusPage();
           const theme = opts.theme;
           if (theme === "Light" || theme === "Dark" || theme === "System") {
             h.setTheme(theme);

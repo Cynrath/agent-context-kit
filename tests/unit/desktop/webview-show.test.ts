@@ -27,6 +27,7 @@ function fakeHostFactory() {
   const state = {
     reloads: 0,
     fronts: 0,
+    pageFocus: 0,
     themes: [] as string[],
     visible: [] as boolean[],
     exits: 0,
@@ -45,6 +46,9 @@ function fakeHostFactory() {
     },
     bringToFront: () => {
       state.fronts += 1;
+    },
+    focusPage: () => {
+      state.pageFocus += 1;
     },
     setTheme: (theme) => {
       state.themes.push(theme);
@@ -180,8 +184,10 @@ describe("presenter routing through a fake host", () => {
       await tick();
       await tick();
       expect(state.reloads).toBe(1);
-      // Every new request surfaces the window (topmost + focused).
+      // Every new request surfaces the window and focuses the page, so the
+      // in-page hotkey works without a prior click.
       expect(state.fronts).toBe(2);
+      expect(state.pageFocus).toBe(2);
       second.cancel();
       await expect(second.result).rejects.toThrow(/cancelled/);
       // Cancelling renders idle (second reload); the superseded first show

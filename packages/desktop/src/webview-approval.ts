@@ -36,7 +36,7 @@ import {
   requestApproval,
 } from "./broker.js";
 import { systemUi } from "./locale.js";
-import { type ApprovalChoice, approvalUiStrings } from "./native-approval.js";
+import { type ApprovalChoice, type ApprovalUi, approvalUiStrings } from "./native-approval.js";
 
 const ID_PATTERN = /^[a-f0-9]{48}$/;
 const MAX_CHOICE_LEN = 32;
@@ -101,6 +101,148 @@ export function choiceLabel(choice: ApprovalChoice): string {
   const strings = approvalUiStrings();
   const tr = CHOICE_TR[choice];
   return strings[tr] ?? tr;
+}
+
+/** Sound kinds for the page chime (mirrors the retired native helper). */
+export type ApprovalSound = "chime" | "soft" | "single" | "off" | "custom";
+
+/**
+ * Exact chime PCM, ported sample-for-sample from the retired
+ * `native/Approval.cs` (`ApprovalChime.Create`): 22050 Hz mono 16-bit, 7938
+ * samples (~0.36 s), two-note (C5 523.251 Hz / 0.24 s + E5 659.255 Hz /
+ * 0.27 s, second offset 0.085 s), 18 ms sine attack, quadratic decay, 4.5%
+ * second harmonic, 0.34 gain (0.19 for `soft`). `single` plays only the
+ * first tone. No audio assets, no system sounds, no network.
+ */
+export function buildChimePcm(kind: "chime" | "soft" | "single"): Int16Array {
+  const rate = 22050;
+  const count = 7938;
+  const out = new Int16Array(count);
+  const firstHz = kind === "soft" ? 440 : 523.251;
+  const secondHz = kind === "soft" ? 554.365 : 659.255;
+  const gain = kind === "soft" ? 0.19 : 0.34;
+  const tone = (t: number, hz: number, duration: number): number => {
+    if (t < 0 || t >= duration) return 0;
+    const attack = Math.sin(Math.min(1, t / 0.018) * (Math.PI / 2));
+    const envelope = attack * (1 - t / duration) ** 2;
+    return envelope * (Math.sin(2 * Math.PI * hz * t) + 0.045 * Math.sin(4 * Math.PI * hz * t));
+  };
+  for (let i = 0; i < count; i++) {
+    const t = i / rate;
+    const first = tone(t, firstHz, 0.24);
+    const second = kind === "single" ? 0 : tone(t - 0.085, secondHz, 0.27);
+    out[i] = Math.round(32767 * gain * (first + second));
+  }
+  return out;
+}
+
+/** Peak sample of a PCM buffer (mirrors the native `Validate` audible band). */
+export function chimePeak(pcm: Int16Array): number {
+  let peak = 0;
+  for (const s of pcm) {
+    const a = Math.abs(s);
+    if (a > peak) peak = a;
+  }
+  return peak;
+}
+
+const MAX_CUSTOM_SOUND_BYTES = 1048576;
+
+/**
+ * Page extras script: exact-math chime playback + focused-window hotkey.
+ * - `chime`/`soft`/`single`: PCM computed in-page with the same constants
+ *   and played once through WebAudio (offline math, no assets).
+ * - `custom`: base64 wave (≤1 MB) played through an Audio element;
+ *   oversize/invalid stays silent (fail-closed).
+ * - `off`: no audio. Everything is wrapped so a blocked autoplay policy or
+ *   a missing WebAudio implementation can never break the decision path.
+ * - Hotkey `Ctrl+Alt+Enter` posts the `once` choice when offered (focused
+ *   window only — there is no OS-global registration from a WebView;
+ *   Enter alone never acts).
+ * - Sets `window.__ackitExtrasReady` (and `window.__ackitHotkeyArmed` when
+ *   the hotkey listener is registered) so field diagnosis can verify the
+ *   script actually ran.
+ */
+export function buildPageExtras(sound: ApprovalSound, soundDataB64?: string): string {
+  const safeKind = sound === "custom" ? "custom" : sound;
+  const encoded =
+    typeof soundDataB64 === "string" && soundDataB64.length <= (MAX_CUSTOM_SOUND_BYTES * 4) / 3
+      ? JSON.stringify(soundDataB64)
+      : "null";
+  return `(function(){try{
+var req=JSON.parse(document.getElementById("req").textContent);
+try{window.__ackitExtrasReady=true;}catch(e){}
+var kind=${JSON.stringify(safeKind)};
+if(kind==="chime"||kind==="soft"||kind==="single"){
+  try{
+    var rate=22050,count=7938;
+    var AC=window.AudioContext||window.webkitAudioContext;
+    if(AC){
+      var ctx=new AC({sampleRate:rate});
+      var buf=ctx.createBuffer(1,count,rate);
+      var d=buf.getChannelData(0);
+      var fHz=kind==="soft"?440:523.251, sHz=kind==="soft"?554.365:659.255;
+      var gain=kind==="soft"?0.19:0.34;
+      var tone=function(t,hz,dur){
+        if(t<0||t>=dur)return 0;
+        var attack=Math.sin(Math.min(1,t/0.018)*(Math.PI/2));
+        return attack*Math.pow(1-t/dur,2)*(Math.sin(2*Math.PI*hz*t)+0.045*Math.sin(4*Math.PI*hz*t));
+      };
+      for(var i=0;i<count;i++){
+        var t=i/rate;
+        var s=tone(t,fHz,0.24)+(kind==="single"?0:tone(t-0.085,sHz,0.27));
+        d[i]=gain*s;
+      }
+      var src=ctx.createBufferSource();src.buffer=buf;src.connect(ctx.destination);
+      if(ctx.state==="suspended"&&ctx.resume)ctx.resume();
+      src.start();
+    }
+  }catch(e){}
+}else if(kind==="custom"){
+  try{
+    var b64=${encoded};
+    if(b64){var a=new Audio("data:audio/wav;base64,"+b64);var p=a.play();if(p&&p.catch)p.catch(function(){});}
+  }catch(e){}
+}
+if(req&&req.choices&&req.choices.indexOf("once")!==-1){
+  document.addEventListener("keydown",function(ev){
+    if(ev.ctrlKey&&ev.altKey&&(ev.key==="Enter"||ev.keyCode===13)){
+      try{
+        var btn=document.querySelector('#choices button[data-choice="once"]');
+        if(btn&&!btn.disabled)btn.click();
+      }catch(e){}
+    }
+  });
+  try{window.__ackitHotkeyArmed=true;}catch(e){}
+}
+}catch(e){}})();`;
+}
+
+/**
+ * Full approval document: `renderApprovalHtml` plus the in-page extras
+ * (chime/hotkey, both inert without user interaction) and the hotkey hint
+ * line when `once` is offered. The single construction site for every
+ * presenter (resident loop, demo loop) so behavior can never drift between
+ * entry points.
+ */
+export function renderApprovalDocument(
+  view: ApprovalView,
+  opts: { hotkey?: boolean; sound?: ApprovalSound; soundData?: string; ui?: ApprovalUi } = {},
+): string {
+  const doc = renderApprovalHtml(view);
+  const hint =
+    opts.hotkey === false
+      ? ""
+      : (view.choices as string[]).includes("once")
+        ? (() => {
+            const strings = approvalUiStrings(opts.ui);
+            const text = strings["Ctrl + Alt + Enter: Bir kez izin ver"] ?? "Ctrl + Alt + Enter";
+            const safe = text.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+            return `<div><p id="hotkey">${safe}</p></div>`;
+          })()
+        : "";
+  const extras = buildPageExtras(opts.sound ?? "chime", opts.soundData);
+  return doc.replace("</body>", `${hint}<script>${extras}</script></body>`);
 }
 
 /** Full local HTML document for one approval request (no external refs). */
@@ -546,6 +688,7 @@ export async function runWebviewApprovalLoop(options: {
   const view = win.createWebview({
     url: APPROVAL_URL,
     incognito: true,
+    autoplay: true,
     navigationHandler: makeNavigationHandler(report),
     newWindowHandler: () => false,
   });
@@ -610,8 +753,8 @@ export async function runWebviewApprovalLoop(options: {
       report(`Approval window render failed: ${error instanceof Error ? error.message : error}`);
     }
     // Surface the window only for real requests, never for the idle
-    // document: topmost + focused, so the focused-window hotkey
-    // (Ctrl+Alt+Enter) is one click away at most.
+    // document: topmost + window focus + page focus, so the focused-window
+    // hotkey (Ctrl+Alt+Enter) works without a prior click.
     if (!surface) return;
     try {
       retained.win.show();
@@ -622,6 +765,11 @@ export async function runWebviewApprovalLoop(options: {
       retained.win.focus();
     } catch (error) {
       report(`Approval window focus failed: ${error instanceof Error ? error.message : error}`);
+    }
+    try {
+      retained.view.focus();
+    } catch (error) {
+      report(`Approval page focus failed: ${error instanceof Error ? error.message : error}`);
     }
     try {
       retained.win.setAlwaysOnTop(true);
@@ -661,14 +809,17 @@ export async function runWebviewApprovalLoop(options: {
       return;
     }
     render(
-      renderApprovalHtml({
-        id: current.id,
-        action: current.action,
-        target: current.target,
-        preview: current.preview,
-        choices: current.choices,
-        expires: current.expires,
-      }),
+      renderApprovalDocument(
+        {
+          id: current.id,
+          action: current.action,
+          target: current.target,
+          preview: current.preview,
+          choices: current.choices,
+          expires: current.expires,
+        },
+        { sound: "chime" },
+      ),
       true,
     );
   };
