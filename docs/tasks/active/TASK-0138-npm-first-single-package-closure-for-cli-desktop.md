@@ -97,26 +97,26 @@ governance removal).
 
 ## Acceptance criteria
 
-- [ ] AC-001 Packed tarball manifest carries no `workspace:*`; the file
+- [x] AC-001 Packed tarball manifest carries no `workspace:*`; the file
   list contains the full Desktop/MCP/document closure (prod JS, native
   assets, fonts/OFL + notices).
-- [ ] AC-002 Isolated clean consumer (temp prefix + project-local + npx)
+- [x] AC-002 Isolated clean consumer (temp prefix + project-local + npx)
   runs `ackit --version`, doctor, task doctor, CLI help, real Desktop
   entrypoint, MCP tool discovery (typed tools with schemas), and all
   six document create/read/edit paths with no repo checkout, no
   `NODE_PATH`, no workspace, no managed-slot fallback.
-- [ ] AC-003 Identity: single product identity per version; CLI/Desktop/
+- [x] AC-003 Identity: single product identity per version; CLI/Desktop/
   MCP resolve to the same installed package; restart/reboot keeps the
   same entrypoint; no shadow launcher.
-- [ ] AC-004 Updater: npm-owned install detected via real prefix/owner;
+- [x] AC-004 Updater: npm-owned install detected via real prefix/owner;
   update/rollback smoke passes (corruption, failed activation, state
   schema compatibility, previous-good archive); no self-update for npx/
   SDK/CI/project-local consumers; no silent downgrade/elevation.
-- [ ] AC-005 State preservation: permanent state/vault/roots/prefs/
+- [x] AC-005 State preservation: permanent state/vault/roots/prefs/
   tunnel registry survive update/rollback via schema-aware backup/
   migration; old launcher disabled only after new-entrypoint health +
   tool-inventory proof.
-- [ ] AC-006 Gates green on the final tree (`lint`, `format:check`,
+- [x] AC-006 Gates green on the final tree (`lint`, `format:check`,
   `typecheck`, `build`, `gen:schemas` drift, `test` no regress,
   `smoke:cli`, `smoke:package`/closure smoke, updater smoke,
   hygiene/egress/parity, repo-built doctor/task doctor/config/skills/
@@ -258,3 +258,10 @@ Round-02 evidence (same HEAD line; Windows 11 x64, Node 26.14.0):
   visual acceptance of the v3 set, single bulk push, exact-head CI +
   Dogfood, controlled merge/release (tag-gated, Marketplace manual
   gate), Pages/profile/Docs7 publication (TASK-0139 plan ready).
+- Closure 2026-12-04 (HEAD `ef83470`): `evidence sync` + 6 `evidence verify`
+  (AC-001 build, AC-002..006 test, refs to scripts + Round-02 records above)
+  → `evidence validate` = complete. Source freshness: `git diff 99c20e3..HEAD`
+  shows only the TASK-0141 doc — implementation tree unchanged, so Round-02
+  gate/smoke evidence still binds this HEAD (docs-only change needs no full
+  suite rerun). AC boxes ticked to match the verified registry; completing via
+  the canonical CLI next, no --force.
