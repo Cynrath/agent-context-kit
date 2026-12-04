@@ -185,6 +185,33 @@ describe("ackit desktop broker (private IPC, fail-closed)", () => {
     await expect(result).resolves.toBe("1h");
   });
 
+  it("rejects a sibling peer's decision on another directory's request", async () => {
+    const h = await open();
+    const { id, result } = await requestApproval(h, {
+      action: "READ FILE",
+      target: "fixture",
+      choices: ["deny", "once"],
+      expires: t + 60000,
+    });
+    const stored = await readRequest(h, id);
+    // A second broker bound to its own private directory is a dummy
+    // sibling local peer: even with the exact id + nonce, it must not
+    // resolve a request it does not own (authority is directory-bound).
+    const dirB = await scratch();
+    try {
+      const peer = await openBroker({ dir: dirB, now });
+      handles.push(peer);
+      await expect(decide(peer, id, stored?.nonce ?? "", "once")).rejects.toThrow(BrokerError);
+      expect(await pending(peer)).toHaveLength(0);
+    } finally {
+      await rm(dirB, { recursive: true, force: true });
+    }
+    // The owning broker still holds the undecided request exactly once.
+    expect(await pending(h)).toHaveLength(1);
+    await expect(decide(h, id, stored?.nonce ?? "", "once")).resolves.toBe("once");
+    await expect(result).resolves.toBe("once");
+  });
+
   it("accepts persistent and block read choices and rejects forged ones", async () => {
     const h = await open();
     const { id, result } = await requestApproval(h, {
