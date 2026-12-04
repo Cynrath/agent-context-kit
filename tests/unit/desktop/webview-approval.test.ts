@@ -145,4 +145,13 @@ describe("webview IPC resolution through the real broker", () => {
     expect(await resolveIpcDecision(handle, JSON.stringify({ id, choice: "once" }))).toBeNull();
     await expect(decide(handle, id, stored.nonce, "once")).rejects.toThrow();
   });
+
+  it("refuses to shadow a live resident instead of opening a second producer", async () => {
+    const handle = await openBroker({ dir });
+    handles.push(handle);
+    const { runWebviewApprovalLoop } = await import(
+      "../../../packages/desktop/src/webview-approval.js"
+    );
+    await expect(runWebviewApprovalLoop({ dir })).rejects.toThrow(/live resident/);
+  });
 });

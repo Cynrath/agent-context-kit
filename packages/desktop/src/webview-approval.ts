@@ -254,7 +254,21 @@ export async function runWebviewApprovalLoop(options: {
   checkNodeGuiSupported();
   const { Application } = await loadWebview();
   await ensureWebviewDataDir(options.dir);
-  const handle = await openBroker({ dir: options.dir });
+  // Claim the broker BEFORE touching any window: a live resident owns it,
+  // and failing here (instead of after opening a window) keeps the
+  // single-producer discipline visible with an actionable message.
+  let handle: BrokerHandle;
+  try {
+    handle = await openBroker({ dir: options.dir });
+  } catch (error) {
+    if (error instanceof Error && /live broker|owned by a live/i.test(error.message)) {
+      throw new Error(
+        "The approval broker is owned by a live resident. Stop it first " +
+          "(`ackit-desktop stop`) or use `approve-ui --demo` for an isolated window.",
+      );
+    }
+    throw error;
+  }
   const report = options.report ?? (() => {});
   const app = new Application();
   const win = app.createBrowserWindow({ title: "ACKit Approval", width: 560, height: 480 });
