@@ -146,8 +146,8 @@ dl.facts { margin: .5rem 0 0; }
 .facts dt { color: GrayText; }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
 pre#preview { white-space: pre-wrap; word-break: break-word; max-height: 12rem; overflow: auto; background: Field; color: FieldText; border: 1px solid GrayText; border-radius: .5rem; padding: .6rem .7rem; font-family: ui-monospace, Consolas, monospace; font-size: .82rem; }
-#choices { margin-top: .8rem; display: grid; gap: .45rem; }
-.btn { display: block; width: 100%; padding: .65rem .8rem; font-size: .95rem; border-radius: .5rem; border: 1px solid ButtonBorder; background: ButtonFace; color: ButtonText; cursor: pointer; }
+#choices { margin-top: .7rem; display: grid; gap: .35rem; }
+.btn { display: block; width: 100%; padding: .5rem .75rem; font-size: .88rem; font-weight: 500; border-radius: .4rem; border: 1px solid ButtonBorder; background: ButtonFace; color: ButtonText; cursor: pointer; }
 .btn:hover { filter: brightness(.97); }
 .btn:active { filter: brightness(.94); }
 .btn:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
