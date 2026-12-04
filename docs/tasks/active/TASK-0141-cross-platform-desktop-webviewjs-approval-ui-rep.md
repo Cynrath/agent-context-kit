@@ -117,3 +117,7 @@ Round-05 hygiene bundle 2026-12-04 (HEAD `9b11fee`, product sources unchanged):
 Round-06 release truth 2026-12-04 (read-only; no publish/tag/version action taken):
 - Source `package.json` = `0.5.5`; npm `latest` = `0.5.5` (registry `time['0.5.5']` = 2026-11-17); `git tag` has `v0.5.5`; `gh release list` shows `v0.5.5` as Latest (2026-11-17). Older `publishedStable 0.5.3/0.5.2/0.4.1` notes in historical docs are stale and are NOT followed.
 - Consequence: this branch (source `0.5.5` + unreleased Desktop/WebViewJS work) targets the NEXT release, whatever version governance assigns — no version bump, no overwrite of `0.5.5`, no tag/release/publish from this session.
+
+Round-07 parity inventory 2026-12-04 (HEAD `5de1e75`, read-only):
+- Reusable panel assets (no rewrite): `assets/panel/index.html` (24954 B), `panel.css` (19163 B), `panel.js` (90794 B); `assets/locales/catalog.json` (50579 B) with `defaultLanguage: en`, languages `tr/en/de`, 294 string keys each — single i18n catalog + visual language the common approval view-model reuses (AC §2.1).
+- Test split intact: `test:unit` vs `test:heavy` scripts present; `vitest.config.ts` keeps `pool: threads`, `maxWorkers: 2`, 60 s timeout (I/O-flake bound, coverage untouched).
