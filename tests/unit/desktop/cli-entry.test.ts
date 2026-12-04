@@ -37,6 +37,44 @@ describe("ackit-desktop bin entrypoint", () => {
     expect(lines.join("\n")).toContain("Usage: ackit-desktop");
   });
 
+  it("writes a sample approval document without opening any window", async () => {
+    const { runDesktopCli } = await import("../../../packages/desktop/src/cli.js");
+    const { mkdtemp, readFile, rm } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const dir = await mkdtemp(path.join(tmpdir(), "ackit-dump-"));
+    try {
+      const target = path.join(dir, "sample.html");
+      const lines: string[] = [];
+      const out = (line: string): void => void lines.push(line);
+      expect(await runDesktopCli(["approve-ui", "--dump-html", target], { out })).toBe(0);
+      const html = await readFile(target, "utf8");
+      expect(html).toContain("ACKit Approval");
+      expect(html).toContain('data-choice="once"');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses --dump-html without a path or onto an existing path", async () => {
+    const { runDesktopCli } = await import("../../../packages/desktop/src/cli.js");
+    const { mkdtemp, rm, writeFile } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const dir = await mkdtemp(path.join(tmpdir(), "ackit-dump-"));
+    const errLines: string[] = [];
+    const origError = console.error;
+    console.error = (line: string) => void errLines.push(line);
+    try {
+      expect(await runDesktopCli(["approve-ui", "--dump-html"], { out: () => {} })).toBe(2);
+      const target = path.join(dir, "exists.html");
+      await writeFile(target, "x", "utf8");
+      expect(await runDesktopCli(["approve-ui", "--dump-html", target], { out: () => {} })).toBe(1);
+    } finally {
+      console.error = origError;
+      await rm(dir, { recursive: true, force: true });
+    }
+    expect(errLines.join("\n")).toMatch(/needs a file path|refuses to overwrite/);
+  });
+
   it("refuses malformed supervise-handoff argv without side effects", async () => {
     const { runDesktopCli } = await import("../../../packages/desktop/src/cli.js");
     const lines: string[] = [];

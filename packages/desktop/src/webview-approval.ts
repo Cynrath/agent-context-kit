@@ -357,6 +357,18 @@ export async function describeWebviewEnvironment(): Promise<{
   };
 }
 
+/** Sample approval document for the no-window HTML dump (`--dump-html`). */
+export function buildDemoHtml(now = Date.now()): string {
+  return renderApprovalHtml({
+    id: "d".repeat(48),
+    action: "READ FILE",
+    target: "demo-fixture.txt",
+    preview: "Demo approval.\nChoose a button in the ACKit Approval window.",
+    choices: ["deny", "once", "session", "15m", "1h", "24h"],
+    expires: now + 120000,
+  });
+}
+
 /**
  * Open one approval window against `dir` and serve its pending queue until
  * stopped. Exactly-once per request is enforced by the broker (`decide`

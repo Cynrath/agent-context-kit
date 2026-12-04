@@ -64,6 +64,7 @@ node packages/desktop/dist/cli.js stop                # owned stop (graceful, th
 node packages/desktop/dist/cli.js restart [--no-tray] # owned stop + detached start (new pid)
 node packages/desktop/dist/cli.js approve-ui --demo  # cross-platform approval window (OS webview), self-contained round-trip
 node packages/desktop/dist/cli.js approve-ui          # serve this state dir's pending queue in one window
+node packages/desktop/dist/cli.js approve-ui --dump-html sample.html  # write the sample document (no window) for browser inspection
 ```
 
 What to expect:

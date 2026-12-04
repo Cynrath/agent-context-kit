@@ -280,6 +280,7 @@ export {
 export { deleteSealed, hasSealed, loadSealed, saveSealed } from "./vault.js";
 export type { ApprovalView, IpcDecision, ProbeView, WebviewLoop } from "./webview-approval.js";
 export {
+  buildDemoHtml,
   checkNodeGuiSupported,
   choiceLabel,
   createApprovalProtocolHandler,

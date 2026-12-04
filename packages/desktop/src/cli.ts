@@ -294,9 +294,42 @@ export async function runDesktopCli(
       }
       case "approve-ui": {
         if (rest.includes("--help") || rest.includes("-h")) {
-          out("Usage: ackit-desktop approve-ui [--demo]");
+          out("Usage: ackit-desktop approve-ui [--demo] [--dump-html <file>]");
           out("  default: serve this state dir's pending queue in one OS-webview window");
           out("  --demo:  self-contained disposable round-trip (temp dir, sample request)");
+          out("  --dump-html <file>: write the sample approval document to a new file (no window)");
+          return 0;
+        }
+        const dumpIndex = rest.indexOf("--dump-html");
+        if (dumpIndex !== -1) {
+          const target = rest[dumpIndex + 1];
+          if (typeof target !== "string" || target === "" || target.startsWith("-")) {
+            err("approve-ui needs a file path after --dump-html");
+            return 2;
+          }
+          const { writeFile, stat } = await import("node:fs/promises");
+          try {
+            const st = await stat(target);
+            if (st.isFile() || st.isDirectory()) {
+              err("approve-ui refuses to overwrite an existing path (delete it first)");
+              return 1;
+            }
+          } catch {
+            // Missing path is the expected case; anything else also proceeds
+            // to the write attempt, which reports its own error.
+          }
+          try {
+            const { buildDemoHtml } = await import("./webview-approval.js");
+            await writeFile(target, buildDemoHtml(), { encoding: "utf8", flag: "wx" });
+          } catch (error) {
+            err(
+              `approve-ui could not write the sample document: ${error instanceof Error ? error.message : error}`,
+            );
+            return 1;
+          }
+          out(
+            `Sample approval document written to ${target} (open it in a browser to inspect rendering).`,
+          );
           return 0;
         }
         const { runWebviewApprovalLoop, runWebviewDemo } = await import("./webview-approval.js");

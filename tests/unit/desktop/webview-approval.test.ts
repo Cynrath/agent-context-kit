@@ -10,6 +10,7 @@ import {
   requestApproval,
 } from "../../../packages/desktop/src/broker.js";
 import {
+  buildDemoHtml,
   checkNodeGuiSupported,
   createApprovalProtocolHandler,
   describeWebviewEnvironment,
@@ -106,6 +107,15 @@ describe("webview approval view model (local HTML only, broker decides)", () => 
     expect(env.node).toMatch(/^\d+\./);
     expect(env.webview).toMatch(/^\d+\.\d+\.\d+/);
     expect(typeof env.dataDir).toBe("string");
+  });
+
+  it("builds a self-contained sample document for the no-window dump", () => {
+    const html = buildDemoHtml(1700000000000);
+    expect(html).toContain("Content-Security-Policy");
+    for (const choice of ["deny", "once", "session", "15m", "1h", "24h"]) {
+      expect(html).toContain(`data-choice="${choice}"`);
+    }
+    expect(html).not.toMatch(/https?:\/\//);
   });
 
   it("removes temp state quietly, reporting leftovers instead of throwing", async () => {
