@@ -39,7 +39,7 @@ describe("ackit desktop lifecycle (isolated state, owned processes only)", () =>
   });
 
   afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it("reports status without any preparation step (no native helper)", async () => {

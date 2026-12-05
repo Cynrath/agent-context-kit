@@ -11,7 +11,6 @@
  * No network, no hosted transport, no shell interpolation.
  */
 
-import { readFileSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import {
   type Access,
@@ -32,6 +31,7 @@ import { readAuditFile } from "./broker.js";
 import { type DesktopPaths, type DesktopTransport, status } from "./lifecycle.js";
 import { detectLocale, languageNames, refreshSystemUi, uiFor } from "./locale.js";
 import type { ApprovalChoice } from "./native-approval.js";
+import { installedProductVersion } from "./product-update/version.js";
 import { loadTunnelProfile, resolveTunnelProfile, saveTunnelProfile } from "./tunnel-profile.js";
 import { loadUiPrefs, normalizeUiPrefs, saveUiPrefs } from "./ui-prefs.js";
 import { autoUpdateEnabled, setAutoUpdate } from "./update-state.js";
@@ -179,14 +179,7 @@ export type FormLifecycleState = {
 };
 
 function productVersion(): string {
-  try {
-    const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
-      version?: unknown;
-    };
-    return typeof pkg.version === "string" ? pkg.version : "0.0.0";
-  } catch {
-    return "0.0.0";
-  }
+  return installedProductVersion();
 }
 
 /** Collect the verified snapshot shown by the native form. Nothing is written. */

@@ -256,7 +256,7 @@ describe("ackit desktop settings service (canonical stores, no native form)", ()
         pattern: "node --version",
         decision: "allow",
         enabled: true,
-        exe: "C:\\tools\\node.exe",
+        exe: process.platform === "win32" ? "C:\\tools\\node.exe" : process.execPath,
         cwd: root,
         scope: "persistent",
         lastUsedAt: 123,

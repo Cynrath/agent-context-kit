@@ -2059,6 +2059,10 @@ export function desktopCliEntry(): string {
 export function defaultMcpEntry(): string | undefined {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const candidates = [
+    // npm-vendored layout: this file lives at
+    // dist/vendor/ackit-desktop/dist/lifecycle.js, so the installed MCP
+    // stdio entry is dist/mcp/stdio.js (no repo checkout required).
+    path.resolve(here, "..", "..", "..", "mcp", "stdio.js"),
     path.resolve(here, "..", "..", "..", "dist", "mcp", "stdio.js"),
     path.resolve(here, "..", "mcp", "stdio.js"),
   ];

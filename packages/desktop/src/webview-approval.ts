@@ -686,12 +686,11 @@ export async function runWebviewApprovalLoop(options: {
   pollMs?: number;
   report?: (line: string) => void;
 }): Promise<WebviewLoop> {
-  checkNodeGuiSupported();
-  const { Application } = await loadWebview();
-  await ensureWebviewDataDir(options.dir);
-  // Claim the broker BEFORE touching any window: a live resident owns it,
-  // and failing here (instead of after opening a window) keeps the
-  // single-producer discipline visible with an actionable message.
+  // Claim the broker BEFORE any environment gate: a live resident owns it,
+  // and failing here (instead of after Node/WebView checks or window
+  // creation) keeps the single-producer discipline deterministic on every
+  // platform. Later environment failures close the claimed handle before
+  // rethrowing, so no lock leaks.
   let handle: BrokerHandle;
   try {
     handle = await openBroker({ dir: options.dir });
@@ -702,6 +701,15 @@ export async function runWebviewApprovalLoop(options: {
           "(`ackit-desktop stop`) or use `approve-ui --demo` for an isolated window.",
       );
     }
+    throw error;
+  }
+  let Application: Awaited<ReturnType<typeof loadWebview>>["Application"];
+  try {
+    checkNodeGuiSupported();
+    ({ Application } = await loadWebview());
+    await ensureWebviewDataDir(options.dir);
+  } catch (error) {
+    await closeBroker(handle).catch(() => {});
     throw error;
   }
   const report = options.report ?? (() => {});

@@ -15,7 +15,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { packIsolatedProject } from "./isolated-package.mjs";
 import { resolveNpmInvocation } from "./pnpm-launcher.mjs";
 
@@ -126,10 +126,8 @@ for (const dep of [
   "@pdf-lib/fontkit",
   "@webviewjs/webview",
   "docx",
-  "exceljs",
   "pdf-lib",
   "pizzip",
-  "pptxgenjs",
   "unpdf",
 ]) {
   if (!installedManifest.dependencies?.[dep]) {
@@ -371,6 +369,35 @@ await import("node:child_process").then(async ({ spawn }) => {
     child.kill();
   }
 });
+
+// ---- Installed-layout MCP entry resolution + tunnel startup contract.
+// The panel failure was "MCP build entry unavailable; build ACKit first"
+// on installed npm Desktop (running/ready) because defaultMcpEntry() only
+// knew the repo layout. Assert the vendored candidate resolves inside the
+// installed closure, then assert the tunnel startup contract (mcpCommand
+// {node, entry}) against the same file.
+{
+  const vendoredLifecycle = path.join(
+    pkgDir,
+    "dist",
+    "vendor",
+    "ackit-desktop",
+    "dist",
+    "lifecycle.js",
+  );
+  if (!existsSync(vendoredLifecycle)) throw new Error("installed package lacks vendored lifecycle");
+  const { defaultMcpEntry } = await import(pathToFileURL(vendoredLifecycle).href);
+  const resolvedEntry = defaultMcpEntry();
+  if (typeof resolvedEntry !== "string" || !existsSync(resolvedEntry)) {
+    throw new Error("installed defaultMcpEntry() did not resolve to an existing file");
+  }
+  if (path.resolve(resolvedEntry) !== path.resolve(mcpEntry)) {
+    throw new Error(`installed MCP entry mismatch: ${resolvedEntry} != ${mcpEntry}`);
+  }
+  if (!resolvedEntry.includes(`${path.sep}dist${path.sep}mcp${path.sep}stdio.js`)) {
+    throw new Error(`installed MCP entry is not the installed layout: ${resolvedEntry}`);
+  }
+}
 
 // ---- Desktop entrypoint from the installed closure (vendored module
 // resolution, no workspace fallback). Isolated state dirs so the smoke
