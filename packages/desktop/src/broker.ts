@@ -19,7 +19,7 @@ import { randomBytes } from "node:crypto";
 import type { Stats } from "node:fs";
 import { lstat, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { ApprovalChoice } from "./native-approval.js";
+import { APPROVAL_CHOICE_SET, type ApprovalChoice } from "./native-approval.js";
 import {
   AUDIT_LOCK_NAME,
   AUDIT_LOG_NAME,
@@ -51,18 +51,7 @@ export function brokerSkippedReason(platform: string, visible: boolean): string 
 export type Clock = () => number;
 
 const ID = /^[a-f0-9]{48}$/;
-const ALLOWED_CHOICES = new Set([
-  "deny",
-  "once",
-  "session",
-  "15m",
-  "1h",
-  "24h",
-  "persistent",
-  "ask",
-  "always",
-  "block",
-]);
+const ALLOWED_CHOICES: ReadonlySet<ApprovalChoice> = APPROVAL_CHOICE_SET;
 const MAX_REQUEST_BYTES = 262144;
 const MAX_APPROVAL_MS = 600000;
 const ACTIVE_FRESH_MS = 30000;

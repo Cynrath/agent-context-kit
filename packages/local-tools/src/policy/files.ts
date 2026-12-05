@@ -141,11 +141,18 @@ export async function filePolicy(core: LocalCore, request: Args): Promise<unknow
     if (name === "read_text_file") {
       keys(a, ["path"], ["path"]);
       const target = await core.safePath(a["path"]);
-      const initial = await core.readText(target);
+      // Size preview must not read file content before approval: use stat
+      // only, so no bytes are observable pre-consent.
+      let size = 0;
+      try {
+        size = (await fs.stat(target)).size;
+      } catch {
+        size = 0;
+      }
       await core.authorize(
         "READ FILE",
         target,
-        `Read up to 100 KB UTF-8 text. Current size: ${Buffer.byteLength(initial)} bytes.\nThe contents stay in the local managed profile.`,
+        `Read up to 100 KB UTF-8 text. Current size: ${size} bytes.\nThe contents stay in the local managed profile.`,
       );
       const checked = await core.safePath(a["path"]);
       if (!equal(target, checked)) denied();

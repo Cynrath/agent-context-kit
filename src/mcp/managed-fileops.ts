@@ -473,11 +473,27 @@ export async function registerManagedFileTools(
     async (args) => {
       try {
         const core = await coreFor(tools, root, env);
+        // Digest-bind every target before approval, then re-verify the exact
+        // authorized set is unchanged after authorize (TOCTOU), mirroring
+        // the single-file read_file contract per file.
+        const targets = await Promise.all(args.paths.map((p) => core.approvedPath(p)));
+        const digests = await Promise.all(targets.map((t) => core.digest(t)));
         const authorized = (await tools.filePolicy(core, {
           op: "authorize-read",
           name: "read_multiple_files",
           arguments: { paths: args.paths },
         })) as string[];
+        if (authorized.length !== targets.length) {
+          return fail("POLICY_DENIED", "File set changed after authorization");
+        }
+        for (let i = 0; i < targets.length; i++) {
+          if (!tools.equal(authorized[i] ?? "", targets[i] ?? "")) {
+            return fail("POLICY_DENIED", "File changed after authorization");
+          }
+          if ((await core.digest(targets[i] as string)) !== digests[i]) {
+            return fail("POLICY_DENIED", "File changed after authorization");
+          }
+        }
         const { readFile } = await import("node:fs/promises");
         const files: Array<{ path: string; bytes: number }> = [];
         for (const p of authorized) {

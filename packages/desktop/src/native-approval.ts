@@ -26,6 +26,29 @@ export type ApprovalChoice =
   | "always"
   | "block";
 
+/**
+ * Canonical approval-choice contract (single source of truth).
+ * The broker (`./broker.js`) and the legacy consent bridge
+ * (`./legacy-producer.js`) must accept exactly this set: any drift
+ * silently drops valid tunnel-session decisions (e.g. `persistent`) and
+ * surfaces as a 60s consent timeout. Add new choices here first, then let
+ * both validators consume them.
+ */
+export const APPROVAL_CHOICES: readonly ApprovalChoice[] = [
+  "deny",
+  "once",
+  "session",
+  "15m",
+  "1h",
+  "24h",
+  "persistent",
+  "ask",
+  "always",
+  "block",
+] as const;
+
+export const APPROVAL_CHOICE_SET: ReadonlySet<ApprovalChoice> = new Set(APPROVAL_CHOICES);
+
 export type ApprovalItem = {
   id: string;
   kind?: string;

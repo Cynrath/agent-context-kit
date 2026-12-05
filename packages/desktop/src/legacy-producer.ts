@@ -22,20 +22,14 @@
 import { lstat, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { type BrokerHandle, cancel, decide, readRequest, requestApproval } from "./broker.js";
-import type { ApprovalChoice, ApprovalShow } from "./native-approval.js";
+import { APPROVAL_CHOICE_SET, type ApprovalChoice, type ApprovalShow } from "./native-approval.js";
 
 const REQUEST = /^([a-f0-9]{48})\.request\.json$/;
-const BROKER_CHOICES = new Set([
-  "deny",
-  "once",
-  "session",
-  "15m",
-  "1h",
-  "24h",
-  "ask",
-  "always",
-  "block",
-]);
+// Canonical contract: the legacy bridge must accept exactly the choices the
+// broker and the WebView presenter support (incl. tunnel-session
+// `persistent`). A local copy here drifted once and silently skipped valid
+// persistent approvals into a 60s consent timeout.
+const BROKER_CHOICES: ReadonlySet<ApprovalChoice> = APPROVAL_CHOICE_SET;
 const MAX_APPROVAL_MS = 600000;
 const MAX_PAYLOAD_BYTES = 100000;
 
@@ -58,23 +52,25 @@ function validLegacyRequest(
   fileId: string,
   value: unknown,
   now: number,
-): ValidLegacyRequest | null {
-  if (!isRecord(value)) return null;
+): { request: ValidLegacyRequest } | { invalid: string } {
+  if (!isRecord(value)) return { invalid: "shape" };
   const { id, kind, action, target, preview, choices, expires } = value;
-  if (id !== fileId) return null;
-  if (typeof kind !== "string" || kind.length < 1 || kind.length > 40) return null;
-  if (typeof action !== "string" || action.length < 1 || action.length > 120) return null;
-  if (typeof target !== "string" || target.length > 600) return null;
-  if (typeof preview !== "string" || preview.length > MAX_PAYLOAD_BYTES) return null;
+  if (id !== fileId) return { invalid: "id-mismatch" };
+  if (typeof kind !== "string" || kind.length < 1 || kind.length > 40) return { invalid: "kind" };
+  if (typeof action !== "string" || action.length < 1 || action.length > 120)
+    return { invalid: "action" };
+  if (typeof target !== "string" || target.length > 600) return { invalid: "target" };
+  if (typeof preview !== "string" || preview.length > MAX_PAYLOAD_BYTES)
+    return { invalid: "preview" };
   if (
     !Array.isArray(choices) ||
     choices.length < 1 ||
     choices.length > 9 ||
     !choices.includes("deny") ||
     new Set(choices).size !== choices.length ||
-    !choices.every((c) => typeof c === "string" && BROKER_CHOICES.has(c))
+    !choices.every((c) => typeof c === "string" && (BROKER_CHOICES as ReadonlySet<string>).has(c))
   ) {
-    return null;
+    return { invalid: "choices" };
   }
   if (
     typeof expires !== "number" ||
@@ -82,15 +78,17 @@ function validLegacyRequest(
     expires <= now ||
     expires - now > MAX_APPROVAL_MS
   ) {
-    return null;
+    return { invalid: "expiry" };
   }
   return {
-    id: fileId,
-    action,
-    target,
-    preview,
-    choices: [...(choices as ApprovalChoice[])],
-    expires: expires as number,
+    request: {
+      id: fileId,
+      action,
+      target,
+      preview,
+      choices: [...(choices as ApprovalChoice[])],
+      expires: expires as number,
+    },
   };
 }
 
@@ -131,6 +129,7 @@ export function startLegacyProducer(options: LegacyProducerOptions): {
   const { dir, handle, show, report = () => {}, intervalMs = 350 } = options;
   const claimed = new Set<string>();
   const pendingIds = new Set<string>();
+  const reportedInvalid = new Set<string>();
   let closed = false;
   let busy = false;
 
@@ -240,6 +239,9 @@ export function startLegacyProducer(options: LegacyProducerOptions): {
       for (const id of claimed) {
         if (!live.has(id) || (await decisionExists(dir, id))) claimed.delete(id);
       }
+      for (const id of [...reportedInvalid]) {
+        if (!live.has(id)) reportedInvalid.delete(id);
+      }
       for (const name of names) {
         const m = REQUEST.exec(name);
         if (!m?.[1] || claimed.has(m[1])) continue;
@@ -253,11 +255,21 @@ export function startLegacyProducer(options: LegacyProducerOptions): {
         } catch {
           continue;
         }
-        const req = validLegacyRequest(id, raw, Date.now());
-        if (!req) continue;
+        const parsed = validLegacyRequest(id, raw, Date.now());
+        if ("invalid" in parsed) {
+          // Fail-closed skip with a safe redacted diagnostic: id + reason
+          // code only, never target/preview/content. Reported once per file
+          // so a stuck invalid request cannot spam the panel log.
+          if (!reportedInvalid.has(id)) {
+            reportedInvalid.add(id);
+            report(`Ignoring invalid approval request ${id}: ${parsed.invalid}`);
+          }
+          continue;
+        }
         if (await decisionExists(dir, id)) continue;
         claimed.add(id);
-        void service(id, req).finally(() => {
+        reportedInvalid.delete(id);
+        void service(id, parsed.request).finally(() => {
           if (closed) claimed.delete(id);
         });
       }
@@ -276,6 +288,7 @@ export function startLegacyProducer(options: LegacyProducerOptions): {
       clearInterval(timer);
       for (const id of pendingIds) void cancel(handle, id).catch(() => {});
       claimed.clear();
+      reportedInvalid.clear();
     },
     tick,
   };

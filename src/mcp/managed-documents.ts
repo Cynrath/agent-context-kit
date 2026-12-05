@@ -188,8 +188,25 @@ export async function registerManagedDocumentTools(
     async (args) => {
       try {
         const core = await tools.LocalCore.open(scopedEnv(root, env));
-        const p = await core.safePath(args.path, { absolute: true });
-        return ok({ path: args.path, text: await core.readText(p) });
+        // Single managed read contract (parity with ackit_doc_read /
+        // connected read_file): canonical root, approved path, digest,
+        // authorize-read, TOCTOU recheck, then bounded read. No direct
+        // safePath-only reads — content never returns without approval.
+        const target = await core.approvedPath(args.path);
+        const digest = await core.digest(target);
+        const authorized = (await tools.filePolicy(core, {
+          op: "authorize-read",
+          name: "read_file",
+          arguments: { path: args.path },
+        })) as string[];
+        if (
+          !authorized[0] ||
+          !tools.equal(authorized[0], target) ||
+          (await core.digest(target)) !== digest
+        ) {
+          return fail("POLICY_DENIED", "File changed after authorization");
+        }
+        return ok({ path: args.path, text: await core.readText(target) });
       } catch (error) {
         return fail((error as { code?: string }).code ?? "READ_FAILED", (error as Error).message);
       }
