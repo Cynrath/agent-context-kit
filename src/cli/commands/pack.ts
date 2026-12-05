@@ -24,6 +24,7 @@ export async function runPackCommand(
     profile?: string | undefined;
     task?: string | undefined;
     resume?: boolean | undefined;
+    manifest?: "full" | "compact" | undefined;
   },
 ): Promise<ExitCodeValue> {
   const rootRequested = path.resolve(options.root ?? process.cwd());
@@ -123,6 +124,8 @@ export async function runPackCommand(
     contextSections: sections,
     profile: profileRes.resolved,
     taskContext,
+    manifest: options.manifest ?? "full",
+    limits: configResult.config.limits,
   });
 
   if (options.json || options.format === "json") {

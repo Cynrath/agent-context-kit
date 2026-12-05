@@ -29,6 +29,7 @@
     ".ackit-spec-kit"
   ],
   "excludeFiles": [
+    "ADR-0015-v0.2.0-consolidated-release-architecture.md",
     "CHANGELOG.md",
     "CODE_OF_CONDUCT.md",
     "AGENTS.md",

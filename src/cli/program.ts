@@ -6,6 +6,7 @@ import { getPackageIdentity } from "../shared/version.js";
 import { runCacheCleanCommand } from "./commands/cache.js";
 import { registerCheckpointCommands } from "./commands/checkpoint.js";
 import { runConfigCheck } from "./commands/config.js";
+import { registerDesktopCommands } from "./commands/desktop.js";
 import { runDoctorCommand } from "./commands/doctor.js";
 import { registerDriftCommands } from "./commands/drift.js";
 import { registerEvidenceCommands } from "./commands/evidence.js";
@@ -14,6 +15,7 @@ import { runInitCommand } from "./commands/init.js";
 import { runInstructionsCommand } from "./commands/instructions.js";
 import { registerIntentCommands } from "./commands/intent.js";
 import { registerJournalCommands } from "./commands/journal.js";
+import { registerMcpCommands } from "./commands/mcp.js";
 import { runOptimizeCommand } from "./commands/optimize.js";
 import { runPackCommand } from "./commands/pack.js";
 import { runPolicyCheckCommand } from "./commands/policy.js";
@@ -25,6 +27,7 @@ import { registerStatusCommand } from "./commands/status.js";
 import { runSummary } from "./commands/summary.js";
 import { runSyncCommand } from "./commands/sync.js";
 import { registerTaskCommands } from "./commands/task.js";
+import { registerUpdateCommands } from "./commands/update/index.js";
 import { registerVerificationCommands } from "./commands/verification.js";
 import { registerWorkflowCommands } from "./commands/workflow.js";
 import { runWorkspacesCommand } from "./commands/workspaces.js";
@@ -115,7 +118,7 @@ function buildProgram(invocation: CliInvocation): Command {
         output: commandOptions.output,
         watch: commandOptions.watch ?? false,
         failBelow: commandOptions.failBelow,
-        strict: commandOptions.strict ?? false,
+        strict: parentOptions.strict === true || commandOptions.strict === true,
         compare: commandOptions.compare,
       });
     });
@@ -237,6 +240,11 @@ function buildProgram(invocation: CliInvocation): Command {
     .option("--profile <name>", "provider profile (codex|claude|copilot|gemini|generic)")
     .option("--task <id>", "task-aware pack: rank declared scope, refs, and changed files")
     .option(
+      "--manifest <mode>",
+      "manifest verbosity for --format json: full (exact contract) or compact (identity fields + digest, drill down with full)",
+      "full",
+    )
+    .option(
       "--resume",
       "embed the latest checkpoint resume section (uses the single active task when --task is omitted)",
       false,
@@ -251,7 +259,9 @@ function buildProgram(invocation: CliInvocation): Command {
         profile?: string;
         task?: string;
         resume?: boolean;
+        manifest?: string;
       };
+      const manifest = commandOptions.manifest === "compact" ? "compact" : "full";
       invocation.exitCode = await runPackCommand({
         root: parentOptions.root,
         config: parentOptions.config,
@@ -265,6 +275,7 @@ function buildProgram(invocation: CliInvocation): Command {
         profile: commandOptions.profile,
         task: commandOptions.task,
         resume: commandOptions.resume ?? false,
+        manifest,
       });
     });
 
@@ -366,21 +377,9 @@ function buildProgram(invocation: CliInvocation): Command {
       });
     });
 
-  const mcpCommand = program
-    .command("mcp")
-    .description("Model Context Protocol integration (official SDK, stdio only)");
-  mcpCommand
-    .command("serve")
-    .description("serve the ACKit MCP server over stdio (protocol-pure stdout)")
-    .action(async () => {
-      // Bind the advertised startup root without reopening per-tool overrides.
-      const { serveAckitMcp } = await import("../mcp/stdio.js");
-      await serveAckitMcp((program.opts() as Partial<GlobalOptions>).root);
-      // stdio entry keeps the process alive until the transport closes.
-      return new Promise<void>((resolve) => {
-        process.on("exit", () => resolve());
-      });
-    });
+  registerMcpCommands(program, invocation);
+  registerDesktopCommands(program, invocation);
+  registerUpdateCommands(program, invocation);
 
   const reportCommand = program.command("report").description("report utilities");
   reportCommand
@@ -389,7 +388,7 @@ function buildProgram(invocation: CliInvocation): Command {
     .argument("<file>")
     .option("--host <host>", "bind host (default 127.0.0.1)", "127.0.0.1")
     .option("--port <n>", "port (default: random free)", Number.parseInt)
-    .option("--allow-nonlocal", "explicitly allow binding a non-loopback host", false)
+    .option("--allow-nonlocal", "allow non-loopback bind (unauthenticated; LAN-visible)", false)
     .action(
       async (file: string, opts: { host?: string; port?: number; allowNonlocal?: boolean }) => {
         const parentOptions = (program.opts() ?? {}) as Partial<GlobalOptions>;
@@ -519,8 +518,7 @@ function buildProgram(invocation: CliInvocation): Command {
         quiet: parentOptions.quiet ?? false,
         debug: parentOptions.debug ?? false,
         failBelow: commandOptions.failBelow,
-        strict: commandOptions.strict ?? false,
-        ci: (parentOptions.strict ?? false) ? true : !!commandOptions.strict,
+        strict: parentOptions.strict === true || commandOptions.strict === true,
         baseline: commandOptions.baseline ?? commandOptions.writeBaseline,
         compare: commandOptions.compare,
         writeBaseline: commandOptions.writeBaseline,
@@ -533,7 +531,7 @@ function buildProgram(invocation: CliInvocation): Command {
   dashboardCommand
     .option("--host <host>", "bind host (default 127.0.0.1)", "127.0.0.1")
     .option("--port <n>", "port (0 = random)", (v) => Number.parseInt(v, 10))
-    .option("--allow-nonlocal", "allow non-loopback bind", false)
+    .option("--allow-nonlocal", "allow non-loopback bind (unauthenticated; LAN-visible)", false)
     .option("--open", "open browser", false)
     .action(async () => {
       const parentOptions = (program.opts() ?? {}) as Partial<GlobalOptions>;

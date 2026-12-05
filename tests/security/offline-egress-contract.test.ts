@@ -19,10 +19,22 @@ async function collectFiles(dir: string): Promise<string[]> {
 describe("offline-egress contract — static", () => {
   it("no outbound primitives in shipped src runtime except allowlisted node:http", async () => {
     const srcFiles = await collectFiles(path.join(repoRoot, "src"));
-    const allowlisted = new Set(["src/core/dashboard/server.ts", "src/core/reporting/serve.ts"]);
+    const localToolsFiles = await collectFiles(path.join(repoRoot, "packages/local-tools")).catch(
+      () => [],
+    );
+    const desktopFiles = await collectFiles(path.join(repoRoot, "packages/desktop")).catch(
+      () => [],
+    );
+    const allFiles = [...srcFiles, ...localToolsFiles, ...desktopFiles];
+    const allowlisted = new Set([
+      "src/core/dashboard/server.ts",
+      "src/core/reporting/serve.ts",
+      "packages/desktop/src/web-panel.ts",
+      "packages/desktop/dist/web-panel.js",
+    ]);
     let violations: string[] = [];
 
-    for (const full of srcFiles) {
+    for (const full of allFiles) {
       const rel = path.relative(repoRoot, full).split(path.sep).join("/");
       if (rel.endsWith(".d.ts")) continue;
       const content = await fsp.readFile(full, "utf8");
@@ -47,6 +59,27 @@ describe("offline-egress contract — static", () => {
       ];
 
       for (const [re, msg] of checks) {
+        if (
+          [
+            "packages/desktop/src/approval-sound.ts",
+            "packages/desktop/dist/approval-sound.js",
+          ].includes(rel) &&
+          msg === "node:https import"
+        )
+          continue;
+        // ADR-0039: the shared product updater's single narrow network
+        // exception — explicit user-initiated update checks/downloads only
+        // (canonical GitHub API/release hosts + trusted npm registry,
+        // redirect/host allowlist, no credentials). Source and compiled
+        // counterparts are allowlisted separately by exact path.
+        if (
+          [
+            "packages/desktop/src/product-update/sources.ts",
+            "packages/desktop/dist/product-update/sources.js",
+          ].includes(rel) &&
+          msg === "node:https import"
+        )
+          continue;
         // Skip if content contains only comment? We flag anyway.
         // But filter out $schema https:// lines for https check? Our regex for http.request already filters, not for axios.
         // For axios we need to ensure it's not just comment

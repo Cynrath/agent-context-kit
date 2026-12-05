@@ -139,3 +139,97 @@ describe("security fixtures over the catalog", () => {
     expect(renderScanJson(second)).toBe(renderScanJson(first));
   });
 });
+
+type CaseScan = Awaited<ReturnType<typeof runScan>>;
+
+async function scanCaseFiles(files: Record<string, string>): Promise<CaseScan> {
+  const rootPath = await mkdtemp(path.join(tmpdir(), "ackit-secrets-case-"));
+  try {
+    for (const [name, body] of Object.entries(files)) {
+      const full = path.join(rootPath, name);
+      await mkdir(path.dirname(full), { recursive: true });
+      await writeFile(full, body, "utf8");
+    }
+    const resolved = await resolveRepositoryRoot(rootPath);
+    if (!resolved.ok) throw new Error(resolved.diagnostic.message);
+    return await runScan(resolved.root, { rules: builtinRegistry().getAll() });
+  } finally {
+    await rm(rootPath, { recursive: true, force: true });
+  }
+}
+
+function activeOnLine(
+  result: CaseScan,
+  ruleId: string,
+  relativePath: string,
+  line: number,
+): number {
+  return result.findings.filter(
+    (finding) =>
+      finding.ruleId === ruleId &&
+      finding.relativePath === relativePath &&
+      finding.line === line &&
+      !finding.suppressed,
+  ).length;
+}
+
+describe("ACKIT003 literal-vs-reference guard (TASK-0142)", () => {
+  it("does not fire ACKIT003 on non-literal right-hand sides", async () => {
+    const result = await scanCaseFiles({
+      "app.py": ["secret = generated", 'key = config.get("k")'].join("\n"),
+      "App.cs": [
+        "secret = Convert.FromHexString(stored[..64])",
+        'options.ClientSecret = configuration["ConnectionStrings:Default"]',
+      ].join("\n"),
+      "app.js": ["token = process.env.MY_TOKEN"].join("\n"),
+    });
+    const hits = result.findings.filter((finding) => finding.ruleId === "ACKIT003");
+    expect(hits.map((finding) => `${finding.relativePath}:${finding.line}`)).toEqual([]);
+  });
+
+  it("never fires on a bare user assignment", async () => {
+    const result = await scanCaseFiles({ "app.py": "user = normalname\n" });
+    expect(result.findings.filter((finding) => finding.line === 1)).toEqual([]);
+  });
+
+  it("still fires ACKIT003 on literal credential values", async () => {
+    const result = await scanCaseFiles({
+      "settings.py": 'password = "quoted-value-abc123"\n',
+      "legacy.ini": "password = hunter2secret\n",
+      "values.yaml": "api_key: unquoted-yaml-value-9\n",
+      "config.txt": "DATABASE=postgres://admin:s3cr3t-pass@db.internal:5432/prod\n",
+    });
+    expect(activeOnLine(result, "ACKIT003", "settings.py", 1)).toBeGreaterThan(0);
+    expect(activeOnLine(result, "ACKIT003", "legacy.ini", 1)).toBeGreaterThan(0);
+    expect(activeOnLine(result, "ACKIT003", "values.yaml", 1)).toBeGreaterThan(0);
+    // The connection-string rule keeps reporting its own family alongside ACKIT003.
+    expect(activeOnLine(result, "ACKIT004", "config.txt", 1)).toBeGreaterThan(0);
+  });
+});
+
+describe("ACKIT005 value-position guard (TASK-0142)", () => {
+  // Clearly-fake synthetic literal: mixed case + digits, 48 chars, high entropy.
+  const HIGH = "AbC123DeF456GhI789JkL012MnO345PqR678StU901VwX234";
+
+  it("fires without a trailing semicolon in value position", async () => {
+    const result = await scanCaseFiles({
+      "token_store.py": `token = "${HIGH}"\n`,
+      "values.yaml": `backup_key: ${HIGH}\n`,
+      "config.json": `{ "token": "${HIGH}" }\n`,
+    });
+    expect(activeOnLine(result, "ACKIT005", "token_store.py", 1)).toBeGreaterThan(0);
+    expect(activeOnLine(result, "ACKIT005", "values.yaml", 1)).toBeGreaterThan(0);
+    expect(activeOnLine(result, "ACKIT005", "config.json", 1)).toBeGreaterThan(0);
+  });
+
+  it("does not fire on long identifiers outside value position", async () => {
+    const result = await scanCaseFiles({
+      // Member access: `.` is not a value prefix, so the run is not value-positioned.
+      "models.py": `session.${HIGH}\n`,
+      // Assignment target: the run starts the line, so no value prefix precedes it.
+      "client.ts": `report_for_${HIGH}_Q4 = done\n`,
+    });
+    const hits = result.findings.filter((finding) => finding.ruleId === "ACKIT005");
+    expect(hits.map((finding) => `${finding.relativePath}:${finding.line}`)).toEqual([]);
+  });
+});

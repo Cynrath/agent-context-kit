@@ -8,6 +8,7 @@ export type FilesystemDiagnosticCode =
   | "FS-PATH-ABSOLUTE"
   | "FS-TARGET-MISSING"
   | "FS-SYMLINK-BLOCKED"
+  | "FS-HARDLINK-BLOCKED"
   | "FS-CYCLE-SKIPPED"
   | "FS-LIMIT-FILES"
   | "FS-LIMIT-BYTES"

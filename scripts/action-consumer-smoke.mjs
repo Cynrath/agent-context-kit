@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { runConsumerCommand } from "./consumer-command.mjs";
+import { assertPnpmLifecycle, runPnpm } from "./pnpm-launcher.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const work = mkdtempSync(path.join(tmpdir(), "ackit-action-consumer-"));
@@ -27,8 +28,7 @@ if (
 }
 const source = path.join(work, "action");
 const consumer = path.join(work, "consumer");
-const pnpmCli = process.env.npm_execpath;
-if (!pnpmCli || !existsSync(pnpmCli)) throw new Error("Run this smoke with pnpm run smoke:action");
+assertPnpmLifecycle(root);
 const paths = [
   "src",
   "templates",
@@ -38,6 +38,8 @@ const paths = [
   "pnpm-workspace.yaml",
   "tsconfig.json",
   "tsconfig.build.json",
+  "packages/local-tools",
+  "packages/desktop",
   "extensions/vscode/package.json",
   "action.yml",
   "scripts/action-package-path.mjs",
@@ -98,19 +100,18 @@ try {
     JSON.parse(readFileSync(path.join(source, "package.json"), "utf8")).packageManager
   )
     throw new Error("Action manifest pin resolved to the consumer");
-  run(
-    process.execPath,
+  runPnpm(
+    ["install", "--frozen-lockfile", "--ignore-scripts", "--filter", "@cynrath/agent-context-kit"],
+    { cwd: source, repoRoot: root },
     [
-      pnpmCli,
-      "install",
-      "--frozen-lockfile",
-      "--ignore-scripts",
-      "--filter",
-      "@cynrath/agent-context-kit",
+      [work, "<fixture>"],
+      [root, "<source>"],
     ],
-    { cwd: source },
   );
-  run(process.execPath, [pnpmCli, "build"], { cwd: source });
+  runPnpm(["build"], { cwd: source, repoRoot: root }, [
+    [work, "<fixture>"],
+    [root, "<source>"],
+  ]);
   run("git", ["init", "-q"], { cwd: consumer });
   writeFileSync(path.join(consumer, "AGENTS.md"), "# Consumer\nReview changes.\n");
   writeFileSync(path.join(consumer, "sample.txt"), "TODO: review fixture\n");

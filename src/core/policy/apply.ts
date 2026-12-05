@@ -1,3 +1,4 @@
+import { SUPPRESSION_ADVISORY_ID } from "../scanner/rules/catalog.js";
 import type { Finding } from "../scanner/types.js";
 import { globMatches } from "./match.js";
 import type { PolicyDocument } from "./types.js";
@@ -70,16 +71,18 @@ export function applyPolicyToFindings(
   return findings.map((finding) => {
     let result = finding;
 
-    const suppressed = suppressionViews.some((view) => {
-      if (!active(view)) return false;
-      if (view.ruleId !== finding.ruleId) return false;
-      const globOk = view.globs.some((glob) => globMatches(glob, finding.relativePath));
-      if (!globOk) return false;
-      const scopeOk =
-        view.scopes.length === 0 ||
-        view.scopes.some((scope) => globMatches(scope, finding.relativePath));
-      return scopeOk;
-    });
+    const suppressed =
+      finding.ruleId !== SUPPRESSION_ADVISORY_ID &&
+      suppressionViews.some((view) => {
+        if (!active(view)) return false;
+        if (view.ruleId !== finding.ruleId) return false;
+        const globOk = view.globs.some((glob) => globMatches(glob, finding.relativePath));
+        if (!globOk) return false;
+        const scopeOk =
+          view.scopes.length === 0 ||
+          view.scopes.some((scope) => globMatches(scope, finding.relativePath));
+        return scopeOk;
+      });
 
     if (suppressed && !finding.suppressed) {
       result = { ...result, suppressed: true, suppressionReason: "policy suppression" };

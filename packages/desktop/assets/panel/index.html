@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en" data-theme="System">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>ACKit · Local control</title>
+    <link rel="stylesheet" href="/panel.css">
+    <script src="/panel.js" defer></script>
+  </head>
+  <body>
+    <aside class="sidebar">
+      <div class="brand"><span class="mark">A</span><div><strong>ACKit</strong><small data-t="Yerel yönetim">Local control</small></div></div>
+      <nav aria-label="Management" id="management-nav">
+        <button type="button" data-page="settings" class="nav active"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span data-t="Genel bakış">Overview</span></button>
+        <details class="nav-group" open>
+          <summary data-t="Erişim ve güvenlik">Access and security</summary>
+          <button type="button" data-page="workspaces" class="nav"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V5a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1Z"/></svg><span data-t="Çalışma alanları">Workspaces</span></button>
+          <button type="button" data-page="permissions" class="nav"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v5c0 5 4 8 8 10 4-2 8-5 8-10V6Z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg><span data-t="İzinler">Permissions</span></button>
+          <button type="button" data-page="approvals" class="nav"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="17" rx="2"/><path d="M9 3h6v4H9zM8 13l2 2 5-5"/></svg><span data-t="Bekleyen onaylar">Approvals</span></button>
+        </details>
+        <details class="nav-group" open>
+          <summary data-t="İzleme">Monitoring</summary>
+          <button type="button" data-page="logs" class="nav"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12a1 1 0 0 1 1 1v16H5V4a1 1 0 0 1 1-1ZM8 8h8M8 12h8M8 16h5"/></svg><span data-t="Kayıtlar">Logs</span></button>
+          <button type="button" data-page="audit" class="nav"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m16 16 5 5M11 8v3l2 2"/></svg><span data-t="Denetim kayıtları">Audit log</span></button>
+        </details>
+        <button type="button" data-page="preferences" class="nav"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="10" cy="18" r="2" fill="currentColor"/></svg><span data-t="Ayarlar">Settings</span></button>
+      </nav>
+      <button type="button" id="sidebar-toggle" class="secondary sidebar-toggle" aria-expanded="true" data-t="Menüyü daralt">Collapse menu</button>
+      <div class="side-foot"><span class="dot"></span><span data-t="Yalnızca yerel erişim">Local access only</span><small id="version"></small></div>
+    </aside>
+    <main>
+      <header class="topbar">
+        <div><div class="eyebrow">AGENT CONTEXT KIT</div><h1 id="page-title">Overview</h1></div>
+        <button type="button" id="refresh" class="secondary" data-t="Yenile">Refresh</button>
+      </header>
+      <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="false"></div>
+      <div id="loading" class="card" data-t="Kontrol ediliyor">Loading…</div>
+      <div id="content" hidden>
+        <section id="page-settings" class="page">
+          <div class="metrics">
+            <article class="metric" id="broker-card" data-status="neutral"><span data-t="Yerel broker işlemi">Local broker process</span><strong id="broker-state">—</strong><small id="broker-detail">—</small></article>
+            <article class="metric" id="transport-card" data-status="neutral"><span data-t="Tünel işlemi">Tunnel connection</span><strong id="transport-state">—</strong><small id="transport-detail" data-t="Süreç çalışıyor, canlı bağlantı demek değildir.">Process running does not mean live-connected.</small></article>
+            <article class="metric" id="pending-card" data-status="neutral"><span data-t="Bekleyen onaylar">Pending approvals</span><strong id="pending-count">0</strong><small data-t="Onaylar yerel güvenlik penceresinde verilir.">Approve in the native security window.</small></article>
+          </div>
+          <article class="card">
+            <div class="card-head"><div><h2 data-t="Yerel broker işlemi">Local broker process</h2><p data-t="Yerel broker sürecini başlatın veya durdurun. Süreç durumu canlı bağlantı demek değildir.">Start or stop the local broker process. Process state is not a live-connection claim.</p></div></div>
+            <div class="actions"><button type="button" id="start" class="positive" data-t="Broker sürecini başlat">Start broker process</button><button type="button" id="stop" class="danger" data-t="Broker sürecini durdur">Stop broker process</button></div>
+          </article>
+          <article class="card">
+            <div class="card-head"><div><h2>Secure MCP Tunnel</h2><p data-t="Bağlantı yalnızca açık onay ile başlatılır.">Connection is explicitly opt-in.</p></div><span id="connection-pill" class="pill">—</span></div>
+            <div class="form-grid">
+              <label><span data-t="Profil">Profile</span><input id="profile" autocomplete="off" maxlength="80"></label>
+              <label><span data-t="Yetkili proje kökü">Authorized project root</span><select id="tunnel-root"></select></label>
+              <label class="wide"><span data-t="Çalışma dizini">Working directory</span><span class="input-row"><input id="tunnel-cwd" list="recent-paths" autocomplete="off"><button type="button" id="browse-tunnel" class="secondary" data-t="Gözat">Browse</button></span></label>
+              <label class="wide"><span data-t="Bağlantı anahtarı">Runtime credential</span><input id="runtime-credential" type="password" autocomplete="new-password" spellcheck="false" maxlength="8192"><small id="credential-state"></small></label>
+            </div>
+            <label class="check"><input type="checkbox" id="enable-write"><span data-t="Dosya yazma ve düzenleme (yerel onay gerekli)">File writes and edits (local approval required)</span></label>
+            <label class="check"><input type="checkbox" id="enable-search"><span data-t="Dosya ve içerik araması (yerel onay gerekli)">File and content search (local approval required)</span></label>
+            <label class="wide"><span data-t="Okuma izni süresi">Read grant duration</span><select id="read-grant"><option value="off" data-t="Kapalı">Off</option><option value="30m" data-t="30 dakika">30 minutes</option><option value="session" data-t="Oturum boyunca">For this session</option><option value="15m" data-t="15 dakika">15 minutes</option><option value="1h" data-t="1 saat">1 hour</option><option value="24h" data-t="24 saat">24 hours</option></select></label>
+            <small data-t="Yalnızca seçilen proje kökü. Yazma, arama ve komut izinleri değişmez.">Selected workspace only. Write, search and command permissions do not change.</small>
+            <p id="read-grant-status" class="muted" role="status" hidden></p>
+            <label class="check"><input type="checkbox" id="remember"><span data-t="Anahtarı Windows güvenli kasasında sakla">Remember in the Windows encrypted vault</span></label>
+            <div class="actions"><button type="button" id="connect" class="primary" data-t="Bağlan">Connect</button><button type="button" id="disconnect" class="danger" data-t="Bağlantıyı kes">Disconnect</button><button type="button" id="forget" class="secondary" data-t="Kayıtlı anahtarı sil">Forget saved credential</button></div>
+            <p id="transport-message" class="muted"></p>
+            <p class="muted" data-t="Süreç çalışıyor, canlı bağlantı demek değildir.">Process running does not mean live-connected.</p>
+          </article>
+        </section>
+        <section id="page-workspaces" class="page" hidden>
+          <article class="card">
+            <div class="card-head"><div><h2 data-t="Yetkili proje kökleri">Authorized workspaces</h2><p data-t="Yeni dizinler açık onaydan sonra kaydedilir.">New roots require explicit authorization.</p><p class="muted" data-t="İlk dizin başlangıç dizinidir.">The first directory is the start directory.</p></div></div>
+            <div id="workspace-list" class="rows"></div>
+            <div class="input-row editor"><input id="workspace-path" autocomplete="off" list="recent-paths" aria-label="Workspace path"><button type="button" id="browse-workspace" class="secondary" data-t="Gözat">Browse</button><button type="button" id="add-workspace" class="primary" data-t="Dizin ekle">Add directory</button></div>
+          </article>
+          <datalist id="recent-paths"></datalist>
+        </section>
+        <section id="page-permissions" class="page" hidden>
+          <article class="card"><h2 data-t="Erişim politikası">Access policy</h2><div class="form-grid"><label><span data-t="Eşleşmeyen komutlar">Unmatched commands</span><select id="unknown"><option value="deny">Deny</option><option value="ask">Ask</option><option value="allow">Allow</option></select></label><label class="check"><input type="checkbox" id="external"><span data-t="Harici dizinler için onay">Require approval for external directories</span></label></div><p class="muted" data-t="Açık engelleme kuralları her zaman önceliklidir.">Explicit deny rules always take precedence.</p></article>
+          <article class="card"><h2 data-t="Kategori izinleri">Category permissions</h2><div id="categories" class="form-grid"></div></article>
+          <article class="card"><h2 data-t="Komut kuralları">Command rules</h2><div id="rule-list" class="rows"></div><div class="input-row editor"><input id="new-pattern" autocomplete="off" placeholder="git status *"><select id="new-decision"><option value="ask">Ask</option><option value="deny">Deny</option><option value="allow">Allow</option></select><button type="button" id="add-rule" class="primary" data-t="Kural ekle">Add rule</button></div></article>
+        </section>
+        <section id="page-approvals" class="page" hidden><article class="card"><h2 data-t="Bekleyen onaylar">Pending approvals</h2><p class="muted" data-t="Onaylar yerel güvenlik penceresinde verilir.">Approve in the native security window.</p><div id="approval-list" class="rows"></div></article></section>
+        <section id="page-logs" class="page" hidden>
+          <article class="card">
+            <div class="card-head"><div><h2 data-t="Kayıtlar">Logs</h2><p data-t="Sistem ve yaşam döngüsü kayıtları. UTC saklanır, yerel saatle gösterilir.">System and lifecycle diagnostics. Stored as UTC, shown in local time.</p></div><span id="logs-follow-pill" class="pill">—</span></div>
+            <div class="log-filters">
+              <label><span data-t="Seviye">Severity</span><select id="logs-level"><option value="">—</option><option value="debug" data-t="Hata ayıklama">Debug</option><option value="info" data-t="Bilgi">Info</option><option value="warn" data-t="Uyarı">Warning</option><option value="error" data-t="Hata">Error</option></select></label>
+              <label><span data-t="Kaynak">Source</span><select id="logs-source"><option value="">—</option><option value="resident" data-t="Yerel işlem">Resident</option><option value="desktop" data-t="Masaüstü">Desktop</option><option value="updater" data-t="Güncelleyici">Updater</option><option value="tunnel" data-t="Tünel">Tunnel</option><option value="native" data-t="Yerel pencere">Native</option><option value="mcp" data-t="MCP">MCP</option><option value="broker" data-t="Onay aracısı">Broker</option></select></label>
+              <label><span data-t="Olay">Event</span><input id="logs-event" autocomplete="off" maxlength="160"></label>
+              <label><span data-t="Arama">Search</span><input id="logs-text" autocomplete="off" maxlength="500"></label>
+              <label><span data-t="Başlangıç tarihi">From date</span><input id="logs-from" type="date"></label>
+              <label><span data-t="Bitiş tarihi">To date</span><input id="logs-to" type="date"></label>
+            </div>
+            <div class="actions"><button type="button" id="logs-refresh" class="secondary" data-t="Yenile">Refresh</button><label class="check"><input id="logs-follow" type="checkbox" checked><span data-t="Otomatik izle">Follow</span></label><button type="button" id="logs-clear" class="danger" data-t="Kayıtları temizle">Clear records</button><button type="button" id="logs-clear-all" class="danger" data-t="Tüm kayıtları temizle">Clear all records</button></div>
+            <div id="logs-state" class="muted" role="status"></div>
+            <div class="log-table"><div class="log-table-head"><span data-t="Zaman">Time</span><span data-t="Seviye">Level</span><span data-t="Kaynak">Source</span><span data-t="Olay">Event</span><span></span></div><div id="log-list" class="log-rows"></div></div>
+            <div class="pagination"><button type="button" id="logs-prev" class="secondary" data-t="Önceki">Previous</button><span id="logs-page" class="muted"></span><button type="button" id="logs-next" class="secondary" data-t="Sonraki">Next</button></div>
+            <p id="logs-cleared" class="muted"></p>
+          </article>
+        </section>
+        <section id="page-audit" class="page" hidden>
+          <article class="card">
+            <div class="card-head"><div><h2 data-t="Denetim kayıtları">Audit log</h2><p data-t="İzin ve onay sonuçları ile kapsam değişiklikleri. Bekleyen onaylar ayrı listededir.">Permission and approval outcomes with scope changes. Pending approvals are listed separately.</p></div><span id="audit-follow-pill" class="pill">—</span></div>
+            <div class="log-filters">
+              <label><span data-t="Sonuç">Outcome</span><select id="audit-outcome"><option value="">—</option><option value="opened" data-t="Başlatıldı">Opened</option><option value="requested" data-t="Onay istendi">Requested</option><option value="decided" data-t="Karar verildi">Decided</option><option value="canceled" data-t="İptal edildi">Canceled</option><option value="closed" data-t="Kapatıldı">Closed</option></select></label>
+              <label><span data-t="Olay">Event</span><input id="audit-event" autocomplete="off" maxlength="160"></label>
+              <label><span data-t="Arama">Search</span><input id="audit-text" autocomplete="off" maxlength="500"></label>
+              <label><span data-t="Başlangıç tarihi">From date</span><input id="audit-from" type="date"></label>
+              <label><span data-t="Bitiş tarihi">To date</span><input id="audit-to" type="date"></label>
+            </div>
+            <div class="actions"><button type="button" id="audit-refresh" class="secondary" data-t="Yenile">Refresh</button><label class="check"><input id="audit-follow" type="checkbox" checked><span data-t="Otomatik izle">Follow</span></label><button type="button" id="audit-clear" class="danger" data-t="Kayıtları temizle">Clear records</button></div>
+            <div id="audit-state" class="muted" role="status"></div>
+            <div class="log-table"><div class="log-table-head"><span data-t="Zaman">Time</span><span data-t="Sonuç">Outcome</span><span data-t="Kaynak">Source</span><span data-t="Olay">Event</span><span></span></div><div id="audit-list" class="log-rows"></div></div>
+            <div class="pagination"><button type="button" id="audit-prev" class="secondary" data-t="Önceki">Previous</button><span id="audit-page" class="muted"></span><button type="button" id="audit-next" class="secondary" data-t="Sonraki">Next</button></div>
+            <p id="audit-cleared" class="muted"></p>
+          </article>
+        </section>
+        <section id="page-preferences" class="page" hidden>
+          <details class="card settings-section"><summary><span data-t="Görünüm">Appearance</span></summary><div class="settings-body"><div class="form-grid"><label><span data-t="Dil">Language</span><select id="language"></select></label><label><span data-t="Tema">Theme</span><select id="theme"><option value="System" data-t="system">System</option><option value="Light" data-t="Açık tema">Light</option><option value="Dark" data-t="Koyu tema">Dark</option></select></label><label><span data-t="Saat biçimi">Time format</span><select id="time-format"><option value="system" data-t="Sistem (dil varsayılanı)">System default</option><option value="12h" data-t="12 saat">12-hour</option><option value="24h" data-t="24 saat">24-hour</option></select></label></div></div></details>
+          <details class="card settings-section"><summary><span data-t="Bildirimler">Notifications</span></summary><div class="settings-body"><label class="check"><input type="checkbox" id="alertSound"><span data-t="Uyarı ve hata bildirim sesi">Warning and error sound</span></label><label><span data-t="Onay sesi">Approval sound</span><select id="approvalSound"><option value="chime" data-t="Varsayılan zil">Default chime</option><option value="soft" data-t="Yumuşak zil">Soft chime</option><option value="single" data-t="Tek ton">Single tone</option><option value="off" data-t="Kapalı">Off</option><option value="custom" data-t="Özel ses dosyası">Custom sound file</option></select></label><label><span data-t="Ses dosyası URL">Sound file URL</span><span class="input-row"><input id="sound-url" type="url" maxlength="2048" placeholder="https://example.com/chime.wav" autocomplete="off"><button type="button" id="import-sound" class="secondary" data-t="Sesi yükle">Import sound</button></span></label><label><span data-t="Ses dosyası yükle">Upload sound file</span><span class="input-row"><input id="sound-file" type="file" accept=".wav,.mp3,audio/wav,audio/mpeg"><button type="button" id="upload-sound" class="secondary" data-t="Dosyayı yükle">Upload file</button><button type="button" id="preview-sound" class="secondary" data-t="Sesi önizle">Preview sound</button></span><small id="sound-name" class="muted"></small></label><small data-t="WAV/MP3, en fazla 2 MiB (sıkıştırılmış), 5 saniye / 512 KiB PCM. Yerelde saklanır.">WAV/MP3, max 2 MiB compressed, 5 seconds / 512 KiB PCM. Cached locally.</small></div></details>
+          <details class="card settings-section" open><summary><span data-t="Başlangıç ve güncellemeler">Startup and updates</span></summary><div class="settings-body"><label class="check"><input id="autostart" type="checkbox"><span data-t="Oturum açıldığında başlat">Start at login</span></label><label class="check"><input id="auto-update" type="checkbox"><span data-t="Otomatik güncelleme kontrolü">Automatic update check</span></label><div class="form-grid"><label><span data-t="Kanal">Channel</span><select id="pu-channel"><option value="stable" data-t="Kararlı">Stable</option><option value="preview" data-t="Önizleme">Preview</option><option value="development" data-t="Geliştirme">Development</option></select></label><label id="pu-branch-row" hidden><span data-t="Geliştirme dalı">Development branch</span><span class="input-row"><select id="pu-branch"><option value="" data-t="Dal seçin">Select a branch</option></select><button type="button" id="pu-refresh-branches" class="secondary" data-t="Dalları yenile">Refresh branches</button></span><small id="pu-branch-status" class="muted"></small></label><label><span data-t="Kontrol aralığı">Check interval</span><select id="pu-interval"><option value="1">1 hour</option><option value="6">6 hours</option><option value="12">12 hours</option><option value="24">24 hours</option></select></label><label class="check"><input id="pu-autorestart" type="checkbox"><span data-t="Otomatik yeniden başlat">Restart automatically</span></label></div><div class="actions"><button type="button" id="pu-save-channel" class="secondary" data-t="Kanalı kaydet" hidden>Save channel</button><button type="button" id="update" class="secondary" data-t="Güncellemeleri kontrol et">Check for updates</button><button type="button" id="pu-apply" class="primary" data-t="Güncelle ve yeniden başlat">Update and restart</button><button type="button" id="pu-rollback" class="secondary" data-t="Önceki sürüme dön">Roll back</button></div><p id="pu-status" class="muted"></p><p class="muted" data-t="Yerel hazırlık: ackit-desktop prepare">Local preparation: ackit-desktop prepare</p></div></details>
+          <details class="card settings-section"><summary><span data-t="Bakım">Maintenance</span></summary><div class="settings-body"><p class="muted" data-t="Yeniden başlatma ve çıkış ikincil bakım işlemleridir. Tünel bağlantısını kesmek broker sürecini durdurmaz.">Restart and quit are secondary maintenance actions. Disconnecting the tunnel does not stop the broker process.</p><div class="actions"><button type="button" id="restart" class="secondary" data-t="Yeniden başlat">Restart</button><button type="button" id="quit" class="secondary" data-t="Tamamen çık">Quit</button></div></div></details>
+          <details class="card settings-section"><summary><span data-t="Sistem bilgileri">System information</span></summary><div class="settings-body"><dl id="system-info"></dl></div></details>
+        </section>
+      </div>
+      <div id="forget-modal-backdrop" class="modal-backdrop" hidden>
+        <div id="forget-modal" role="dialog" aria-modal="true" aria-labelledby="forget-title">
+          <h3 id="forget-title" data-t="Kayıtlı bağlantı anahtarı silinsin mi?">Delete the stored connection credential?</h3>
+          <ul class="scope">
+            <li data-t="Yalnızca bu cihazdaki Windows kasasındaki kayıt silinir.">Only the record in the Windows vault on this device is deleted.</li>
+            <li data-t="Silme sonrası bağlanmak için anahtarı yeniden girmen gerekir.">After deletion you must re-enter the key to connect.</li>
+            <li data-t="Uzak tarafta hiçbir şey iptal edilmez.">Nothing is revoked on the remote side.</li>
+            <li data-t="Çalışma alanları ve izin dosyaları aynen kalır.">Workspace and permission files stay untouched.</li>
+          </ul>
+          <p class="muted"><span data-t="Onay cümlesini aynen yazın:">Type the confirmation phrase exactly:</span> <code id="forget-expected"></code></p>
+          <label class="wide"><span data-t="Onay cümlesi">Confirmation phrase</span><input id="forget-confirm-input" autocomplete="off" spellcheck="false" maxlength="80"></label>
+          <p id="forget-error" class="error" role="alert" hidden></p>
+          <div class="actions"><button type="button" id="forget-confirm" class="danger" disabled data-t="Kayıtlı anahtarı sil">Forget saved credential</button><button type="button" id="forget-cancel" class="secondary" data-t="Vazgeç">Cancel</button></div>
+        </div>
+      </div>
+      <div id="clear-modal" class="modal-backdrop" hidden>
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="clear-title">
+          <h2 id="clear-title" data-t="Kayıtları temizle">Clear records</h2>
+          <p id="clear-scope" class="muted"></p>
+          <p data-t="Bu işlem geri alınamaz. Denetim kanıtı gerekiyorsa önce dışa aktarın.">This cannot be undone. Export audit evidence first if you need it.</p>
+          <label id="clear-phrase-row" for="clear-phrase"><span id="clear-phrase-label" data-t="Onay için ifadeyi yazın">Type the phrase to confirm</span><input id="clear-phrase" autocomplete="off" maxlength="64" spellcheck="false"></label>
+          <p id="clear-error" class="modal-error" role="alert"></p>
+          <div class="actions"><button type="button" id="clear-confirm" class="danger" data-t="Sil">Delete</button><button type="button" id="clear-cancel" class="secondary" data-t="Vazgeç">Cancel</button></div>
+        </div>
+      </div>
+    </main>
+  </body>
+</html>

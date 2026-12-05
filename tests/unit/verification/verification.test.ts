@@ -398,4 +398,86 @@ describe("verifier independence (TASK-0080, ADR-0031)", () => {
       problemCode: VERDICT_PROBLEM_CODES.bindingMissing,
     });
   });
+
+  it("middle-file delete never causes id reuse or history overwrite (audit run-1 fix 6)", async () => {
+    const taskId = await setupTaskWithEvidence();
+    const verdicts = new VerdictStore(rootPath);
+    const registry = await evidenceRegistryFor(taskId);
+    const dir = path.join(rootPath, ".ackit", "workflow", taskId, "verdicts");
+    const { readFile, unlink } = await import("node:fs/promises");
+    for (const summary of ["first review", "second review", "third review"]) {
+      await verdicts.register(taskId, verdictInput({ summary }), {
+        evidenceRegistry: registry,
+        ...(await proofFor(taskId)),
+      });
+    }
+    // Filesystem-level delete of the middle record (operator error, not API).
+    await unlink(path.join(dir, "VR-0002.yaml"));
+    const thirdBefore = await readFile(path.join(dir, "VR-0003.yaml"), "utf8");
+    expect(thirdBefore).toContain("third review");
+    const fourth = await verdicts.register(taskId, verdictInput({ summary: "fourth review" }), {
+      evidenceRegistry: registry,
+      ...(await proofFor(taskId)),
+    });
+    // Appends as VR-0004; the live VR-0003 history is byte-identical.
+    expect(fourth.id).toBe("VR-0004");
+    expect(await readFile(path.join(dir, "VR-0003.yaml"), "utf8")).toBe(thirdBefore);
+    expect((await verdicts.list(taskId)).map((v) => v.id)).toEqual([
+      "VR-0001",
+      "VR-0003",
+      "VR-0004",
+    ]);
+  });
+
+  it("highest-file delete never reuses the deleted id (durable sequence floor)", async () => {
+    const taskId = await setupTaskWithEvidence();
+    const verdicts = new VerdictStore(rootPath);
+    const registry = await evidenceRegistryFor(taskId);
+    const dir = path.join(rootPath, ".ackit", "workflow", taskId, "verdicts");
+    const { readFile, unlink } = await import("node:fs/promises");
+    for (const summary of ["first review", "second review", "third review"]) {
+      await verdicts.register(taskId, verdictInput({ summary }), {
+        evidenceRegistry: registry,
+        ...(await proofFor(taskId)),
+      });
+    }
+    // Filesystem-level delete of the HIGHEST record: the id stays retired.
+    await unlink(path.join(dir, "VR-0003.yaml"));
+    const secondBefore = await readFile(path.join(dir, "VR-0002.yaml"), "utf8");
+    const fourth = await verdicts.register(taskId, verdictInput({ summary: "fourth review" }), {
+      evidenceRegistry: registry,
+      ...(await proofFor(taskId)),
+    });
+    expect(fourth.id).toBe("VR-0004");
+    expect(await readFile(path.join(dir, "VR-0002.yaml"), "utf8")).toBe(secondBefore);
+    expect((await verdicts.list(taskId)).map((v) => v.id)).toEqual([
+      "VR-0001",
+      "VR-0002",
+      "VR-0004",
+    ]);
+  });
+
+  it("total wipe of verdict files never restarts the id sequence (durable sequence floor)", async () => {
+    const taskId = await setupTaskWithEvidence();
+    const verdicts = new VerdictStore(rootPath);
+    const registry = await evidenceRegistryFor(taskId);
+    const dir = path.join(rootPath, ".ackit", "workflow", taskId, "verdicts");
+    const { rm, readdir } = await import("node:fs/promises");
+    for (const summary of ["first review", "second review"]) {
+      await verdicts.register(taskId, verdictInput({ summary }), {
+        evidenceRegistry: registry,
+        ...(await proofFor(taskId)),
+      });
+    }
+    for (const entry of await readdir(dir)) {
+      if (entry.endsWith(".yaml")) await rm(path.join(dir, entry));
+    }
+    const third = await verdicts.register(taskId, verdictInput({ summary: "post-wipe review" }), {
+      evidenceRegistry: registry,
+      ...(await proofFor(taskId)),
+    });
+    // Continues at VR-0003, never re-issues VR-0001/VR-0002.
+    expect(third.id).toBe("VR-0003");
+    expect((await verdicts.list(taskId)).map((v) => v.id)).toEqual(["VR-0003"]);
+  });
 });

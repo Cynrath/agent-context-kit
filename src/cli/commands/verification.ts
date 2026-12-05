@@ -20,6 +20,7 @@ import { enforceAckitBoundary } from "./policy-boundary.js";
 
 interface VerificationCommandBase {
   root?: string | undefined;
+  config?: string | undefined;
   json: boolean;
   quiet: boolean;
   debug?: boolean | undefined;
@@ -156,6 +157,7 @@ export async function runVerificationCommand(
         const boundary = await enforceAckitBoundary({
           boundary: "verdictRegistration",
           root: base.root,
+          configPath: base.config,
           quiet: base.quiet,
           debug: base.debug,
         });
@@ -347,6 +349,7 @@ export function registerVerificationCommands(program: Command, invocation: CliIn
       invocation.exitCode = await runVerificationCommand(
         {
           root: parentOptions.root,
+          config: parentOptions.config,
           json: parentOptions.json ?? false,
           quiet: parentOptions.quiet ?? false,
         },
@@ -368,6 +371,7 @@ export function registerVerificationCommands(program: Command, invocation: CliIn
       invocation.exitCode = await runVerificationCommand(
         {
           root: parentOptions.root,
+          config: parentOptions.config,
           json: parentOptions.json ?? false,
           quiet: parentOptions.quiet ?? false,
         },
@@ -384,6 +388,7 @@ export function registerVerificationCommands(program: Command, invocation: CliIn
       invocation.exitCode = await runVerificationCommand(
         {
           root: parentOptions.root,
+          config: parentOptions.config,
           json: parentOptions.json ?? false,
           quiet: parentOptions.quiet ?? false,
         },

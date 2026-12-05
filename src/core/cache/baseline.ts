@@ -2,6 +2,8 @@ import { promises as fsp } from "node:fs";
 import path from "node:path";
 import { getPackageIdentity } from "../../shared/version.js";
 import type { RepositoryRoot } from "../filesystem/root.js";
+import { isActionableFinding } from "../scanner/classify-findings.js";
+import { SUPPRESSION_ADVISORY_ID } from "../scanner/rules/catalog.js";
 import type { Finding } from "../scanner/types.js";
 
 export const BASELINE_SCHEMA_VERSION = 1;
@@ -13,6 +15,7 @@ export interface BaselineEntry {
   line: number;
   column: number;
   severity: string;
+  suppressed?: true;
 }
 
 export interface Baseline {
@@ -40,6 +43,7 @@ export function toBaselineEntries(findings: readonly Finding[]): BaselineEntry[]
     line: finding.line,
     column: finding.column,
     severity: finding.severity,
+    ...(finding.suppressed ? { suppressed: true } : {}),
   }));
 }
 
@@ -82,16 +86,19 @@ export async function readBaseline(
 
 /**
  * Compare (REQ-BASE-001): new = fingerprints not present in the baseline;
- * fixed = baseline fingerprints absent from the current run. Suppressed
- * findings never enter either side.
+ * fixed = previously active fingerprints absent from the current run.
+ * A suppression leaves the original fingerprint visible in both reports.
  */
 export function compareBaseline(findings: readonly Finding[], baseline: Baseline): BaselineDiff {
-  const known = new Set(baseline.findings.map((entry) => entry.fingerprint));
+  const activeEntries = baseline.findings.filter(
+    (entry) => !entry.suppressed && entry.ruleId !== SUPPRESSION_ADVISORY_ID,
+  );
+  const known = new Set(activeEntries.map((entry) => entry.fingerprint));
   const newFindings = findings.filter(
-    (finding) => !finding.suppressed && !known.has(finding.fingerprint),
+    (finding) => isActionableFinding(finding) && !known.has(finding.fingerprint),
   );
   const currentFingerprints = new Set(findings.map((finding) => finding.fingerprint));
-  const fixedCount = baseline.findings.filter(
+  const fixedCount = activeEntries.filter(
     (entry) => !currentFingerprints.has(entry.fingerprint),
   ).length;
   return { newFindings, fixedCount };

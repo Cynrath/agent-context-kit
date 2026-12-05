@@ -136,6 +136,13 @@ export interface BuildPackOptions {
     | import("../profiles/types.js").Profile
     | undefined;
   /**
+   * Manifest verbosity (TASK-0118): "full" preserves the exact contract
+   * (per-entry reason + sha256 for all 1000+ scanned files); "compact"
+   * keeps identity fields only and replaces the hashes with a single
+   * manifest digest for drill-down verification. Default "full".
+   */
+  manifest?: "full" | "compact" | undefined;
+  /**
    * Task-aware ranking context (TASK-0049 / ADR-0027 §5), precomputed by the
    * caller: declared scope globs from the task doc, reference paths from
    * intent/plan/spec/evidence/checkpoint material, and the changed-file boost.
@@ -198,7 +205,14 @@ export async function buildContextPack(
         : (profileData as import("../profiles/types.js").Profile).contextBudget?.maxTokens
       : undefined;
   const maxTokens = options.maxTokens ?? profileBudget ?? 100_000;
-  const collection = await collectScanTargets(root, { skipClassification: false });
+  const collection = await collectScanTargets(root, {
+    skipClassification: false,
+    // Audit run-1 fix: the declared traversal envelope must actually bind
+    // discovery — previously every repo file was read, hashed, and retained
+    // before the token budget ran, so untrusted repo size directly drove
+    // operator memory/CPU/time.
+    limits: options.limits,
+  });
   // Checkpoint 2: after discovery, before any content work.
   if (signal?.aborted) throw new DOMException(PACK_ABORTED_MESSAGE, "AbortError");
 
@@ -463,6 +477,7 @@ export async function buildContextPack(
     }
   }
   const markdown = renderMarkdown(identity.version, maxTokens, usedTokens, sectionBodies, included);
+  const manifestMode = options.manifest ?? "full";
   const json = renderJson(
     identity.version,
     maxTokens,
@@ -471,6 +486,7 @@ export async function buildContextPack(
     sectionBodies,
     included,
     profileTrace,
+    manifestMode,
   );
 
   // Final defense-in-depth: the same catalog rules verify EMITTED surfaces.
@@ -571,7 +587,8 @@ function renderJson(
   manifest: readonly PackManifestEntry[],
   sections: Map<string, string>,
   files: readonly Scored[],
-  profile?: { requested: string | null; resolved: string; source: string } | undefined,
+  profile: { requested: string | null; resolved: string; source: string } | undefined,
+  manifestMode: "full" | "compact",
 ): string {
   const contextSectionEntries = [...sections.entries()].map(([rel, body]) => ({
     id: rel.replace("(context)/", ""),
@@ -586,6 +603,27 @@ function renderJson(
     sha256: f.hash,
     bytes: f.bytes,
   }));
+  const counts = { included: 0, excluded: 0, scrubbed: 0, contextSection: 0 };
+  for (const entry of manifest) {
+    if (entry.action === "included") counts.included++;
+    else if (entry.action === "excluded") counts.excluded++;
+    else if (entry.action === "scrubbed") counts.scrubbed++;
+    else counts.contextSection++;
+  }
+  const manifestPayload =
+    manifestMode === "compact"
+      ? {
+          mode: "compact" as const,
+          digest: createHash("sha256").update(JSON.stringify(manifest)).digest("hex"),
+          counts,
+          entries: manifest.map((entry) => ({
+            relativePath: entry.relativePath,
+            action: entry.action,
+            estimatedTokens: entry.estimatedTokens,
+            bytes: entry.bytes,
+          })),
+        }
+      : manifest;
   return `${JSON.stringify(
     {
       schemaVersion: PACK_SCHEMA_VERSION,
@@ -595,7 +633,7 @@ function renderJson(
       ...(profile ? { profile } : {}),
       contextSections: contextSectionEntries,
       files: fileEntries,
-      manifest,
+      manifest: manifestPayload,
     },
     null,
     2,

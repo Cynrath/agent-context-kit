@@ -16,12 +16,22 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..");
 
-// Files to audit: shipped runtime
-const AUDIT_GLOBS = ["src", "extensions/vscode/src", "templates", "dist/action"];
+// Files to audit: shipped runtime (TASK-0112: local-tools/desktop included)
+const AUDIT_GLOBS = [
+  "src",
+  "packages/local-tools",
+  "packages/desktop",
+  "extensions/vscode/src",
+  "templates",
+  "dist/action",
+];
 
 const ALLOWED_HTTP_MODULES = new Set([
   "src/core/dashboard/server.ts",
   "src/core/reporting/serve.ts",
+  // ADR-0036: authenticated management server only, no outbound client.
+  "packages/desktop/src/web-panel.ts",
+  "packages/desktop/dist/web-panel.js",
 ]);
 
 const FORBIDDEN = [
@@ -237,6 +247,28 @@ async function main() {
       scanned += 1;
 
       for (const rule of FORBIDDEN) {
+        // ADR-0036: explicit public HTTPS sound import only, no general client.
+        if (
+          [
+            "packages/desktop/src/approval-sound.ts",
+            "packages/desktop/dist/approval-sound.js",
+          ].includes(rel) &&
+          ["node-https-import", "dns-resolve"].includes(rule.id)
+        )
+          continue;
+        // ADR-0039: the shared product updater's single narrow network
+        // exception — explicit user-initiated update checks/downloads only
+        // (canonical GitHub API/release hosts + trusted npm registry,
+        // redirect/host allowlist, no credentials). Source and compiled
+        // counterparts are allowlisted separately by exact path.
+        if (
+          [
+            "packages/desktop/src/product-update/sources.ts",
+            "packages/desktop/dist/product-update/sources.js",
+          ].includes(rel) &&
+          ["node-https-import"].includes(rule.id)
+        )
+          continue;
         const re = new RegExp(rule.pattern.source, rule.pattern.flags);
         for (const m of content.matchAll(re)) {
           const pos = m.index ?? 0;
@@ -296,7 +328,7 @@ async function main() {
         });
       }
 
-      if (rel.startsWith("src/") || rel.startsWith("extensions/")) {
+      if (rel.startsWith("src/") || rel.startsWith("packages/") || rel.startsWith("extensions/")) {
         for (const re of GIT_NETWORK) {
           const gRe = new RegExp(re.source, re.flags);
           for (const gm of content.matchAll(gRe)) {

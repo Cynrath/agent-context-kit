@@ -2,6 +2,7 @@ import * as path from "node:path";
 import {
   analyzeOptimize,
   buildInstructionGraph,
+  type Finding,
   resolveEffectiveStack,
 } from "@cynrath/agent-context-kit";
 import * as vscode from "vscode";
@@ -100,29 +101,27 @@ class FindingsProvider implements vscode.TreeDataProvider<vscode.TreeItem> {
         ),
       ];
     }
-    const findings = (
-      snap.scan as unknown as {
-        findings: Array<{
-          ruleId: string;
-          severity: string;
-          message: string;
-          relativePath: string;
-          line: number;
-          column: number;
-        }>;
-      }
-    ).findings;
+    const classification = snap.findingGroups;
+    if (!classification) return [];
     if (!el) {
-      // Group by severity
-      const groups = new Map<string, typeof findings>();
-      for (const f of findings) {
-        const g = groups.get(f.severity) ?? [];
-        g.push(f);
-        groups.set(f.severity, g);
+      const groups = new Map<string, Finding[]>();
+      for (const finding of classification.active) {
+        const group = groups.get(finding.severity) ?? [];
+        group.push(finding);
+        groups.set(finding.severity, group);
       }
-      const order = ["critical", "high", "medium", "low", "info"];
+      groups.set("Suppressed originals", classification.suppressed);
+      groups.set("Suppression audit", classification.audit);
+      const order = [
+        "critical",
+        "high",
+        "medium",
+        "low",
+        "Suppressed originals",
+        "Suppression audit",
+      ];
       return order
-        .filter((s) => groups.has(s))
+        .filter((s) => (groups.get(s)?.length ?? 0) > 0)
         .map((sev) => {
           const list = groups.get(sev) ?? [];
           const item = new vscode.TreeItem(
@@ -132,13 +131,13 @@ class FindingsProvider implements vscode.TreeDataProvider<vscode.TreeItem> {
           item.iconPath = new vscode.ThemeIcon(
             sev === "critical" || sev === "high" ? "error" : sev === "medium" ? "warning" : "info",
           );
-          (item as unknown as { _sev: string; _list: typeof findings })._sev = sev;
-          (item as unknown as { _sev: string; _list: typeof findings })._list = list;
+          (item as unknown as { _sev: string; _list: Finding[] })._sev = sev;
+          (item as unknown as { _sev: string; _list: Finding[] })._list = list;
           return item;
         });
     }
-    const sev = (el as unknown as { _sev?: string; _list?: typeof findings })._sev;
-    const list = (el as unknown as { _sev?: string; _list?: typeof findings })._list;
+    const sev = (el as unknown as { _sev?: string; _list?: Finding[] })._sev;
+    const list = (el as unknown as { _sev?: string; _list?: Finding[] })._list;
     if (sev && list) {
       return list.slice(0, 50).map((f) => {
         const item = new vscode.TreeItem(
@@ -373,18 +372,7 @@ export async function activate(context: vscode.ExtensionContext) {
   async function refreshDiagnostics() {
     const snap = service?.getSnapshot();
     if (!snap?.scan) return;
-    const findings = (
-      snap.scan as unknown as {
-        findings: Array<{
-          ruleId: string;
-          severity: string;
-          message: string;
-          relativePath: string;
-          line: number;
-          column: number;
-        }>;
-      }
-    ).findings;
+    const findings = snap.findingGroups?.active ?? [];
     diagCollection.clear();
     const byUri = new Map<string, vscode.Diagnostic[]>();
     for (const f of findings) {

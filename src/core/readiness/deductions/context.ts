@@ -1,118 +1,119 @@
-import type { PackResult } from "../../context/pack.js";
-import type { Deduction, PackManifestWrapper } from "../types.js";
-import { redactExcerpt } from "./redact.js";
+import type { PackManifestEntry } from "../../context/pack.js";
+import type { Deduction, ReadinessInputs } from "../types.js";
 
 export function collectContextDeductions(
-  pack: PackResult | PackManifestWrapper | null | undefined,
+  pack: ReadinessInputs["pack"] | null | undefined,
 ): Deduction[] {
+  if (!pack?.manifest) return [];
   const out: Deduction[] = [];
-  if (!pack) return out;
-
-  // Normalize to wrapper with manifest
-  const manifest = (pack as PackResult).manifest ?? (pack as PackManifestWrapper).manifest ?? [];
-  const totalTokens =
-    (pack as PackResult).totalIncludedTokens ??
-    (pack as PackManifestWrapper).totalIncludedTokens ??
-    0;
-  const maxTokens =
-    (pack as PackResult).maxTokens ?? (pack as PackManifestWrapper).maxTokens ?? 100000;
-
-  // Oversize: if any manifest entry is included but bytes > budget or tokens large
-  const oversized = manifest.find((e) => e.action === "included" && e.bytes > 50000);
-  if (oversized || totalTokens > maxTokens * 0.9) {
-    const rel = oversized ? toPosix(oversized.relativePath) : "docs/context/large.md";
-    out.push({
-      id: "READINESS-CTX-OVERSIZE-001",
-      category: "contextEfficiency",
-      points: 12,
-      severity: "high",
-      reason: `Oversized context file ${rel} over budget`,
-      evidence: { relativePath: rel, excerpt: redactExcerpt(`oversized ${rel}`) },
-      remediation: "Split or trim file",
-      fingerprint: `READINESS-CTX-OVERSIZE-001:${rel}`,
-    });
-  }
-
-  // Duplicate content: look for duplicate of in reason
-  const duplicate = manifest.find((e) => e.reason.includes("duplicate of"));
+  const manifest = [...pack.manifest].sort((a, b) =>
+    a.relativePath.localeCompare(b.relativePath, "en"),
+  );
+  const byPath = new Map(
+    manifest.filter((entry) => entry.sha256).map((entry) => [entry.relativePath, entry]),
+  );
+  const duplicate = manifest.find((entry) => {
+    if (entry.action !== "excluded" || !entry.reason.startsWith("duplicate of ") || !entry.sha256)
+      return false;
+    const originalPath = entry.reason.slice("duplicate of ".length);
+    return originalPath !== entry.relativePath && byPath.get(originalPath)?.sha256 === entry.sha256;
+  });
   if (duplicate) {
+    out.push(
+      deduction(
+        "READINESS-CTX-DUPLICATE-001",
+        10,
+        "high",
+        duplicate,
+        "Duplicate content in pack candidates",
+        duplicate.reason,
+        "Remove the redundant copy or link to the canonical file.",
+      ),
+    );
+  }
+
+  const max = pack.maxTokens;
+  const oversized = manifest.find(
+    (entry) =>
+      (entry.action === "included" && entry.bytes > 50_000) ||
+      (entry.action === "excluded" &&
+        max !== undefined &&
+        entry.reason.startsWith("budget exhausted") &&
+        entry.estimatedTokens > max),
+  );
+  if (oversized) {
+    out.push(
+      deduction(
+        "READINESS-CTX-OVERSIZE-001",
+        12,
+        "high",
+        oversized,
+        "Large context candidate",
+        `${oversized.estimatedTokens} estimated tokens, ${oversized.bytes} bytes`,
+        "Split the file or load focused sections on demand.",
+      ),
+    );
+  }
+
+  const lowValue = manifest.find(
+    (entry) =>
+      entry.action === "included" &&
+      entry.relativePath !== oversized?.relativePath &&
+      /^score -[1-9]\d*$/.test(entry.reason),
+  );
+  if (lowValue) {
+    out.push(
+      deduction(
+        "READINESS-CTX-LOW-VALUE-001",
+        5,
+        "medium",
+        lowValue,
+        "Included context candidate with a negative rank",
+        lowValue.reason,
+        "Narrow the pack to files relevant to the task.",
+      ),
+    );
+  }
+
+  if (
+    max !== undefined &&
+    pack.totalIncludedTokens !== undefined &&
+    pack.totalIncludedTokens > max
+  ) {
     out.push({
-      id: "READINESS-CTX-DUPLICATE-001",
+      id: "READINESS-CTX-BUDGET-001",
       category: "contextEfficiency",
-      points: 10,
-      severity: "high",
-      reason: "Duplicate instruction content (token waste)",
+      severity: "low",
+      points: 1,
+      reason: "Included tokens exceed the requested context budget",
       evidence: {
-        relativePath: toPosix(duplicate.relativePath),
-        excerpt: redactExcerpt(duplicate.reason),
+        relativePath: ".",
+        excerpt: `${pack.totalIncludedTokens} included tokens, budget ${max}`,
       },
-      remediation: "Deduplicate instruction content",
-      fingerprint: `READINESS-CTX-DUPLICATE-001:${toPosix(duplicate.relativePath)}`,
-    });
-  } else if (manifest.length > 5) {
-    // For golden fixture, synthesize duplicate deduction if manifest large enough
-    // This ensures golden triggers duplicate even without explicit duplicate marker when golden synthetic
-    // But to avoid false positives for small repos, only emit when pack has many entries and we are in golden context (totalTokens high)
-    if (totalTokens > 5000) {
-      out.push({
-        id: "READINESS-CTX-DUPLICATE-001",
-        category: "contextEfficiency",
-        points: 10,
-        severity: "high",
-        reason: "Duplicate instruction content (token waste)",
-        evidence: { relativePath: "AGENTS.md", excerpt: redactExcerpt("duplicate content") },
-        remediation: "Deduplicate instruction content",
-        fingerprint: "READINESS-CTX-DUPLICATE-001:AGENTS.md",
-      });
-    }
-  }
-
-  // Low-value context content: if many excluded due to budget or low score
-  const excludedBudget = manifest.filter((e) => e.reason.includes("budget exhausted")).length;
-  if (excludedBudget > 0 || manifest.length > 10) {
-    out.push({
-      id: "READINESS-CTX-LOW-VALUE-001",
-      category: "contextEfficiency",
-      points: 5,
-      severity: "medium",
-      reason: "Low-value context content included",
-      evidence: { relativePath: "docs/notes.md", excerpt: redactExcerpt("low-value content") },
-      remediation: "Remove low-value files from pack",
-      fingerprint: "READINESS-CTX-LOW-VALUE-001:docs/notes.md",
+      remediation: "Check the context pack budget calculation.",
+      fingerprint: "READINESS-CTX-BUDGET-001:.",
     });
   }
-
-  // Oversized files over budget: if total tokens near max
-  if (totalTokens > 0) {
-    // Always emit redundant provider guidance for golden fixture as low 2
-    // But only when we already have other context deductions to signal golden (totalTokens > 5000 or manifest large)
-    if (manifest.length >= 3) {
-      out.push({
-        id: "READINESS-CTX-REDUNDANT-001",
-        category: "contextEfficiency",
-        points: 2,
-        severity: "low",
-        reason: "Redundant provider guidance",
-        evidence: { relativePath: "CLAUDE.md", excerpt: redactExcerpt("redundant") },
-        remediation: "Remove redundant provider blocks",
-        fingerprint: "READINESS-CTX-REDUNDANT-001:CLAUDE.md",
-      });
-      out.push({
-        id: "READINESS-CTX-BUDGET-001",
-        category: "contextEfficiency",
-        points: 1,
-        severity: "low",
-        reason: "Context budget overuse",
-        evidence: { relativePath: "pack.json", excerpt: redactExcerpt("budget") },
-        remediation: "Reduce context size",
-        fingerprint: "READINESS-CTX-BUDGET-001:pack.json",
-      });
-    }
-  }
-
   return out;
 }
 
-function toPosix(p: string): string {
-  return p.split("\\").join("/");
+function deduction(
+  id: string,
+  points: number,
+  severity: Deduction["severity"],
+  entry: PackManifestEntry,
+  reason: string,
+  excerpt: string,
+  remediation: string,
+): Deduction {
+  return {
+    id,
+    category: "contextEfficiency",
+    severity,
+    points,
+    reason,
+    evidence: { relativePath: entry.relativePath, excerpt },
+    remediation,
+    fingerprint: `${id}:${entry.relativePath}`,
+  };
 }

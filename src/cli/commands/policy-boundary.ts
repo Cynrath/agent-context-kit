@@ -19,6 +19,7 @@ import { EXIT_CODES, type ExitCodeValue } from "../../shared/exit-codes.js";
 export async function enforceAckitBoundary(options: {
   boundary: "forceCompletion" | "checkpointExport" | "verdictRegistration";
   root?: string | undefined;
+  configPath?: string | undefined;
   quiet: boolean;
   debug?: boolean | undefined;
 }): Promise<ExitCodeValue | null> {
@@ -28,7 +29,7 @@ export async function enforceAckitBoundary(options: {
     const { enforceBoundary, resolveAutonomy, resolvePolicy } = await import(
       "../../core/policy/index.js"
     );
-    const configResult = await loadAckitConfig(rootPath, {});
+    const configResult = await loadAckitConfig(rootPath, { configPath: options.configPath });
     const layers: unknown[] = [];
     if (configResult.ok) {
       const resolvedPolicy = await resolvePolicy(

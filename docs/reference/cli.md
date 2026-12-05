@@ -77,8 +77,19 @@ the npm package alone never rewrites files. Statuses: `up-to-date`,
 --since ref --range a..b  commit-range sets (merge-base)
 --baseline file         compare: fail on new findings
 --write-baseline file   persist structural baseline (no evidence stored)
+--fail-below n          fail if the Readiness score is below n (integer 0–100)
+--strict                require the configured Readiness threshold or default 80
 --watch                 re-scan on changes until Ctrl+C
 ```
 
 Machine-readable stdout is always pure JSON in the respective modes;
 diagnostics go to stderr.
+
+Scan severity and baseline gates use active findings. Suppression audits
+can become severity-gated via a policy override for ACKIT099. Baselines
+written by this implementation record whether an original was suppressed,
+so a finding restored by removing a suppression is new against that baseline.
+Earlier baselines remain readable and lack this distinction. Each of
+`scan --ci`, `scan --strict` and `scan --fail-below` requires a Readiness
+calculation. If any required input fails, the report includes a diagnostic and
+the command returns a non-success exit code.

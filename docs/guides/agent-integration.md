@@ -48,33 +48,56 @@ Rules that hold for both commands:
   `updates available` / `conflict-user-modified`) but never writes and never
   fails on staleness; use `ackit sync --check` for CI gating.
 
-## MCP server
+## Set up a local MCP client
 
-```bash
-ackit mcp serve        # stdio, protocol-pure stdout
+ACKit starts an installed local stdio server for one authorized project.
+Preview the registration from the project root, then apply it for the client
+you intend to use.
+
+```powershell
+ackit mcp setup
+ackit --root . mcp setup --client codex
+ackit --root . mcp setup --client codex --apply
+ackit --root . mcp setup --client codex --status
+ackit --root . mcp setup --client codex --uninstall
 ```
 
-Client snippet (Claude-style config):
+These setup commands describe the source checkout until they ship in a
+package release. From a built checkout replace the initial `ackit` with
+`node dist/cli/index.js` and select the target repository explicitly.
 
-```json
-{ "mcpServers": { "ackit": { "command": "ackit", "args": ["mcp", "serve"] } } }
-```
+| Client | Project configuration written |
+|---|---|
+| `codex` | Trusted project `.codex/config.toml` under `mcp_servers.ackit` |
+| `claude-code` | `.mcp.json` under `mcpServers.ackit` |
+| `cursor` | `.cursor/mcp.json` under `mcpServers.ackit` |
+| `vscode` | Native Copilot workspace `.mcp.json`, shared with Claude Code |
+| `vscode-editor` | Editor-managed `.vscode/mcp.json` for existing Local harness use |
+| `opencode` | OpenCode v2 `opencode.jsonc` or existing `opencode.json` under `mcp.servers.ackit` |
+| `gemini` | `.gemini/settings.json` under `mcpServers.ackit` |
+| `claude-desktop` | Explicit user scope on Windows or macOS |
 
-Read-only tools: ackit_scan, ackit_doctor, ackit_pack,
-ackit_instruction_graph, ackit_list_skills, ackit_validate_skills,
-ackit_list_tasks, ackit_get_task, ackit_policy_check,
-ackit_workflow_status, ackit_get_intent, ackit_get_checkpoint,
-ackit_verification_bundle, ackit_drift_check, ackit_list_roles,
-ackit_status (canonical task snapshot; MCP stays read-only — no
-mutation surface by explicit decision).
-Resources: repo://summary | instructions-graph | skills-catalog |
-tasks-active | policy. Prompts: onboarding, task-execution,
-scan-remediation, context-optimization.
+`--scope global` selects a supported user configuration, and
+`--apply` or `--uninstall` still requires `--root`. A scope that needs manual
+registration returns a portable fragment. Replace its placeholders with a
+verified Node binary, the installed ACKit entrypoint and the approved project
+root. Use the client’s own trust and registration flow where required.
 
-Provider surfaces: capability table, sources with freshness dates, and
-the per-surface parity statement live in
-`docs/reference/provider-surfaces.md` (machine-readable:
-`tests/fixtures/provider-capabilities.json`).
+Apply writes the canonical root and installed executable into a local
+configuration file. The preview prints a portable fragment. Keep
+machine-specific registrations and the local ownership backup private.
+A conflicting or malformed file, unsafe link, or concurrent edit produces
+a diagnostic. Repeated setup updates only the owned registration. Uninstall
+preserves unrelated edits or restores the original file when unchanged.
+The setup command detects client launchers on PATH. A detected launcher
+provides installation information rather than a verified connection.
+
+Use `ackit_capabilities` or `repo://workspace` to confirm the active root
+scope, then call `ackit_status`, `ackit_scan_summary` or `ackit_pack_summary`.
+Use the CLI for state transitions that the active MCP profile does not expose.
+
+Client formats and references are recorded in
+[ADR-0037](../decisions/ADR-0037-project-mcp-client-setup.md).
 
 ## Task status loop (read-only)
 

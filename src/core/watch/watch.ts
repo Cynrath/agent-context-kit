@@ -92,13 +92,17 @@ export function startWatch(
 
 async function snapshot(root: RepositoryRoot, ignored: ReadonlySet<string>): Promise<Snapshot> {
   const map: Snapshot = new Map();
-  for await (const event of walkRepository(root)) {
+  for await (const event of walkRepository(root, {
+    shouldDescend: (relativeDir) =>
+      relativeDir === "" || !relativeDir.split("/").some((segment) => ignored.has(segment)),
+  })) {
     if (event.kind === "file") {
+      const segments = event.entry.relativePath.split("/");
+      if (segments.some((segment) => ignored.has(segment))) continue;
       const stat = await fsp.stat(event.entry.absolutePath);
       map.set(event.entry.relativePath, `${stat.mtimeMs}:${stat.size}`);
     }
   }
-  void ignored;
   return map;
 }
 
