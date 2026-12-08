@@ -384,6 +384,9 @@ const extra = {
   "İstemci doğrulandı": ["Client verified", "Client bestätigt"],
   Seç: ["Select", "Auswählen"],
   "Tünel kimliğini girin": ["Enter the tunnel ID", "Tunnel-ID eingeben"],
+  "Profili oluştur": ["Create profile", "Profil erstellen"],
+  "Profil oluşturuldu": ["Profile created", "Profil erstellt"],
+  "Profil doğrulandı": ["Profile verified", "Profil bestätigt"],
   "Yükleniyor…": ["Loading…", "Wird geladen…"],
   "Kayıt bulunamadı.": ["No records found.", "Keine Einträge gefunden."],
   "Yalnızca görünür sekme yenilendi.": ["Visible tab only.", "Nur sichtbare Registerkarte."],
@@ -913,6 +916,7 @@ function statusView(current) {
     "cg-root",
     "cg-cwd",
     "cg-save",
+    "cg-init",
     "cg-client-path",
     "cg-select",
     "cg-install",
@@ -1687,6 +1691,11 @@ on("cg-select", "click", () => {
 on("cg-save", "click", () => {
   void patch({ tunnelProfile: chatgptProfileValue() });
 });
+on("cg-init", "click", () =>
+  run({ op: "profile-init" }, (result) => {
+    if (result?.ok) toast(T(result.reused ? "Profil doğrulandı" : "Profil oluşturuldu"), "success");
+  }),
+);
 on("cg-forget", "click", () => {
   void openForgetFlow();
 });

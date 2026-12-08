@@ -163,11 +163,19 @@ export type TunnelConnectOptions = {
   report?: (message: string) => void;
 };
 
-function quoteCommand(node: string, entry: string): string {
+/**
+ * Build the `--mcp.command` / `init --mcp-command` value for the managed
+ * stdio entry. Shared by `connectTunnel` and the Settings → ChatGPT profile
+ * setup so both use the identical upstream parsing contract (one quoted
+ * string; forward slashes keep Windows paths intact).
+ */
+export function buildMcpCommand(node: string, entry: string): string {
   if (node.includes('"') || entry.includes('"')) throw new Error("Unsupported executable path");
-  // Quoting matches the reference tunnel-client contract (it parses one
-  // `--mcp.command=` string); forward slashes keep Windows paths intact.
   return `"${node.replaceAll("\\", "/")}" "${entry.replaceAll("\\", "/")}"`;
+}
+
+function quoteCommand(node: string, entry: string): string {
+  return buildMcpCommand(node, entry);
 }
 
 /** Connect: resolve, validate, and spawn the owned tunnel child. */

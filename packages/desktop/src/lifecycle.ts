@@ -106,6 +106,7 @@ import {
   type TrayUiState,
 } from "./tray.js";
 import {
+  buildMcpCommand,
   connectTunnel,
   type TunnelHandle,
   type TunnelSpawnFn,
@@ -113,6 +114,7 @@ import {
   validTunnelCredential,
 } from "./tunnel.js";
 import {
+  ensureTunnelProfile,
   fetchReleaseAsset,
   installTunnelClient,
   loadTunnelClientManifest,
@@ -1360,6 +1362,49 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
         } catch (error) {
           throw new PanelFault(
             error instanceof Error ? error.message.slice(0, 300) : "Client selection failed",
+          );
+        }
+      }
+      // --- Upstream profile setup (explicit only). `doctor` gates the
+      // --- `init` create path: an existing valid profile is reused and
+      // --- never overwritten. Secret-free (env: key reference only).
+      case "profile-init": {
+        if (tunnelHandle || tunnelConnecting) {
+          throw new PanelFault("Disconnect the tunnel before changing the tunnel profile");
+        }
+        try {
+          const stored = loadTunnelProfile(p.stateDir);
+          const access =
+            (await loadAccess(env).catch(() => null)) ??
+            ({ version: 1, unknown: "ask", workspaces: [], external_approval: true } as Access);
+          const resolved = await resolveTunnelProfile(env, access, stored);
+          const profile = resolved.profile;
+          if (!resolved.valid || !profile?.root) {
+            throw new Error("Save the ChatGPT profile with an authorized root first");
+          }
+          if (!profile.tunnelId) {
+            throw new Error("Enter the tunnel ID in ChatGPT settings first");
+          }
+          const client = await resolveTunnelClient(env, { stateDir: p.stateDir });
+          if (!client) {
+            throw new Error("No tunnel client found; install it or select one first");
+          }
+          const mcpEntry = defaultMcpEntry();
+          if (!mcpEntry) {
+            throw new Error("MCP build entry unavailable; build ACKit first");
+          }
+          const ensured = await ensureTunnelProfile({
+            clientPath: client.path,
+            profile: profile.profile,
+            tunnelId: profile.tunnelId,
+            mcpCommand: buildMcpCommand(process.execPath, mcpEntry),
+          });
+          clientProbe = null;
+          const next = await chatgptSnapshot();
+          return { ok: true, reused: ensured.reused, detail: ensured.detail, chatgpt: next };
+        } catch (error) {
+          throw new PanelFault(
+            error instanceof Error ? error.message.slice(0, 300) : "Profile setup failed",
           );
         }
       }

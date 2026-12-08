@@ -118,10 +118,15 @@ What to expect:
   desktop); headless requests fail closed
   (`deny`) and are recorded in the bounded audit (`audit` command).
 - Secure MCP Tunnel is an explicit opt-in transport, never automatic. The
-  resident owns at most one first-party `tunnel-client` child
-  (`LOCAL_MCP_TUNNEL_CLIENT` env, else the provider install location, home
-  bins, `PATH`; missing binary fails with an actionable error — the client
-  is never downloaded). Transport state (`stopped`/`starting`/`running`/
+  resident owns at most one first-party `tunnel-client` child. Resolution
+  order: ACKit-managed install, user-selected external binary, then
+  `LOCAL_MCP_TUNNEL_CLIENT` env, the provider install location, home bins,
+  `PATH`; a missing binary fails with an actionable error and a Settings →
+  ChatGPT setup deeplink. No automatic download exists: only the explicit
+  panel Install action fetches the pinned `v0.0.22` full-client archive
+  (exact SHA256 manifest, HTTPS allowlist, atomic activation; previous
+  working install kept on failure). macOS installs via Homebrew only.
+  Transport state (`stopped`/`starting`/`running`/
   `failed`) is reported separately from broker readiness in both the
   controller status and the out-of-process `status` output
   (`transport-ui.json`, 0600, atomic; stale `running` claims with a dead
@@ -210,10 +215,17 @@ approval window remains the only positive consent mechanism.
 
 Manage a single ordered workspace list; the first valid root is the start
 directory for new connections (no separate default-directory setting).
-Choose it in the tunnel profile. Enter the existing Secure MCP Tunnel runtime
-credential in the local panel (never in chat, CLI arguments or logs). Windows
-can optionally seal it with CurrentUser DPAPI; other platforms use a
-connection-only credential. Forgetting the saved credential requires
+ChatGPT integration lives under Settings → ChatGPT (Entegrasyonlar):
+install or select the official `tunnel-client` (`v0.0.22`, verified), enter
+the existing tunnel ID (`tunnel_...`), save the connection profile
+(`local-readonly` stays valid), create/verify the upstream profile with one
+action (existing valid profiles are reused, never overwritten), then enter
+the Secure MCP Tunnel runtime credential in the ChatGPT section only (never
+in chat, CLI arguments or logs). The overview keeps session use only
+(read-only setup summary, read-grant/write/search toggles, Connect /
+Disconnect). Windows can optionally seal the credential with CurrentUser
+DPAPI; other platforms use a connection-only credential. Forgetting the
+saved credential requires
 disconnecting first, then typing the on-screen confirmation phrase exactly
 (TR `ANAHTARI SİL`, EN `DELETE KEY`, DE `SCHLÜSSEL LÖSCHEN`); the server
 re-checks a single-use challenge, so direct calls, replays and wrong-language

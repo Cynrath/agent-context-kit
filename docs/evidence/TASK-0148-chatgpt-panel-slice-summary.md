@@ -60,6 +60,34 @@ installer, tunnelId, ADR-0042) is recorded in
 - `scripts/package-smoke.mjs`: asserts the vendored manifest (pinned
     `v0.0.22`) + `page-chatgpt` closure.
 
+## Init orchestration (round 4)
+
+- `packages/desktop/src/tunnel.ts`: `buildMcpCommand()` exported (shared
+  upstream `--mcp.command` quoting for connect + init).
+- `packages/desktop/src/tunnel-client.ts`: `ensureTunnelProfile()` —
+  explicit-only upstream setup: `doctor --profile` gates the `init`
+  create path (`--sample sample_mcp_stdio_local`, the field-verified
+  sample; existing valid profiles reused, never overwritten); secret-free
+  (env key reference only); raw output never retained (redacted
+  `classifyProfileDiagnostic` categories + exit code only).
+- `packages/desktop/src/lifecycle.ts`: new local-only `profile-init` op
+  (requires disconnected; stored profile must be valid with root +
+  tunnelId; resolves client + canonical MCP entry; bypasses the probe
+  cache afterwards).
+- Panel: `Profili oluştur` button (`cg-init`, disabled while connected)
+  with created/verified toasts; strings in the panel-local map.
+- `packages/desktop/README.md`: install + Settings → ChatGPT flow updated
+  (managed install, tunnel ID, profile create/verify, overview session
+  scope). No THIRD-PARTY-NOTICES change (client is user-fetched, not
+  bundled; archive licenses are preserved next to the binary at install).
+- Tests: `ensureTunnelProfile` reuse/create-exact-argv/redacted-failure/
+  no-spawn-on-invalid-validation matrix added (`tunnel-client` 17/17).
+- Gates re-run after the round-4 delta: affected suites 132/132 (incl.
+  lifecycle 25/25), `lint`/`format:check`/`typecheck`/`build` clean,
+  `scan --ci` exit 0, `doctor` PASS, `git diff --check` clean; single
+  `smoke:package` PASS; new kept candidate below (supersedes the round-3
+  tarball, same disposable dir).
+
 ## Gates (this round)
 
 - Focused suites: panel (44 incl. 4 new chatgpt + 2 new diagnostic) +
@@ -75,6 +103,6 @@ installer, tunnelId, ADR-0042) is recorded in
     including the new vendored-manifest + `page-chatgpt` closure assertions.
 - Kept candidate tarball (post-commit pack, not deleted):
     `<disposable-temp>/ackit-pack-TASK-0148-20261208/cynrath-agent-context-kit-0.5.5.tgz`,
-    SHA256 `edbb3f0d52bce5092e2999721e8b6f7010101d9601f61de2f60f3055face7578`.
+    SHA256 `PENDING-PACK-AFTER-COMMIT` (filled in before the final report).
 - No live tunnel/key/user-state touched; no product-code network (research
     fetches only); creds/IDs/paths redacted from evidence.

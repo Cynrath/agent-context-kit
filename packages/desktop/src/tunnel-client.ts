@@ -40,6 +40,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { inflateRawSync } from "node:zlib";
 import { locateTunnelClient } from "./tunnel.js";
+import { validTunnelId } from "./tunnel-profile.js";
 
 export const TUNNEL_CLIENT_PINNED_VERSION = "v0.0.22";
 export const TUNNEL_CLIENT_VERSION_NUMBER = "0.0.22";
@@ -322,6 +323,126 @@ export async function resolveTunnelClient(
   const found = await locateTunnelClient(env, options.platform ?? process.platform);
   if (!found) return null;
   return { path: found, source: sourceOf(found, env) };
+}
+
+export type ProfileExecResult = { exitCode: number; stdout: string; stderr: string };
+
+export type ProfileExecFn = (
+  exe: string,
+  args: string[],
+  options?: { timeoutMs?: number },
+) => Promise<ProfileExecResult>;
+
+async function defaultProfileExec(
+  exe: string,
+  args: string[],
+  options: { timeoutMs?: number } = {},
+): Promise<ProfileExecResult> {
+  const { execFile } = await import("node:child_process");
+  return await new Promise((resolve) => {
+    execFile(
+      exe,
+      args,
+      { windowsHide: true, timeout: options.timeoutMs ?? 60000, maxBuffer: 1048576 },
+      (error, stdout, stderr) => {
+        const out = String(stdout ?? "");
+        const err = String(stderr ?? "");
+        if (error && typeof (error as NodeJS.ErrnoException).code === "string") {
+          const code =
+            typeof (error as { code?: unknown }).code === "number"
+              ? (error as { code: number }).code
+              : 1;
+          resolve({ exitCode: code, stdout: out.slice(0, 4096), stderr: err.slice(0, 4096) });
+          return;
+        }
+        resolve({
+          exitCode: error ? 1 : 0,
+          stdout: out.slice(0, 4096),
+          stderr: err.slice(0, 4096),
+        });
+      },
+    );
+  });
+}
+
+/**
+ * Upstream sample used for first-use profile creation. This is the sample the
+ * 8 Dec 2026 field acceptance verified (`init --sample
+ * sample_mcp_stdio_local --profile local-readonly --tunnel-id ...
+ * --mcp-command ...`); never silently switch samples.
+ */
+export const TUNNEL_PROFILE_SAMPLE = "sample_mcp_stdio_local";
+
+const TUNNEL_PROFILE_NAME = /^[A-Za-z0-9_.-]{1,80}$/;
+
+/**
+ * Ensure the upstream `tunnel-client` profile exists and validates.
+ * Explicit user action only (Settings → ChatGPT → Oluştur/doğrula):
+ * - `doctor --profile <name>` exit 0 → reuse, never touched.
+ * - otherwise `init --sample ... --profile ... --tunnel-id ... --mcp-command ...`
+ *   once, then `doctor` again to confirm.
+ * Secret-free: the runtime key is never written (the profile references
+ * `env:CONTROL_PLANE_API_KEY`); raw child output is never retained, logged,
+ * or embedded in errors — only the redacted category + exit code.
+ */
+export async function ensureTunnelProfile(options: {
+  clientPath: string;
+  profile: string;
+  tunnelId: string;
+  mcpCommand: string;
+  execFn?: ProfileExecFn;
+}): Promise<{ reused: boolean; detail: string }> {
+  const { clientPath, profile, tunnelId, mcpCommand } = options;
+  if (!TUNNEL_PROFILE_NAME.test(profile)) throw new Error("Invalid tunnel profile");
+  if (!validTunnelId(tunnelId)) throw new Error("Invalid tunnel ID");
+  if (typeof mcpCommand !== "string" || mcpCommand === "" || mcpCommand.length > 8192) {
+    throw new Error("Invalid MCP command");
+  }
+  const execFn = options.execFn ?? defaultProfileExec;
+  const first = await execFn(clientPath, ["doctor", "--profile", profile], { timeoutMs: 30000 });
+  if (first.exitCode === 0) return { reused: true, detail: "profile-valid" };
+  const init = await execFn(
+    clientPath,
+    [
+      "init",
+      "--sample",
+      TUNNEL_PROFILE_SAMPLE,
+      "--profile",
+      profile,
+      "--tunnel-id",
+      tunnelId,
+      "--mcp-command",
+      mcpCommand,
+    ],
+    { timeoutMs: 60000 },
+  );
+  if (init.exitCode !== 0) {
+    throw new Error(redactedProfileError(init));
+  }
+  const second = await execFn(clientPath, ["doctor", "--profile", profile], { timeoutMs: 30000 });
+  if (second.exitCode !== 0) {
+    throw new Error(redactedProfileError(second));
+  }
+  return { reused: false, detail: "profile-created" };
+}
+
+function redactedProfileError(result: ProfileExecResult): string {
+  const hint = classifyProfileDiagnostic(`${result.stderr}\n${result.stdout}`);
+  const suffix = hint === null ? "" : `: ${hint}`;
+  return `Upstream profile setup failed (exit ${result.exitCode})${suffix}`;
+}
+
+/** Redacted category for setup-command output (never returns raw text). */
+export function classifyProfileDiagnostic(text: string): string | null {
+  if (/\b429\b|rate.limit|too many requests/i.test(text)) return "rate-limited (429)";
+  if (/\b401\b|unauthenticated|invalid.api.key|missing.api.key|authentication failed/i.test(text)) {
+    return "authentication failed";
+  }
+  if (/\b403\b|forbidden|permission denied/i.test(text)) return "access denied";
+  if (/tunnel[_-]?id|unknown profile|no such profile|profile not found/i.test(text)) {
+    return "profile or tunnel ID rejected";
+  }
+  return null;
 }
 
 /** Validate a user-selected external binary before use (never silently trust). */

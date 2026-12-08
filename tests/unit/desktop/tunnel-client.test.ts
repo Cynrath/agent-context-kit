@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildTestZip,
   describeTunnelClient,
+  ensureTunnelProfile,
   extractZipEntries,
   installTunnelClient,
   isAllowedDownloadResult,
@@ -254,6 +255,105 @@ describe("user-selected external record", () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("upstream profile setup (doctor-gated init, secret-free)", () => {
+  const client = "/managed/tunnel-client";
+  const goodId = `tunnel_${"c".repeat(32)}`;
+  const mcp = '"/node" "/entry/stdio.js"';
+  function callsTo(seen: Array<{ exe: string; args: string[] }>) {
+    return seen.map((c) => [c.exe, ...c.args].join(" "));
+  }
+  it("reuses a valid profile without running init", async () => {
+    const seen: Array<{ exe: string; args: string[] }> = [];
+    const result = await ensureTunnelProfile({
+      clientPath: client,
+      profile: "local-readonly",
+      tunnelId: goodId,
+      mcpCommand: mcp,
+      execFn: async (exe, args) => {
+        seen.push({ exe, args });
+        return { exitCode: 0, stdout: "ok", stderr: "" };
+      },
+    });
+    expect(result).toEqual({ reused: true, detail: "profile-valid" });
+    expect(callsTo(seen)).toEqual([`${client} doctor --profile local-readonly`]);
+  });
+
+  it("creates a missing profile with the exact upstream argv, then verifies", async () => {
+    const seen: Array<{ exe: string; args: string[] }> = [];
+    let doctors = 0;
+    const result = await ensureTunnelProfile({
+      clientPath: client,
+      profile: "local-readonly",
+      tunnelId: goodId,
+      mcpCommand: mcp,
+      execFn: async (exe, args) => {
+        seen.push({ exe, args });
+        if (args[0] === "doctor") {
+          doctors += 1;
+          return doctors === 1
+            ? { exitCode: 1, stdout: "", stderr: "unknown profile" }
+            : { exitCode: 0, stdout: "ok", stderr: "" };
+        }
+        return { exitCode: 0, stdout: "created", stderr: "" };
+      },
+    });
+    expect(result).toEqual({ reused: false, detail: "profile-created" });
+    expect(seen[1]).toEqual({
+      exe: client,
+      args: [
+        "init",
+        "--sample",
+        "sample_mcp_stdio_local",
+        "--profile",
+        "local-readonly",
+        "--tunnel-id",
+        goodId,
+        "--mcp-command",
+        mcp,
+      ],
+    });
+  });
+
+  it("fails closed and redacted when init or verify fail", async () => {
+    const failing = await ensureTunnelProfile({
+      clientPath: client,
+      profile: "local-readonly",
+      tunnelId: goodId,
+      mcpCommand: mcp,
+      execFn: async (_exe, args) =>
+        args[0] === "doctor"
+          ? { exitCode: 1, stdout: "", stderr: "no such profile" }
+          : { exitCode: 1, stdout: "sk-live-secret", stderr: "tunnel_abc failed 401" },
+    }).then(
+      () => "resolved",
+      (e) => (e instanceof Error ? e.message : String(e)),
+    );
+    expect(failing).toContain("exit 1");
+    expect(failing).not.toContain(goodId);
+    expect(failing).not.toContain("sk-live-secret");
+    await expect(
+      ensureTunnelProfile({
+        clientPath: client,
+        profile: "no spaces!",
+        tunnelId: goodId,
+        mcpCommand: mcp,
+        execFn: async () => ({ exitCode: 0, stdout: "", stderr: "" }),
+      }),
+    ).rejects.toThrow("Invalid tunnel profile");
+    await expect(
+      ensureTunnelProfile({
+        clientPath: client,
+        profile: "local-readonly",
+        tunnelId: "tunnel_short",
+        mcpCommand: mcp,
+        execFn: async () => {
+          throw new Error("must not spawn");
+        },
+      }),
+    ).rejects.toThrow("Invalid tunnel ID");
   });
 });
 

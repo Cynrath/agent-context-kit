@@ -209,3 +209,10 @@ user client/profile/vault/state auto-delete or overwrite.
   client (explicit create path), update/rollback actions, live user
   acceptance (clean-install setup, real GUI hide/re-show, ChatGPT live
   calls), final exact-head CI.
+- Round 4 (this session): `buildMcpCommand` export + `ensureTunnelProfile`
+  (doctor-gated init, exact argv, redacted errors) + `profile-init` op +
+  `Profili oluştur` button + README flow docs; `tunnel-client` 17/17;
+  affected 132/132; gates green; smoke PASS; kept candidate recorded in
+  evidence (supersedes round-3 tarball).
+- Still open: update/rollback explicit actions beyond install/check
+  separation, live user acceptance, final exact-head CI.
