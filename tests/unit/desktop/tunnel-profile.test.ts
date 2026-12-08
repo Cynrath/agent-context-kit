@@ -248,6 +248,53 @@ describe("ackit desktop tunnel connection profile", () => {
     });
   });
 
+  it("saves a managed tunnel ID and rejects malformed IDs", async () => {
+    const { desktopPaths } = await import("../../../packages/desktop/src/lifecycle.js");
+    const { loadAccess, saveAccess } = await import("@cynrath/ackit-local-tools");
+    const ws1 = await authorizeRoot("ws1");
+    await saveAccess(localEnv, {
+      version: 1,
+      unknown: "ask",
+      workspaces: [ws1],
+      external_approval: true,
+    });
+    const access = await loadAccess(localEnv);
+    const good = `tunnel_${"a".repeat(32)}`;
+    const saved = await saveTunnelProfile(stateDir, localEnv, access, {
+      profile: "local-readonly",
+      root: ws1,
+      cwd: null,
+      tunnelId: good,
+    });
+    expect(saved.tunnelId).toBe(good);
+    expect(loadTunnelProfile(stateDir)?.tunnelId).toBe(good);
+    const snap = await settingsSnapshot(desktopPaths(stateDir), localEnv, {
+      initialTab: "settings",
+      pending: async () => [],
+    });
+    expect(snap.tunnelProfile?.tunnelId).toBe(good);
+    for (const bad of ["", "tunnel_short", "sk-abc", `tunnel_${"A".repeat(32)}`, "tunnel_*-x"]) {
+      await expect(
+        saveTunnelProfile(stateDir, localEnv, access, {
+          profile: "local-readonly",
+          root: ws1,
+          cwd: null,
+          tunnelId: bad,
+        }),
+      ).rejects.toThrow("Invalid tunnel ID");
+    }
+    // The rejected writes never clobber the stored good ID.
+    expect(loadTunnelProfile(stateDir)?.tunnelId).toBe(good);
+    // Clearing back to null is explicit and allowed.
+    await saveTunnelProfile(stateDir, localEnv, access, {
+      profile: "local-readonly",
+      root: ws1,
+      cwd: null,
+      tunnelId: null,
+    });
+    expect(loadTunnelProfile(stateDir)?.tunnelId).toBeUndefined();
+  });
+
   it("connectStoredProfile refuses without a stored, valid, rooted profile", async () => {
     const { connectStoredProfile } = await import("../../../packages/desktop/src/settings-ui.js");
     const calls: unknown[] = [];

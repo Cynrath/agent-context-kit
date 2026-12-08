@@ -1,7 +1,7 @@
 ---
 id: "TASK-0147"
 title: "Desktop approval popup auto-hide on idle and re-show on next request"
-status: active
+status: blocked
 schemaVersion: 2
 dependencies: []
 createdAt: "2026-12-08"

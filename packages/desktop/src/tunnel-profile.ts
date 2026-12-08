@@ -31,10 +31,25 @@ const MAX_PROFILE_BYTES = 4096;
 
 const PROFILE = /^[A-Za-z0-9_.-]{1,80}$/;
 
+/**
+ * Managed tunnel identifier (local copy of the tunnel selected in
+ * Tunnels management). Stored alongside the connection profile so Settings →
+ * ChatGPT can show/edit it without touching the upstream profile YAML;
+ * `tunnel-client init` still owns the authoritative profile file. The runtime
+ * key is never stored here (see `tunnel.ts` + vault).
+ */
+const TUNNEL_ID = /^tunnel_(?:[a-z0-9]{32}|[a-z0-9]{4}_[a-z0-9]{32})$/;
+
+export function validTunnelId(value: unknown): value is string {
+  return typeof value === "string" && TUNNEL_ID.test(value);
+}
+
 export type TunnelProfile = {
   profile: string;
   root: string | null;
   cwd: string | null;
+  /** Managed tunnel ID (`tunnel_...`); null when not set yet. */
+  tunnelId?: string | null;
   enableWrite?: boolean;
   enableSearch?: boolean;
 };
@@ -56,6 +71,9 @@ function isProfile(value: unknown): value is TunnelProfile {
   for (const key of ["enableWrite", "enableSearch"] as const) {
     if (v[key] !== undefined && typeof v[key] !== "boolean") return false;
   }
+  if (v["tunnelId"] !== undefined && v["tunnelId"] !== null && !validTunnelId(v["tunnelId"])) {
+    return false;
+  }
   return true;
 }
 
@@ -68,6 +86,12 @@ function capabilities(
   };
 }
 
+function tunnelIdOf(value: Record<string, unknown>): Pick<TunnelProfile, "tunnelId"> {
+  return value["tunnelId"] === undefined || value["tunnelId"] === null
+    ? {}
+    : { tunnelId: value["tunnelId"] as string };
+}
+
 /** Raw stored profile (null when absent or invalid). Never throws. */
 export function loadTunnelProfile(dir: string): TunnelProfile | null {
   try {
@@ -75,9 +99,15 @@ export function loadTunnelProfile(dir: string): TunnelProfile | null {
     const st = lstatSync(file);
     if (!st.isFile() || st.isSymbolicLink() || st.size > MAX_PROFILE_BYTES) return null;
     const v: unknown = JSON.parse(readFileSync(file, "utf8"));
-    return isProfile(v)
-      ? { profile: v.profile, root: v.root, cwd: v.cwd, ...capabilities(v) }
-      : null;
+    if (!isProfile(v)) return null;
+    const record = v as Record<string, unknown>;
+    return {
+      profile: v.profile,
+      root: v.root,
+      cwd: v.cwd,
+      ...tunnelIdOf(record),
+      ...capabilities(record),
+    };
   } catch {
     return null;
   }
@@ -140,7 +170,16 @@ export async function saveTunnelProfile(
       throw new Error("Invalid tunnel capability");
     }
   }
-  const value: TunnelProfile = { profile: v["profile"] as string, root, cwd, ...capabilities(v) };
+  if (v["tunnelId"] !== undefined && v["tunnelId"] !== null && !validTunnelId(v["tunnelId"])) {
+    throw new Error("Invalid tunnel ID");
+  }
+  const value: TunnelProfile = {
+    profile: v["profile"] as string,
+    root,
+    cwd,
+    ...tunnelIdOf(v),
+    ...capabilities(v),
+  };
   await writeProfile(dir, value);
   return value;
 }
@@ -158,6 +197,13 @@ export async function resolveTunnelProfile(
   if (stored === null) return { profile: null, valid: true };
   try {
     if (!PROFILE.test(stored.profile)) return { profile: stored, valid: false };
+    if (
+      stored.tunnelId !== undefined &&
+      stored.tunnelId !== null &&
+      !validTunnelId(stored.tunnelId)
+    ) {
+      return { profile: stored, valid: false };
+    }
     let root: string | null = null;
     if (stored.root !== null) {
       root = await canonicalWorkspaceDir(env, stored.root);

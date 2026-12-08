@@ -1,7 +1,7 @@
 ---
 id: "TASK-0148"
 title: "ChatGPT integration settings Secure MCP Tunnel client setup and profile management"
-status: pending
+status: active
 schemaVersion: 2
 dependencies:
   - "TASK-0147"
@@ -189,4 +189,13 @@ user client/profile/vault/state auto-delete or overwrite.
 
 ## Completion notes
 
-(pending implementation; TASK-0147 first)
+- Round 2 backend slice (this session): manifest + `tunnel-client.ts`
+  resolver/installer + `tunnelId` profile field + snapshot passthrough +
+  ADR-0042 + `tunnel-client` 11/11 + `tunnel-profile` 8/8; gates green
+  (`lint`/`format:check`/`typecheck`/`build`, `scan --ci` exit 0,
+  `doctor`/`task doctor` PASS). Evidence:
+  `docs/evidence/TASK-0148-chatgpt-backend-slice-summary.md`.
+- Remaining (not claimed): Settings → ChatGPT panel section, Overview
+  slimming + setup deeplink + `nav allow` status fix, locale additions,
+  lifecycle/panel action wiring, profile `init` orchestration, package-smoke
+  asset closure, live user acceptance.

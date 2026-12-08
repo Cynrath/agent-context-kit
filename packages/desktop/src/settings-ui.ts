@@ -85,7 +85,12 @@ export type SettingsSnapshot = {
   defaultCwdValid: boolean;
   recentCwds?: string[];
   /** Stored tunnel connection profile (null = none set; never connects by itself). */
-  tunnelProfile: { profile: string; root: string | null; cwd: string | null } | null;
+  tunnelProfile: {
+    profile: string;
+    root: string | null;
+    cwd: string | null;
+    tunnelId?: string | null;
+  } | null;
   /** False when the stored profile no longer validates against current roots. */
   tunnelProfileValid: boolean;
   /** Explicit opt-in transport state; never inferred from broker readiness. */

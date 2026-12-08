@@ -1,0 +1,284 @@
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  buildTestZip,
+  describeTunnelClient,
+  extractZipEntries,
+  installTunnelClient,
+  loadTunnelClientManifest,
+  managedClientBinary,
+  parseClientVersion,
+  platformKey,
+  resolveTunnelClient,
+  TUNNEL_CLIENT_VERSION_NUMBER,
+  type TunnelClientManifest,
+  validateExternalClient,
+} from "../../../packages/desktop/src/tunnel-client.js";
+
+const tick = () => new Promise((r) => setTimeout(r, 5));
+
+function fixtureManifest(
+  zip: Buffer,
+  platform = "win32",
+  arch: string = process.arch,
+): TunnelClientManifest {
+  const key = `${platform}-${arch === "x64" ? "x64" : arch}`;
+  const sha256 = createHash("sha256").update(zip).digest("hex");
+  return {
+    schemaVersion: 1,
+    pinnedVersion: "v0.0.22",
+    allowlistedBaseUrl: "https://github.com/openai/tunnel-client/releases/download/v0.0.22/",
+    flavor: "full-client",
+    expectedBinary: { win32: "tunnel-client.exe", default: "tunnel-client" },
+    limits: {
+      maxArchiveBytes: 33554432,
+      maxExtractedBytes: 134217728,
+      maxEntries: 32,
+      maxEntryBytes: 67108864,
+    },
+    platforms: {
+      [key]: {
+        asset: "fixture.zip",
+        sha256,
+        size: zip.length,
+        url: "https://github.com/openai/tunnel-client/releases/download/v0.0.22/fixture.zip",
+        supported: true,
+        installNote: "fixture",
+      },
+    },
+  };
+}
+
+describe("tunnel client manifest (pinned v0.0.22)", () => {
+  it("pins the verified full-client release with per-platform hashes", async () => {
+    const manifest = await loadTunnelClientManifest();
+    expect(manifest.pinnedVersion).toBe("v0.0.22");
+    expect(manifest.allowlistedBaseUrl).toBe(
+      "https://github.com/openai/tunnel-client/releases/download/v0.0.22/",
+    );
+    for (const [key, entry] of Object.entries(manifest.platforms)) {
+      expect(entry.url.startsWith(manifest.allowlistedBaseUrl)).toBe(true);
+      expect(entry.asset).toContain("v0.0.22");
+      expect(entry.sha256).toMatch(/^[a-f0-9]{64}$/);
+      expect(entry.size).toBeGreaterThan(1_000_000);
+      expect(key).toMatch(/^(win32|linux|darwin)-(x64|arm64)$/);
+    }
+    // Spot-check the user-verified Windows x64 full client (8 Dec 2026).
+    const win = manifest.platforms["win32-x64"];
+    expect(win?.sha256).toBe("20dc25781971fdb99e6fe60fcdd154f1f1b49f4159438f5f63bb0e5e685727b1");
+  });
+
+  it("maps platform/arch keys without inventing support", () => {
+    expect(platformKey("win32", "x64")).toBe("win32-x64");
+    expect(platformKey("linux", "arm64")).toBe("linux-arm64");
+    expect(platformKey("darwin", "x64")).toBe("darwin-x64");
+  });
+
+  it("parses --version output narrowly", () => {
+    expect(parseClientVersion("tunnel-client v0.0.22")).toBe("0.0.22");
+    expect(parseClientVersion("v0.0.22")).toBe("0.0.22");
+    expect(parseClientVersion("no version here")).toBeNull();
+  });
+});
+
+describe("canonical client resolver", () => {
+  it("prefers the ACKit-managed binary without env vars", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "ackit-tc-"));
+    try {
+      const platform = process.platform === "win32" ? "win32" : "linux";
+      const name = platform === "win32" ? "tunnel-client.exe" : "tunnel-client";
+      const target = path.join(dir, "tools", "tunnel-client", "v0.0.22", name);
+      await mkdir(path.dirname(target), { recursive: true });
+      await writeFile(target, "x", { mode: 0o755 });
+      const resolved = await resolveTunnelClient({}, { stateDir: dir, platform });
+      expect(resolved?.source).toBe("ackit-managed");
+      expect(resolved?.path).toBe(path.resolve(target));
+      expect(managedClientBinary(dir, platform)).toBe(target);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("falls back to the existing env locate order", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "ackit-tc-"));
+    try {
+      const name = process.platform === "win32" ? "tunnel-client.exe" : "tunnel-client";
+      const exe = path.join(dir, name);
+      await writeFile(exe, "x", { mode: 0o755 });
+      const resolved = await resolveTunnelClient(
+        { ...process.env, LOCAL_MCP_TUNNEL_CLIENT: exe },
+        { stateDir: path.join(dir, "empty-state") },
+      );
+      expect(resolved?.path).toBe(path.resolve(exe));
+      expect(resolved?.source).toBe("env");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("returns null when nothing is installed", async () => {
+    const resolved = await resolveTunnelClient(
+      { PATH: "", LOCAL_MCP_TUNNEL_CLIENT: "" },
+      { stateDir: path.join(tmpdir(), `ackit-tc-missing-${Date.now()}`) },
+    );
+    expect(resolved).toBeNull();
+    const status = await describeTunnelClient(
+      { PATH: "", LOCAL_MCP_TUNNEL_CLIENT: "" },
+      { stateDir: path.join(tmpdir(), `ackit-tc-missing-${Date.now()}`) },
+    );
+    expect(status.state).toBe("missing");
+  });
+});
+
+describe("external client validation", () => {
+  it("rejects suspicious paths before touching disk", async () => {
+    await expect(validateExternalClient("relative/path")).rejects.toThrow(/absolute/);
+    await expect(validateExternalClient("/tmp/../evil")).rejects.toThrow(/Invalid/);
+    await expect(validateExternalClient("//server/share/tunnel-client")).rejects.toThrow(/Network/);
+    const wrong = path.resolve(path.join(tmpdir(), "other.exe"));
+    await expect(validateExternalClient(wrong, { platform: "win32" })).rejects.toThrow(/supported/);
+  });
+
+  it("accepts a pinned-version binary and rejects mismatches", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "ackit-tc-"));
+    try {
+      const platform = process.platform;
+      const name = platform === "win32" ? "tunnel-client.exe" : "tunnel-client";
+      const exe = path.join(dir, name);
+      await writeFile(exe, "x", { mode: 0o755 });
+      const ok = await validateExternalClient(exe, {
+        platform,
+        execFn: async () => ({ stdout: "tunnel-client v0.0.22", stderr: "" }),
+      });
+      expect(ok.version).toBe(TUNNEL_CLIENT_VERSION_NUMBER);
+      await expect(
+        validateExternalClient(exe, {
+          platform,
+          execFn: async () => ({ stdout: "tunnel-client v9.9.9", stderr: "" }),
+        }),
+      ).rejects.toThrow(/Unsupported/);
+      await expect(
+        validateExternalClient(exe, {
+          platform,
+          execFn: async () => {
+            throw new Error("nope");
+          },
+        }),
+      ).rejects.toThrow(/could not be verified/);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("archive guards", () => {
+  it("extracts stored entries and rejects unsafe paths", () => {
+    const good = buildTestZip({ "tunnel-client.exe": Buffer.from("bin") });
+    const entries = extractZipEntries(good, {
+      maxEntries: 32,
+      maxEntryBytes: 1 << 20,
+      maxTotalBytes: 1 << 22,
+    });
+    expect(entries.get("tunnel-client.exe")?.toString()).toBe("bin");
+    const traversal = buildTestZip({ "../evil.exe": Buffer.from("x") });
+    expect(() =>
+      extractZipEntries(traversal, {
+        maxEntries: 32,
+        maxEntryBytes: 1 << 20,
+        maxTotalBytes: 1 << 22,
+      }),
+    ).toThrow(/unsafe/);
+    const absolute = buildTestZip({ "/abs": Buffer.from("x") });
+    expect(() =>
+      extractZipEntries(absolute, {
+        maxEntries: 32,
+        maxEntryBytes: 1 << 20,
+        maxTotalBytes: 1 << 22,
+      }),
+    ).toThrow(/unsafe/);
+  });
+});
+
+describe("explicit managed install (fixture archives)", () => {
+  it("installs, verifies version, and activates atomically", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "ackit-tc-"));
+    try {
+      const platform = process.platform === "win32" ? "win32" : "linux";
+      const name = platform === "win32" ? "tunnel-client.exe" : "tunnel-client";
+      const zip = buildTestZip({
+        [name]: Buffer.from("fake-binary"),
+        "LICENSE.txt": Buffer.from("lic"),
+      });
+      const manifest = fixtureManifest(zip, platform);
+      const fixtureEntry = manifest.platforms[platformKey(platform)];
+      if (!fixtureEntry) throw new Error("fixture manifest entry missing");
+      const result = await installTunnelClient({
+        stateDir: dir,
+        platform,
+        fetchFn: async () => ({ bytes: zip, finalUrl: fixtureEntry.url }),
+        execFn: async () => ({ stdout: "tunnel-client v0.0.22", stderr: "" }),
+        manifest,
+      });
+      expect(result.version).toBe("0.0.22");
+      expect(result.path).toBe(managedClientBinary(dir, platform, manifest));
+      // Re-resolution finds the managed binary with no env help.
+      const resolved = await resolveTunnelClient({}, { stateDir: dir, platform });
+      expect(resolved?.source).toBe("ackit-managed");
+      await tick();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("fails closed on hash mismatch, redirect, wrong version, and macOS", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "ackit-tc-"));
+    try {
+      const platform = process.platform === "win32" ? "win32" : "linux";
+      const name = platform === "win32" ? "tunnel-client.exe" : "tunnel-client";
+      const zip = buildTestZip({ [name]: Buffer.from("fake-binary") });
+      const manifest = fixtureManifest(zip, platform);
+      const failEntry = manifest.platforms[platformKey(platform)];
+      if (!failEntry) throw new Error("fixture manifest entry missing");
+      const url = failEntry.url;
+      await expect(
+        installTunnelClient({
+          stateDir: dir,
+          platform,
+          fetchFn: async () => ({ bytes: Buffer.from("tampered"), finalUrl: url }),
+          execFn: async () => ({ stdout: "v0.0.22", stderr: "" }),
+          manifest,
+        }),
+      ).rejects.toThrow(/size mismatch|hash mismatch/);
+      await expect(
+        installTunnelClient({
+          stateDir: dir,
+          platform,
+          fetchFn: async () => ({ bytes: zip, finalUrl: "https://example.com/other.zip" }),
+          execFn: async () => ({ stdout: "v0.0.22", stderr: "" }),
+          manifest,
+        }),
+      ).rejects.toThrow(/redirected/);
+      await expect(
+        installTunnelClient({
+          stateDir: dir,
+          platform,
+          fetchFn: async () => ({ bytes: zip, finalUrl: url }),
+          execFn: async () => ({ stdout: "v9.9.9", stderr: "" }),
+          manifest,
+        }),
+      ).rejects.toThrow(/version/);
+      await expect(
+        installTunnelClient({
+          stateDir: dir,
+          platform: "darwin",
+          fetchFn: async () => ({ bytes: zip, finalUrl: url }),
+        }),
+      ).rejects.toThrow(/Homebrew/);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});

@@ -246,6 +246,25 @@ export type { TrayAction, TrayState } from "./tray.js";
 export { isTrayAction, startTray, TRAY_ACTIONS, trayCommand, trayStatus } from "./tray.js";
 export type { TunnelConnectOptions, TunnelHandle, TunnelSpawnFn, TunnelState } from "./tunnel.js";
 export { connectTunnel, locateTunnelClient } from "./tunnel.js";
+export type {
+  FetchFn as TunnelClientFetchFn,
+  ManagedClientRecord as TunnelClientManagedRecord,
+  TunnelClientManifest,
+  TunnelClientSource,
+  TunnelClientStatus,
+} from "./tunnel-client.js";
+export {
+  describeTunnelClient,
+  installTunnelClient,
+  loadTunnelClientManifest,
+  managedClientBinary,
+  managedClientDir,
+  parseClientVersion,
+  platformKey,
+  resolveTunnelClient,
+  TUNNEL_CLIENT_PINNED_VERSION,
+  validateExternalClient,
+} from "./tunnel-client.js";
 export type { TimeFormat, UiPrefs, UiTheme } from "./ui-prefs.js";
 export {
   DEFAULT_UI_PREFS,
