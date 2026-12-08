@@ -26,6 +26,7 @@ function fakeHostFactory() {
   const state = {
     reloads: 0,
     fronts: 0,
+    hides: 0,
     pageFocus: 0,
     readback: null as string | null,
     themes: [] as string[],
@@ -47,6 +48,9 @@ function fakeHostFactory() {
     },
     bringToFront: () => {
       state.fronts += 1;
+    },
+    hideWindow: () => {
+      state.hides += 1;
     },
     focusPage: () => {
       state.pageFocus += 1;
@@ -256,6 +260,59 @@ describe("presenter routing through a fake host", () => {
       await expect(pending.result).rejects.toThrow();
       expect(state.exits).toBe(1);
       expect(() => show.show(item("0".repeat(48)))).toThrow(/closed/);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("idle window lifecycle (TASK-0147)", () => {
+  it("hides the window when the last request settles and re-shows on the next request", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "ackit-wvshow-"));
+    try {
+      const { state, factory } = fakeHostFactory();
+      const show = createWebviewShow({ stateDir: dir, capable: true, hostFactory: factory });
+      const firstId = "1".repeat(48);
+      const first = show.show(item(firstId));
+      await tick();
+      await tick();
+      expect(state.fronts).toBe(1);
+      expect(state.hides).toBe(0);
+      // Decide through the renderer path: exactly one popup so far.
+      state.ipc?.(JSON.stringify({ id: firstId, choice: "once" }));
+      await expect(first.result).resolves.toBe("once");
+      await tick();
+      // Settling the last request renders idle AND hides the OS window.
+      expect(state.hides).toBe(1);
+      // The next request re-surfaces the same shared window exactly once.
+      const secondId = "2".repeat(48);
+      const second = show.show(item(secondId));
+      await tick();
+      await tick();
+      expect(state.fronts).toBe(2);
+      second.cancel();
+      await expect(second.result).rejects.toThrow(/cancelled/);
+      await tick();
+      expect(state.hides).toBe(2);
+      show.stop();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("cancel hides the window without resolving the broker (fail-closed presentation only)", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "ackit-wvshow-"));
+    try {
+      const { state, factory } = fakeHostFactory();
+      const show = createWebviewShow({ stateDir: dir, capable: true, hostFactory: factory });
+      const handle = show.show(item("3".repeat(48)));
+      await tick();
+      await tick();
+      expect(state.fronts).toBe(1);
+      handle.cancel();
+      await expect(handle.result).rejects.toThrow(/cancelled/);
+      expect(state.hides).toBe(1);
+      show.stop();
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

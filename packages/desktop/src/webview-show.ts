@@ -79,6 +79,8 @@ export type ShowHost = {
   onLoadFinished(cb: () => void): void;
   reload(): void;
   bringToFront(): void;
+  /** Hide the OS window when the queue drains (presentation-only; broker untouched). */
+  hideWindow(): void;
   focusPage(): void;
   /** Best-effort page interrogation; resolves null when the bridge cannot answer. */
   evaluateScript(script: string): Promise<string | null>;
@@ -174,6 +176,14 @@ async function createRealHost(opts: { report: (line: string) => void }): Promise
         retained.win.setAlwaysOnTop(true);
       } catch {
         // Compositors (notably Wayland) may drop topmost; never fatal.
+      }
+    },
+    hideWindow: () => {
+      try {
+        retained.win.hide();
+      } catch {
+        // Hiding is best-effort (notably Wayland); the idle document stays
+        // as the fail-closed content when the platform refuses to hide.
       }
     },
     focusPage: () => {
@@ -344,6 +354,14 @@ export function createWebviewShow(options: {
   // pays cold init (pending navigation serves the latest document), which
   // keeps headless/CLI flows from ever constructing a window.
 
+  function hideIdleWindow(): void {
+    try {
+      host?.hideWindow();
+    } catch {
+      // Hiding is presentation-only and best-effort; broker state is untouched.
+    }
+  }
+
   function renderIdle(): void {
     try {
       lastHtml = renderIdleHtml();
@@ -351,6 +369,12 @@ export function createWebviewShow(options: {
       if (host && committed) host.reload();
     } catch {
       // Idle render is best-effort; the next show re-renders anyway.
+    } finally {
+      // The empty `No pending approval` document must never stay visibly
+      // open: hide the OS window when the queue drains. The next `show()`
+      // re-surfaces it via `bringToFront()`. Hiding never resolves broker
+      // state (fail-closed preserved).
+      hideIdleWindow();
     }
   }
 

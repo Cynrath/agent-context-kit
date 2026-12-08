@@ -74,23 +74,26 @@ drain. Same gap exists in `webview-approval.ts` `runWebviewApprovalLoop`
 
 ## Acceptance criteria
 
-- [ ] AC-001 Last-request drain hides the OS window: after once/deny/block/
+- [x] AC-001 Last-request drain hides the OS window: after once/deny/block/
   persistent/session/timed/timeout/cancel/OS-close with zero pending left,
   the window is not visibly open (`hide` called; no `No pending approval`
   window left on screen); broker still owns pending/expiry semantics.
-- [ ] AC-002 Next request re-shows automatically: empty queue → new request
+- [x] AC-002 Next request re-shows automatically: empty queue → new request
   triggers `bringToFront`/`show`, exactly one popup + one chime per request id,
   focus/shortcut behavior preserved; no duplicate popup/sound for same id.
-- [ ] AC-003 Exactly-once + fail-closed preserved: one decision per id; close/
+- [x] AC-003 Exactly-once + fail-closed preserved: one decision per id; close/
   timeout/cancel/stale/nonce/expiry/replay/revoke never approve and never
   overwrite an already-recorded decision; broker is sole authority.
-- [ ] AC-004 No lifecycle leak/regression: single resident window, single
+- [x] AC-004 No lifecycle leak/regression: single resident window, single
   producer, no event-handler/listener/timer/WebView instance leak on
   hide/show cycles; tray/broker/tunnel resident keep running; idle `setVisible`
   and start/stop/restart semantics unchanged.
-- [ ] AC-005 Gates: focused + affected suites green, `lint`/`format:check`/
+- [x] AC-005 Gates: focused + affected suites green, `lint`/`format:check`/
   `typecheck`/`build` clean, `scan --ci` green, `doctor`/`task doctor` PASS,
   `git diff --check` clean; evidence redacted; no gate weakened.
+- [!] AC-006 Real Windows GUI acceptance (user-gated): live approve → auto-hide,
+  second read → re-appear → deny, close/timeout fail-closed. Fixture tests
+  prove the presenter seam only; real GUI PASS needs the user's direct run.
 
 ## Test steps
 
@@ -127,4 +130,12 @@ touched; disposable test state removed.
 
 ## Completion notes
 
-(pending implementation)
+- Root cause confirmed: idle render without window hide in both
+  `webview-show.ts` and `webview-approval.ts`; fixed with
+  `BrowserWindow.hide()` best-effort hide-on-drain + `bringToFront` re-show.
+- Tests: `webview-show` 12/12, `webview-approval` 18/18, `broker` 9/9,
+  `legacy-producer` 10/10; `lint`/`format:check`/`typecheck`/`build` clean;
+  `scan --ci` exit 0 (Security 100/100); `doctor`/`task doctor` PASS.
+- Evidence: `docs/evidence/TASK-0147-approval-popup-lifecycle-summary.md`.
+- Real Windows GUI acceptance remains user-gated (AC-006 pending); code +
+  fixture evidence complete, no fake GUI PASS claimed.

@@ -762,6 +762,14 @@ export async function runWebviewApprovalLoop(options: {
   // object for the whole loop lifetime (per the WebViewJS retention guide).
   const retained = { app, win, view };
   app.run();
+  // Start hidden: the first `tick()` surfaces the window only when a real
+  // request is pending. Otherwise a fresh resident would open an empty
+  // `No pending approval` window on every start.
+  try {
+    win.hide();
+  } catch {
+    // Best-effort; the idle render path below hides again on drain.
+  }
   // OS-global hotkey for the served queue (same contract as the resident):
   // started lazily on the first real request, decided through the exact
   // broker-bound IPC path below. No window interaction is required.
@@ -811,20 +819,39 @@ export async function runWebviewApprovalLoop(options: {
       if (late) report("Approval renderer ready (slow initialization).");
     });
   });
+  const hideWindow = () => {
+    try {
+      retained.win.hide();
+    } catch {
+      // Hiding is presentation-only and best-effort (notably Wayland); the
+      // idle document stays as the fail-closed content when refused.
+    }
+  };
   const render = (html: string, surface: boolean) => {
     try {
       setCurrentHtml(html);
       // Skip reload until the first document commits; the pending
       // custom-protocol navigation already serves the latest `currentHtml`.
-      if (!hasCommittedLoad) return;
+      if (!hasCommittedLoad) {
+        // Even before the first commit, an idle document must not leave a
+        // visible empty window behind: hide until the first real request.
+        if (!surface) hideWindow();
+        return;
+      }
       view.reload();
     } catch (error) {
       report(`Approval window render failed: ${error instanceof Error ? error.message : error}`);
     }
     // Surface the window only for real requests, never for the idle
     // document: topmost + window focus + page focus, so the focused-window
-    // hotkey (Ctrl+Alt+Enter) works without a prior click.
-    if (!surface) return;
+    // hotkey (Ctrl+Alt+Enter) works without a prior click. When the queue
+    // drains, hide the OS window instead of leaving `No pending approval`
+    // visibly open; the next request re-surfaces it. Hiding never resolves
+    // broker state (fail-closed preserved).
+    if (!surface) {
+      hideWindow();
+      return;
+    }
     try {
       retained.win.show();
     } catch {
