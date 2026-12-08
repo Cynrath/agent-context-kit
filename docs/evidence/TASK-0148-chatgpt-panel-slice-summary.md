@@ -101,8 +101,9 @@ installer, tunnelId, ADR-0042) is recorded in
 - `smoke:package`: single run PASS on the working tree
     (`package smoke OK — cynrath-agent-context-kit-0.5.5.tgz (v0.5.5)`),
     including the new vendored-manifest + `page-chatgpt` closure assertions.
-- Kept candidate tarball (post-commit pack, not deleted):
+- Kept candidate tarball (post-commit pack at HEAD `22ebed1`, not deleted):
     `<disposable-temp>/ackit-pack-TASK-0148-20261208/cynrath-agent-context-kit-0.5.5.tgz`,
-    SHA256 `PENDING-PACK-AFTER-COMMIT` (filled in before the final report).
+    SHA256 `104df8ca848f1d9679c92548cc7037fb11e90384f9444b1f7cdde2545fcb1dbc`
+    (closure verified: manifest + `page-chatgpt`/`cg-init` present).
 - No live tunnel/key/user-state touched; no product-code network (research
     fetches only); creds/IDs/paths redacted from evidence.
