@@ -29,9 +29,11 @@ installer, tunnelId, ADR-0042) is recorded in
     (client pill/detail/message, form sync, validity line), overview summary
     rendering, `publicStatusText()` nav-line filter (defense in depth),
     `chatgptProfileValue()` (tunnelId included), overview Connect without a
-    key field (vault/keyless via backend), ChatGPT Connect with the typed
-    key, client Install/Check/Re-detect/Select + Save actions, guarded
-    event wiring (`on()` no-ops when an id is absent).
+    key field (vault/keyless via backend; stored profile reused), ChatGPT
+    Connect with the typed form in the same explicit action (typed-but-
+    unsaved profile/key never silently ignored), client Install/Check/
+    Re-detect/Select + Save + Create-profile actions, guarded event wiring
+    (`on()` no-ops when an id is absent).
   - Provider-specific strings live in the panel-local `extra` map (EN/DE;
     TR is the key); the shared locale catalog keeps its provider-neutral
     contract (`locale.test.ts` green).
@@ -107,3 +109,26 @@ installer, tunnelId, ADR-0042) is recorded in
     (closure verified: manifest + `page-chatgpt`/`cg-init` present).
 - No live tunnel/key/user-state touched; no product-code network (research
     fetches only); creds/IDs/paths redacted from evidence.
+
+## Manual acceptance script (user-gated, NOT yet run)
+
+Prerequisite: kept candidate installed globally by the user (see report
+push/accept block); live tunnel, key, and tunnel ID entered only in the
+local ChatGPT settings page.
+
+1. Clean-setup path (or existing setup): open Settings → ChatGPT; confirm
+   client state reads `ready` (`v0.0.22`, ackit-managed) or run Install;
+   enter the tunnel ID; Save; run `Profili oluştur` and confirm
+   `Profil doğrulandı` (re-run confirms `Profil doğrulandı` again =
+   reuse, no overwrite).
+2. Popup lifecycle: from ChatGPT send a live `ackit_text_read`; approve
+   once in the native window → window hides by itself (no `No pending
+   approval` left open); send a second read → window re-appears once with
+   one chime → deny → hides again; closing the window / timeout never
+   approves (fail-closed); `Ctrl+Alt+Enter` grants `once` only on the
+   visible request.
+3. Overview: readiness line, Connect gating (disconnect, clear the tunnel
+   ID, save → Connect disabled with the ChatGPT hint), `ChatGPT ayarlarını
+   aç` deeplink; `Okuma izni süresi: Kapalı` reads as auto-read off.
+4. Record: popup open/hide counts per request, chime count, decision
+   outcomes, and any deviation — GUI PASS only on this direct evidence.

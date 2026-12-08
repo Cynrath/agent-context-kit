@@ -1625,11 +1625,11 @@ $("quit").addEventListener("click", () => {
 $("disconnect").addEventListener("click", () => void run({ op: "disconnect" }));
 // Overview Connect uses the stored vault credential or a keyless deployment:
 // persistent key entry lives in Settings → ChatGPT (cg-credential).
-function connectOptions(secret) {
+function connectOptions() {
   const grantSelect = $("read-grant");
   const readGrant =
     grantSelect && typeof grantSelect.value === "string" ? grantSelect.value : "off";
-  return { grantSelect, readGrant, secret };
+  return { grantSelect, readGrant };
 }
 function confirmReadGrant(readGrant) {
   return (
@@ -1655,8 +1655,11 @@ on("cg-connect", "click", () => {
   const secret = input ? input.value : "";
   if (input) input.value = "";
   const rememberEl = $("cg-remember");
+  // The typed form rides along in the same explicit action: no
+  // typed-but-unsaved profile is silently ignored on connect.
   void run({
     op: "connect",
+    profile: chatgptProfileValue(),
     credential: secret || undefined,
     remember: rememberEl ? rememberEl.checked === true : false,
     readGrant,

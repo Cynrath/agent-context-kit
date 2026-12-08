@@ -46,7 +46,7 @@ class FakeEl {
   }
 }
 
-function loadPanel() {
+function loadPanel(opts: { onRequest?: (body: Record<string, unknown>) => void } = {}) {
   const source = readPanel("panel.js");
   const byId = new Map<string, FakeEl>();
   const getOrCreate = (id: string): FakeEl => {
@@ -118,7 +118,16 @@ function loadPanel() {
     sessionStorage: { getItem: () => null, setItem: () => {} },
     location: { hash: "" },
     history: { replaceState: () => {} },
-    fetch: () => Promise.reject(new Error("no network in unit test")),
+    fetch: (_url: unknown, init: { body?: string }) => {
+      if (init.body) {
+        try {
+          opts.onRequest?.(JSON.parse(String(init.body)) as Record<string, unknown>);
+        } catch {
+          /* malformed test body */
+        }
+      }
+      return Promise.resolve({ ok: true, json: async () => ({ ok: true }) });
+    },
     setTimeout: (() => 0) as unknown as typeof setTimeout,
     clearTimeout: (() => {}) as unknown as typeof clearTimeout,
     setInterval: (() => 0) as unknown as typeof setInterval,
@@ -259,6 +268,33 @@ describe("Settings → ChatGPT readiness (TASK-0148)", () => {
       },
     });
     expect(byId.get("cg-profile-state")?.textContent).toBe("Enter the tunnel ID");
+  });
+
+  it("sends the typed ChatGPT form along with Connect (no silent ignore)", async () => {
+    const seen: Record<string, unknown>[] = [];
+    const { byId } = loadPanel({ onRequest: (body) => seen.push(body) });
+    (byId.get("cg-profile") as FakeEl).value = "team-profile";
+    (byId.get("cg-tunnel-id") as FakeEl).value = `tunnel_${"d".repeat(32)}`;
+    (byId.get("cg-root") as FakeEl).value = "/repo";
+    (byId.get("cg-cwd") as FakeEl).value = "/repo/src";
+    (byId.get("cg-credential") as FakeEl).value = "sk-test";
+    (byId.get("cg-connect") as FakeEl).click();
+    await new Promise((r) => setImmediate(r));
+    const connect = seen.find((b) => b["op"] === "connect") as Record<string, unknown>;
+    expect(connect["credential"]).toBe("sk-test");
+    expect(connect["profile"]).toMatchObject({
+      profile: "team-profile",
+      root: "/repo",
+      cwd: "/repo/src",
+      tunnelId: `tunnel_${"d".repeat(32)}`,
+    });
+    // Overview Connect carries no profile or key (stored profile + vault).
+    seen.length = 0;
+    (byId.get("connect") as FakeEl).click();
+    await new Promise((r) => setImmediate(r));
+    const overview = seen.find((b) => b["op"] === "connect") as Record<string, unknown>;
+    expect(overview["credential"]).toBeUndefined();
+    expect(overview["profile"]).toBeUndefined();
   });
 
   it("strips internal nav diagnostics from the connection message", () => {

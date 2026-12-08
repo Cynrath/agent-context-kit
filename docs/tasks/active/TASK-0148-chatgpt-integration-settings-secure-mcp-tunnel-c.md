@@ -216,3 +216,6 @@ user client/profile/vault/state auto-delete or overwrite.
   evidence (supersedes round-3 tarball).
 - Still open: update/rollback explicit actions beyond install/check
   separation, live user acceptance, final exact-head CI.
+- Round 5 (this session): review fix — ChatGPT Connect now sends the typed
+  form in the same action (no silent ignore); manual acceptance script added
+  to evidence; push/accept block handed to the user (user-executed).
