@@ -441,6 +441,51 @@ describe("explicit managed install (fixture archives)", () => {
     }
   });
 
+  it("keeps the previous working install when a new install fails", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "ackit-tc-"));
+    try {
+      const platform = process.platform === "win32" ? "win32" : "linux";
+      const name = platform === "win32" ? "tunnel-client.exe" : "tunnel-client";
+      const zip = buildTestZip({ [name]: Buffer.from("fake-binary") });
+      const manifest = fixtureManifest(zip, platform);
+      const fixtureEntry = manifest.platforms[platformKey(platform)];
+      if (!fixtureEntry) throw new Error("fixture manifest entry missing");
+      // Scripted probe versions: first install verifies the staged binary,
+      // the retry sees an incompatible existing install (so it proceeds),
+      // then the staged replacement fails verification.
+      const scripted = ["0.0.22", "9.9.9", "9.9.9", "0.0.22"];
+      const execFn = async () => {
+        const version = scripted.shift() ?? "0.0.22";
+        return { stdout: `tunnel-client v${version}`, stderr: "" };
+      };
+      const installed = await installTunnelClient({
+        stateDir: dir,
+        env: sterileEnv(dir),
+        platform,
+        fetchFn: async () => ({ bytes: zip, finalUrl: fixtureEntry.url }),
+        execFn,
+        manifest,
+      });
+      expect(installed.reused).toBe(false);
+      await expect(
+        installTunnelClient({
+          stateDir: dir,
+          env: sterileEnv(dir),
+          platform,
+          fetchFn: async () => ({ bytes: zip, finalUrl: fixtureEntry.url }),
+          execFn,
+          manifest,
+        }),
+      ).rejects.toThrow(/version/);
+      // The failed replacement never activated: the previous install keeps
+      // resolving as the owned managed client.
+      const resolved = await resolveTunnelClient(sterileEnv(dir), { stateDir: dir, platform });
+      expect(resolved).toEqual({ path: installed.path, source: "ackit-managed" });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it("accepts the signed CDN hop for the same asset", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "ackit-tc-"));
     try {

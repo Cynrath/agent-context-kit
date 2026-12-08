@@ -99,18 +99,20 @@ installer, tunnelId, ADR-0042) is recorded in
   previous working install (staged + atomic activation).
 - Panel `Kur` toasts `İstemci doğrulandı` on reuse, `İstemci kuruldu` on a
   real install. Fixture installs use a sterile lookup env so a
-  machine-local client can never leak into assertions; the new reuse test
-  asserts zero additional fetches (`tunnel-client` 18/18).
+  machine-local client can never leak into assertions; the reuse test
+  asserts zero additional fetches, and the rollback test asserts a failed
+  replacement keeps the previous install resolving
+  (`tunnel-client` 19/19).
 
 ## Gates (this round)
 
 - Focused suites: panel-chatgpt 5/5 (typed-form connect), panel-toast 14,
     panel-grant 4, credential-delete 10, status-diagnostic 2,
-    tunnel-client 18/18 (incl. reuse), tunnel-profile 8, settings-ui 9 —
-    all green; `lint`/`format:check`/`typecheck`/`build` clean (zero
-    warnings); `scan --ci` exit 0 (Security 100/100); `doctor` + `task
-    doctor` PASS; `git diff --check` clean. No full `pnpm test` (broad
-    matrix to CI).
+    tunnel-client 19/19 (incl. reuse + rollback-keep), tunnel-profile 8,
+    settings-ui 9 — all green; `lint`/`format:check`/`typecheck`/`build`
+    clean (zero warnings); `scan --ci` exit 0 (Security 100/100);
+    `doctor` + `task doctor` PASS; `git diff --check` clean. No full
+    `pnpm test` (broad matrix to CI).
 - `smoke:package`: single run PASS on the working tree
     (`package smoke OK — cynrath-agent-context-kit-0.5.5.tgz (v0.5.5)`),
     including the vendored-manifest + `page-chatgpt` closure assertions.

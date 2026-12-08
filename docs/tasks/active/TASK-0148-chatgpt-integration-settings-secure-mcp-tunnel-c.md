@@ -223,3 +223,7 @@ user client/profile/vault/state auto-delete or overwrite.
   verified pinned-version client (`reused`, zero fetches); Kur toasts
   verified vs installed; sterile fixture env; `tunnel-client` 18/18; gates
   green; smoke + pack re-run, new candidate hash in evidence.
+- Round 7 (this session): failed-replacement rollback test — previous
+  working install keeps resolving after a redacted setup failure
+  (`tunnel-client` 19/19). Test/evidence-only delta; kept candidate
+  tarball unchanged and still representative.
