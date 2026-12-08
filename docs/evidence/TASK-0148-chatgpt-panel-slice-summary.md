@@ -1,0 +1,80 @@
+# TASK-0148 Evidence — panel slice (redacted, no secrets)
+
+## Scope of this slice
+
+Settings → ChatGPT panel surface + Overview slimming + snapshot/action
+wiring + nav-diagnostic status fix. Backend slice (manifest, resolver,
+installer, tunnelId, ADR-0042) is recorded in
+`TASK-0148-chatgpt-backend-slice-summary.md`.
+
+## UI changes
+
+- `packages/desktop/assets/panel/index.html`:
+  - New `Entegrasyonlar → ChatGPT` nav group + `page-chatgpt` section with
+    four cards: client (status/detail/message + Install/Check/Re-detect +
+    external-path select), tunnel configuration (profile, tunnel ID, root,
+    cwd, Save + validity line), credential + secure storage (masked input,
+    vault remember, guarded forget, connect), setup/first-use doc links
+    (tunnels, runtime API keys, ChatGPT connectors; plain anchors, open only
+    on user click in a new tab).
+  - Overview Secure MCP Tunnel card retitled to `ChatGPT bağlantısı` and
+    slimmed to session use: read-only readiness/profile/root/cwd summary,
+    session toggles (read-grant, write/search), Connect/Disconnect,
+    `ChatGPT ayarlarını aç` deeplink. Persistent client install, tunnel-ID
+    entry, profile editing, and credential fields moved to ChatGPT settings
+    (no duplicate key control).
+- `packages/desktop/assets/panel/panel.js`:
+  - `chatgptReadiness()` (missing/incompatible/invalid-profile block Connect
+    with a setup hint; unverified allows with a warning), `renderChatgpt()`
+    (client pill/detail/message, form sync, validity line), overview summary
+    rendering, `publicStatusText()` nav-line filter (defense in depth),
+    `chatgptProfileValue()` (tunnelId included), overview Connect without a
+    key field (vault/keyless via backend), ChatGPT Connect with the typed
+    key, client Install/Check/Re-detect/Select + Save actions, guarded
+    event wiring (`on()` no-ops when an id is absent).
+  - Provider-specific strings live in the panel-local `extra` map (EN/DE;
+    TR is the key); the shared locale catalog keeps its provider-neutral
+    contract (`locale.test.ts` green).
+- `packages/desktop/src/lifecycle.ts`:
+  - `isInternalStatusDiagnostic()` (exported, unit-tested): `nav allow:` /
+    `nav deny:` / `webview url` / renderer probes never reach the tray/panel
+    connection status.
+  - Cached ChatGPT snapshot (`client` + `profile` + `profileValid`, 5-minute
+    `--version` probe cache so the 2.5 s panel poll never spawns per tick;
+    `client-check` bypasses it).
+  - New local-only panel ops: `client-check`, `client-select`
+    (validated + persisted user-selected record), `client-install`
+    (allowlisted fetch + atomic activation; refused while connected).
+  - `connect` op accepts a missing `profile` (reuses stored ChatGPT profile)
+    and a missing `remember` (defaults false); typed credential + vault
+    semantics unchanged.
+
+## Regression tests (this round)
+
+- New `tests/unit/desktop/panel-chatgpt.test.ts` (4): readiness gating +
+    setup hint, client card without key leak, nav-line stripping, static
+    page/ids/links presence + no overview credential field.
+- New `tests/unit/desktop/status-diagnostic.test.ts` (2): filter matrix.
+- Updated `tests/unit/desktop/panel-toast.test.ts` (real-contract update):
+    readiness-gated Connect, setup-profile fallback, invalid-profile case.
+- `scripts/package-smoke.mjs`: asserts the vendored manifest (pinned
+    `v0.0.22`) + `page-chatgpt` closure.
+
+## Gates (this round)
+
+- Focused suites: panel (44 incl. 4 new chatgpt + 2 new diagnostic) +
+    tunnel-client (14) + tunnel-profile (8) + settings-ui (9) + webview
+    (30) + locale (9) + lifecycle (25) + web-panel — all green (131/131 in
+    the final batch, 104/104 in the pre-lifecycle batch);
+    `lint`/`format:check`/`typecheck`/`build` clean (zero warnings);
+    `scan --ci` exit 0 (Security 100/100, Readiness 98, only pre-existing
+    duplicate-doc HIGH); `doctor` + `task doctor` PASS; `git diff --check`
+    clean. No full `pnpm test` (broad matrix to CI).
+- `smoke:package`: single run PASS on the working tree
+    (`package smoke OK — cynrath-agent-context-kit-0.5.5.tgz (v0.5.5)`),
+    including the new vendored-manifest + `page-chatgpt` closure assertions.
+- Kept candidate tarball (post-commit pack, not deleted):
+    `<disposable-temp>/ackit-pack-TASK-0148-20261208/cynrath-agent-context-kit-0.5.5.tgz`,
+    SHA256 `edbb3f0d52bce5092e2999721e8b6f7010101d9601f61de2f60f3055face7578`.
+- No live tunnel/key/user-state touched; no product-code network (research
+    fetches only); creds/IDs/paths redacted from evidence.

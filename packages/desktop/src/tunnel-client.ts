@@ -161,6 +161,58 @@ function managedRecordFile(stateDir: string): string {
   return path.join(stateDir, "tools", "tunnel-client", MANIFEST_STATE_FILE);
 }
 
+const EXTERNAL_STATE_FILE = "tunnel-client-select.json";
+
+function externalRecordFile(stateDir: string): string {
+  return path.join(stateDir, "tools", "tunnel-client", EXTERNAL_STATE_FILE);
+}
+
+type ExternalClientRecord = {
+  version: 1;
+  path: string;
+  source: "user-selected";
+  selectedAt: string;
+};
+
+/** User-selected external binary (validated on save, re-checked on resolve). */
+export async function readExternalClientRecord(stateDir: string): Promise<string | null> {
+  try {
+    const file = externalRecordFile(stateDir);
+    const st = await lstat(file);
+    if (!st.isFile() || st.isSymbolicLink() || st.size > 4096) return null;
+    const v = JSON.parse(await readFile(file, "utf8")) as Partial<ExternalClientRecord>;
+    if (v.version !== 1 || v.source !== "user-selected" || typeof v.path !== "string") return null;
+    if (!path.isAbsolute(v.path)) return null;
+    return v.path;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Persist a user-selected external binary after full validation
+ * (basename, regular file, pinned `--version`). Never auto-trusts PATH/env.
+ */
+export async function saveExternalClientRecord(
+  stateDir: string,
+  rawPath: unknown,
+  options: { platform?: NodeJS.Platform | string; execFn?: ExecFileFn } = {},
+): Promise<{ path: string; version: string }> {
+  if (typeof rawPath !== "string") throw new Error("Select an absolute tunnel client path");
+  const checked = await validateExternalClient(rawPath, options);
+  const record: ExternalClientRecord = {
+    version: 1,
+    path: checked.path,
+    source: "user-selected",
+    selectedAt: new Date().toISOString(),
+  };
+  await mkdir(path.dirname(externalRecordFile(stateDir)), { recursive: true, mode: 0o700 });
+  const tmp = `${externalRecordFile(stateDir)}.tmp`;
+  await writeFile(tmp, JSON.stringify(record), { flag: "w", mode: 0o600 });
+  await rename(tmp, externalRecordFile(stateDir));
+  return checked;
+}
+
 async function readManagedRecord(stateDir: string): Promise<ManagedClientRecord | null> {
   try {
     const st = await lstat(managedRecordFile(stateDir));
@@ -245,8 +297,9 @@ function sourceOf(resolved: string, env: NodeJS.ProcessEnv): TunnelClientSource 
 
 /**
  * Canonical resolver: ACKit-managed record first (when it still exists),
- * otherwise the existing `locateTunnelClient` order (env → provider install
- * → home bins → PATH). Never requires env vars or a source checkout.
+ * then the user-selected external record, otherwise the existing
+ * `locateTunnelClient` order (env → provider install → home bins → PATH).
+ * Never requires env vars or a source checkout.
  */
 export async function resolveTunnelClient(
   env: NodeJS.ProcessEnv = process.env,
@@ -261,6 +314,10 @@ export async function resolveTunnelClient(
     if (await executableFile(managed)) {
       return { path: path.resolve(managed), source: "ackit-managed" };
     }
+    const external = await readExternalClientRecord(options.stateDir);
+    if (external && (await executableFile(external))) {
+      return { path: path.resolve(external), source: "user-selected" };
+    }
   }
   const found = await locateTunnelClient(env, options.platform ?? process.platform);
   if (!found) return null;
@@ -274,7 +331,7 @@ export async function validateExternalClient(
     platform?: NodeJS.Platform | string;
     execFn?: ExecFileFn;
   } = {},
-): Promise<{ path: string; version: string | null }> {
+): Promise<{ path: string; version: string }> {
   if (typeof raw !== "string" || raw === "" || raw.length > 8192) {
     throw new Error("Invalid tunnel client path");
   }
@@ -484,6 +541,67 @@ function assertAllowlisted(url: string, manifest: TunnelClientManifest): void {
   if (parsed.protocol !== "https:") throw new Error("Tunnel client downloads require HTTPS");
 }
 
+/**
+ * Release-asset CDNs redirect the allowlisted `github.com/.../download/...`
+ * URL to a signed `release-assets.githubusercontent.com` URL for the same
+ * asset. Accept exactly that hop (same asset file name, HTTPS, allowlisted
+ * CDN host); anything else fails closed like a direct off-host fetch.
+ */
+export function isAllowedDownloadResult(
+  entryUrl: string,
+  asset: string,
+  finalUrl: string,
+): boolean {
+  if (finalUrl === entryUrl) return true;
+  let entry: URL;
+  let final: URL;
+  try {
+    entry = new URL(entryUrl);
+    final = new URL(finalUrl);
+  } catch {
+    return false;
+  }
+  if (entry.protocol !== "https:" || final.protocol !== "https:") return false;
+  if (final.host !== "release-assets.githubusercontent.com") return false;
+  if (entry.host !== "github.com") return false;
+  return final.pathname.endsWith(`/${asset}`);
+}
+
+/** Explicit-install HTTPS fetch with manual redirect handling (no auto-follow). */
+export async function fetchReleaseAsset(
+  url: string,
+  manifest: TunnelClientManifest,
+  asset: string,
+  options: { maxBytes?: number; maxRedirects?: number } = {},
+): Promise<{ bytes: Buffer; finalUrl: string }> {
+  assertAllowlisted(url, manifest);
+  const maxBytes = options.maxBytes ?? manifest.limits.maxArchiveBytes;
+  const maxRedirects = options.maxRedirects ?? 3;
+  let current = url;
+  for (let hop = 0; hop <= maxRedirects; hop += 1) {
+    const response = await fetch(current, { redirect: "manual" });
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers.get("location");
+      if (!location) throw new Error("Tunnel client download redirected without a location");
+      const next = new URL(location, current).toString();
+      if (!isAllowedDownloadResult(url, asset, next)) {
+        throw new Error("Tunnel client download redirected; refusing to continue");
+      }
+      current = next;
+      continue;
+    }
+    if (!response.ok) throw new Error(`Tunnel client download failed (HTTP ${response.status})`);
+    const announced = response.headers.get("content-length");
+    if (announced !== null && Number.parseInt(announced, 10) > maxBytes) {
+      throw new Error("Downloaded archive too large");
+    }
+    const bytes = Buffer.from(await response.arrayBuffer());
+    if (bytes.length > maxBytes) throw new Error("Downloaded archive too large");
+    return { bytes, finalUrl: current };
+  }
+  throw new Error("Tunnel client download redirected too many times");
+}
+
 function sha256Hex(bytes: Buffer): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
@@ -530,7 +648,7 @@ export async function installTunnelClient(options: {
   const targetBin = managedClientBinary(options.stateDir, platform, manifest);
   // Keep the working client untouched until the replacement verifies.
   const { bytes, finalUrl } = await options.fetchFn(entry.url);
-  if (finalUrl !== entry.url) {
+  if (!isAllowedDownloadResult(entry.url, entry.asset, finalUrl)) {
     throw new Error("Tunnel client download redirected; refusing to continue");
   }
   if (bytes.length > manifest.limits.maxArchiveBytes)

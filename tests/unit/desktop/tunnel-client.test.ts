@@ -8,11 +8,14 @@ import {
   describeTunnelClient,
   extractZipEntries,
   installTunnelClient,
+  isAllowedDownloadResult,
   loadTunnelClientManifest,
   managedClientBinary,
   parseClientVersion,
   platformKey,
+  readExternalClientRecord,
   resolveTunnelClient,
+  saveExternalClientRecord,
   TUNNEL_CLIENT_VERSION_NUMBER,
   type TunnelClientManifest,
   validateExternalClient,
@@ -202,6 +205,58 @@ describe("archive guards", () => {
   });
 });
 
+describe("download redirect guard", () => {
+  const base = "https://github.com/openai/tunnel-client/releases/download/v0.0.22/";
+  const asset = "tunnel-client-v0.0.22-windows-amd64.zip";
+  it("accepts the exact URL and the signed CDN hop, rejects everything else", () => {
+    const exact = `${base}${asset}`;
+    expect(isAllowedDownloadResult(exact, asset, exact)).toBe(true);
+    expect(
+      isAllowedDownloadResult(
+        exact,
+        asset,
+        `https://release-assets.githubusercontent.com/123/abc/${asset}?token=signed`,
+      ),
+    ).toBe(true);
+    expect(isAllowedDownloadResult(exact, asset, "https://example.com/other.zip")).toBe(false);
+    expect(
+      isAllowedDownloadResult(
+        exact,
+        asset,
+        "https://release-assets.githubusercontent.com/123/abc/other.zip",
+      ),
+    ).toBe(false);
+    expect(isAllowedDownloadResult(exact, asset, `${base}${asset} `)).toBe(false);
+  });
+});
+
+describe("user-selected external record", () => {
+  it("saves a validated binary and resolves it without env vars", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "ackit-tc-"));
+    try {
+      const platform = process.platform;
+      const name = platform === "win32" ? "tunnel-client.exe" : "tunnel-client";
+      const exe = path.join(dir, name);
+      await writeFile(exe, "x", { mode: 0o755 });
+      expect(await readExternalClientRecord(dir)).toBeNull();
+      const saved = await saveExternalClientRecord(dir, exe, {
+        platform,
+        execFn: async () => ({ stdout: "tunnel-client v0.0.22", stderr: "" }),
+      });
+      expect(saved.version).toBe("0.0.22");
+      expect(await readExternalClientRecord(dir)).toBe(path.resolve(exe));
+      const resolved = await resolveTunnelClient({}, { stateDir: dir, platform });
+      expect(resolved?.source).toBe("user-selected");
+      expect(resolved?.path).toBe(path.resolve(exe));
+      await expect(
+        saveExternalClientRecord(dir, path.join(dir, "missing"), { platform }),
+      ).rejects.toThrow();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("explicit managed install (fixture archives)", () => {
   it("installs, verifies version, and activates atomically", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "ackit-tc-"));
@@ -228,6 +283,27 @@ describe("explicit managed install (fixture archives)", () => {
       const resolved = await resolveTunnelClient({}, { stateDir: dir, platform });
       expect(resolved?.source).toBe("ackit-managed");
       await tick();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("accepts the signed CDN hop for the same asset", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "ackit-tc-"));
+    try {
+      const platform = process.platform === "win32" ? "win32" : "linux";
+      const name = platform === "win32" ? "tunnel-client.exe" : "tunnel-client";
+      const zip = buildTestZip({ [name]: Buffer.from("fake-binary") });
+      const manifest = fixtureManifest(zip, platform);
+      const cdn = `https://release-assets.githubusercontent.com/123/abc/fixture.zip?token=signed`;
+      const result = await installTunnelClient({
+        stateDir: dir,
+        platform,
+        fetchFn: async () => ({ bytes: zip, finalUrl: cdn }),
+        execFn: async () => ({ stdout: "tunnel-client v0.0.22", stderr: "" }),
+        manifest,
+      });
+      expect(result.version).toBe("0.0.22");
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

@@ -116,6 +116,30 @@ mustExist(
   path.join(pkgDir, "dist", "vendor", "ackit-desktop", "assets", "locales", "catalog.json"),
   "vendored desktop locales",
 );
+// TASK-0148: the pinned tunnel-client install manifest + ChatGPT panel page
+// ship in the closure (external client itself stays optional, never bundled).
+mustExist(
+  path.join(pkgDir, "dist", "vendor", "ackit-desktop", "assets", "tunnel-client-manifest.json"),
+  "vendored tunnel client manifest",
+);
+{
+  const manifest = JSON.parse(
+    readFileSync(
+      path.join(pkgDir, "dist", "vendor", "ackit-desktop", "assets", "tunnel-client-manifest.json"),
+      "utf8",
+    ),
+  );
+  if (manifest.pinnedVersion !== "v0.0.22") {
+    throw new Error("vendored tunnel client manifest must pin v0.0.22");
+  }
+  const panelHtml = readFileSync(
+    path.join(pkgDir, "dist", "vendor", "ackit-desktop", "assets", "panel", "index.html"),
+    "utf8",
+  );
+  if (!panelHtml.includes('id="page-chatgpt"')) {
+    throw new Error("vendored panel must include the ChatGPT setup page");
+  }
+}
 mustNotExist(path.join(pkgDir, "node_modules", "@cynrath"), "shadow workspace links");
 const installedManifest = JSON.parse(readFileSync(path.join(pkgDir, "package.json"), "utf8"));
 if (JSON.stringify(installedManifest).includes("workspace:")) {

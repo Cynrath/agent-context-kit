@@ -249,26 +249,80 @@ describe("Phase-1 panel simplification: transient toast + single-connect", () =>
     const { byId, renderProfile, hook } = loadPanelInSandbox();
     const root = "/workspace/first";
     const other = "/workspace/second";
-    const snapshot = {
+    const setup = (profile: unknown, valid: boolean) => ({
       workspaces: [root, other],
       startDir: root,
       startDirValid: true,
-      tunnelProfileValid: true,
-      tunnelProfile: { profile: "local-readonly", root: null, cwd: null, enableWrite: true },
-    };
+      tunnelProfileValid: valid,
+      tunnelProfile: profile,
+      chatgpt: {
+        client: {
+          state: "ready",
+          path: "/c",
+          source: "ackit-managed",
+          version: "0.0.22",
+          detail: "ready",
+        },
+        profile,
+        profileValid: valid,
+      },
+    });
+    const snapshot = setup(
+      { profile: "local-readonly", root: null, cwd: null, enableWrite: true },
+      true,
+    );
     renderProfile(snapshot);
-    expect(byId.get("tunnel-root")?.value).toBe(root);
-    expect(byId.get("tunnel-cwd")?.value).toBe(root);
+    hook.statusView({ ...snapshot, running: true, ready: true, transport: "stopped", pending: 0 });
+    expect(byId.get("cg-root")?.value).toBe(root);
+    expect(byId.get("cg-cwd")?.value).toBe(root);
     expect(byId.get("enable-write")?.checked).toBe(true);
-    hook.statusView({ running: true, ready: true, transport: "stopped", pending: 0 });
     expect(byId.get("connect")?.disabled).toBe(false);
+    renderProfile(setup({ profile: "local-readonly", root: other, cwd: `${other}/src` }, true));
+    hook.statusView({
+      ...setup({ profile: "local-readonly", root: other, cwd: `${other}/src` }, true),
+      running: true,
+      ready: true,
+      transport: "stopped",
+      pending: 0,
+    });
+    expect(byId.get("cg-cwd")?.value).toBe(`${other}/src`);
     renderProfile({
       ...snapshot,
-      tunnelProfile: { profile: "local-readonly", root: other, cwd: `${other}/src` },
+      startDirValid: false,
+      tunnelProfileValid: false,
+      chatgpt: {
+        client: {
+          state: "ready",
+          path: "/c",
+          source: "ackit-managed",
+          version: "0.0.22",
+          detail: "ready",
+        },
+        profile: (snapshot as { tunnelProfile: unknown }).tunnelProfile,
+        profileValid: false,
+      },
     });
-    expect(byId.get("tunnel-cwd")?.value).toBe(`${other}/src`);
-    renderProfile({ ...snapshot, startDirValid: false, tunnelProfileValid: false });
-    expect(byId.get("tunnel-root")?.value).toBe("");
+    hook.statusView({
+      ...snapshot,
+      startDirValid: false,
+      tunnelProfileValid: false,
+      chatgpt: {
+        client: {
+          state: "ready",
+          path: "/c",
+          source: "ackit-managed",
+          version: "0.0.22",
+          detail: "ready",
+        },
+        profile: (snapshot as { tunnelProfile: unknown }).tunnelProfile,
+        profileValid: false,
+      },
+      running: true,
+      ready: true,
+      transport: "stopped",
+      pending: 0,
+    });
+    expect(byId.get("cg-root")?.value).toBe("");
   });
 
   it("matches picked directories only inside an authorized root", () => {
@@ -434,9 +488,18 @@ describe("Phase-1 panel simplification: transient toast + single-connect", () =>
 
   it("statusView disables single-connect honestly and keeps broker/tunnel semantics", () => {
     const { hook, byId } = loadPanelInSandbox();
-    const root = byId.get("tunnel-root");
-    if (root) root.value = "/repo";
-    // Disconnected: connect enabled, disconnect disabled.
+    const setup = {
+      client: {
+        state: "ready",
+        path: "/managed/tunnel-client",
+        source: "ackit-managed",
+        version: "0.0.22",
+        detail: "ready",
+      },
+      profile: { profile: "local-readonly", root: "/repo", cwd: "/repo", tunnelId: null },
+      profileValid: true,
+    };
+    // Disconnected + complete ChatGPT setup: connect enabled, disconnect disabled.
     hook.statusView({
       running: true,
       ready: true,
@@ -446,11 +509,32 @@ describe("Phase-1 panel simplification: transient toast + single-connect", () =>
       credentialStored: false,
       platform: "win32",
       folderPicker: true,
+      chatgpt: setup,
     });
     expect(byId.get("connect")?.disabled).toBe(false);
     expect(byId.get("disconnect")?.disabled).toBe(true);
     expect(byId.get("broker-card")?.dataset["status"]).toBe("ok");
     expect(byId.get("transport-card")?.dataset["status"]).toBe("neutral");
+    expect(byId.get("ov-profile")?.textContent).toBe("local-readonly");
+    expect(byId.get("ov-root")?.textContent).toBe("/repo");
+    // Missing client blocks Connect with a setup hint (no silent start).
+    hook.statusView({
+      running: true,
+      ready: true,
+      transport: "stopped",
+      pending: 0,
+      statusMessage: "",
+      credentialStored: false,
+      platform: "win32",
+      folderPicker: true,
+      chatgpt: {
+        client: { state: "missing", path: null, source: null, version: null, detail: "missing" },
+        profile: null,
+        profileValid: true,
+      },
+    });
+    expect(byId.get("connect")?.disabled).toBe(true);
+    expect(byId.get("connection-readiness")?.textContent).toContain("ChatGPT");
     // Active tunnel: connect disabled, disconnect enabled (no double-start).
     hook.statusView({
       running: true,
@@ -461,6 +545,7 @@ describe("Phase-1 panel simplification: transient toast + single-connect", () =>
       credentialStored: false,
       platform: "win32",
       folderPicker: true,
+      chatgpt: setup,
     });
     expect(byId.get("connect")?.disabled).toBe(true);
     expect(byId.get("disconnect")?.disabled).toBe(false);

@@ -189,13 +189,23 @@ user client/profile/vault/state auto-delete or overwrite.
 
 ## Completion notes
 
-- Round 2 backend slice (this session): manifest + `tunnel-client.ts`
-  resolver/installer + `tunnelId` profile field + snapshot passthrough +
-  ADR-0042 + `tunnel-client` 11/11 + `tunnel-profile` 8/8; gates green
-  (`lint`/`format:check`/`typecheck`/`build`, `scan --ci` exit 0,
-  `doctor`/`task doctor` PASS). Evidence:
+- Round 2 backend slice: manifest + `tunnel-client.ts` resolver/installer +
+  `tunnelId` profile field + snapshot passthrough + ADR-0042 +
+  `tunnel-client` 11/11 + `tunnel-profile` 8/8; gates green. Evidence:
   `docs/evidence/TASK-0148-chatgpt-backend-slice-summary.md`.
-- Remaining (not claimed): Settings → ChatGPT panel section, Overview
-  slimming + setup deeplink + `nav allow` status fix, locale additions,
-  lifecycle/panel action wiring, profile `init` orchestration, package-smoke
-  asset closure, live user acceptance.
+- Round 3 panel slice (this session): ChatGPT settings page (client,
+  tunnel config, credential, doc links) + Overview slimming (session use
+  only + readiness + setup deeplink) + `chatgpt` snapshot with 5-minute
+  probe cache + `client-check/select/install` ops + `connect` without
+  forced profile + nav-diagnostic status filter + provider strings in the
+  panel-local map (catalog stays neutral) + smoke closure assertions.
+  Evidence: `docs/evidence/TASK-0148-chatgpt-panel-slice-summary.md`.
+  Tests: panel-chatgpt 4/4 new, status-diagnostic 2/2 new, panel-toast
+  real-contract update; full affected batch green (131/131 incl. lifecycle
+  25/25); `lint`/`format:check`/`typecheck`/`build` clean; `scan --ci`
+  exit 0; single `smoke:package` PASS; kept candidate tarball (not deleted,
+  SHA256 in evidence).
+- Remaining (not claimed): profile `init` orchestration via the managed
+  client (explicit create path), update/rollback actions, live user
+  acceptance (clean-install setup, real GUI hide/re-show, ChatGPT live
+  calls), final exact-head CI.

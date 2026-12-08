@@ -255,13 +255,17 @@ export type {
 } from "./tunnel-client.js";
 export {
   describeTunnelClient,
+  fetchReleaseAsset,
   installTunnelClient,
+  isAllowedDownloadResult,
   loadTunnelClientManifest,
   managedClientBinary,
   managedClientDir,
   parseClientVersion,
   platformKey,
+  readExternalClientRecord,
   resolveTunnelClient,
+  saveExternalClientRecord,
   TUNNEL_CLIENT_PINNED_VERSION,
   validateExternalClient,
 } from "./tunnel-client.js";

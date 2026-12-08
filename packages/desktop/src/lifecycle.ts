@@ -30,6 +30,7 @@ import {
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  type Access,
   auditEvent,
   clearPersistentReadGrants,
   loadAccess,
@@ -111,7 +112,17 @@ import {
   type TunnelState,
   validTunnelCredential,
 } from "./tunnel.js";
-import { saveTunnelProfile } from "./tunnel-profile.js";
+import {
+  fetchReleaseAsset,
+  installTunnelClient,
+  loadTunnelClientManifest,
+  probeClientVersion,
+  resolveTunnelClient,
+  saveExternalClientRecord,
+  TUNNEL_CLIENT_VERSION_NUMBER,
+  type TunnelClientSource,
+} from "./tunnel-client.js";
+import { loadTunnelProfile, resolveTunnelProfile, saveTunnelProfile } from "./tunnel-profile.js";
 import { loadUiPrefs, saveUiPrefs } from "./ui-prefs.js";
 import { assertUpdateAllowed, autoUpdateEnabled, recoverUpdateLock } from "./update-state.js";
 import { deleteSealed, hasSealed, loadSealed, saveSealed, sealedIdentity } from "./vault.js";
@@ -125,6 +136,22 @@ export type DesktopPaths = {
   sessionFile: string;
   pausedFile: string;
 };
+
+/**
+ * Internal WebView/presenter diagnostics (`nav allow: ...`, `webview url
+ * ...`, renderer/bridge probes) are field diagnostics for the log only: they
+ * must never override the user-facing connection status (tray/panel). See
+ * TASK-0148: a bare `nav allow: http://ackit.localhost/approval` line was
+ * shown as the tunnel connection state.
+ */
+export function isInternalStatusDiagnostic(text: string): boolean {
+  return (
+    /^\s*nav\s+(allow|deny)\s*:/i.test(text) ||
+    /^\s*webview\s+url\b/i.test(text) ||
+    /^\s*Approval\s+(renderer|view|window)\b/i.test(text) ||
+    /^\s*Approval\s+window\s+render\s+failed/i.test(text)
+  );
+}
 
 export function desktopStateDir(env: NodeJS.ProcessEnv = process.env): string {
   const override = env["ACKIT_DESKTOP_STATE_DIR"];
@@ -720,6 +747,10 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
     await persistTail.catch(() => {});
   };
   const report = options.report ?? (() => {});
+  const showStatusMessage = (text: string): void => {
+    if (isInternalStatusDiagnostic(text)) return;
+    trayMessage = { id: randomBytes(8).toString("hex"), text: text.slice(0, 120) };
+  };
   // Shared product-update engine: the same store and typed controller the
   // root CLI (`ackit update`) uses. Local C# preparation is retired; the
   // product updater is the only update flow.
@@ -786,7 +817,9 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
   const webviewShow = createWebviewShow({
     stateDir: p.stateDir,
     report: (message) => {
-      trayMessage = { id: randomBytes(8).toString("hex"), text: message.slice(0, 120) };
+      // Internal navigation diagnostics stay out of the user-facing status;
+      // genuine presenter failures still surface via showStatusMessage.
+      showStatusMessage(message);
     },
   });
   const show: typeof nativeShow = (item, opts) => {
@@ -990,6 +1023,76 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
       expires: item.expires,
     }));
   };
+  // Settings → ChatGPT client readiness (TASK-0148). The `--version` probe
+  // spawns the client binary, so results are cached per path for 5 minutes:
+  // the panel polls every 2.5 s and must never spawn per tick. The explicit
+  // `client-check` action bypasses the cache.
+  let clientProbe: { path: string; version: string | null; at: number } | null = null;
+  let clientProbeBypass = false;
+  const chatgptClientSnapshot = async (): Promise<{
+    state: "missing" | "ready" | "incompatible" | "unverified";
+    path: string | null;
+    source: TunnelClientSource | null;
+    version: string | null;
+    detail: string;
+  }> => {
+    const resolved = await resolveTunnelClient(env, { stateDir: p.stateDir }).catch(() => null);
+    if (!resolved) {
+      return { state: "missing", path: null, source: null, version: null, detail: "missing" };
+    }
+    const now = Date.now();
+    if (
+      clientProbeBypass ||
+      !clientProbe ||
+      clientProbe.path !== resolved.path ||
+      now - clientProbe.at > 5 * 60 * 1000
+    ) {
+      clientProbeBypass = false;
+      const version = await probeClientVersion(resolved.path).catch(() => null);
+      clientProbe = { path: resolved.path, version, at: now };
+    }
+    const version = clientProbe.version;
+    if (version === null) {
+      return {
+        state: "unverified",
+        path: resolved.path,
+        source: resolved.source,
+        version: null,
+        detail: "version-unverified",
+      };
+    }
+    if (version !== TUNNEL_CLIENT_VERSION_NUMBER) {
+      return {
+        state: "incompatible",
+        path: resolved.path,
+        source: resolved.source,
+        version,
+        detail: `incompatible-version-v${version}`,
+      };
+    }
+    return {
+      state: "ready",
+      path: resolved.path,
+      source: resolved.source,
+      version,
+      detail: "ready",
+    };
+  };
+  const chatgptSnapshot = async () => {
+    const stored = loadTunnelProfile(p.stateDir);
+    const access =
+      (await loadAccess(env).catch(() => null)) ??
+      ({ version: 1, unknown: "ask", workspaces: [], external_approval: true } as Access);
+    const resolved = await resolveTunnelProfile(env, access, stored).catch(() => ({
+      profile: stored,
+      valid: stored === null,
+    }));
+    return {
+      client: await chatgptClientSnapshot(),
+      profile: resolved.profile,
+      profileValid: resolved.valid,
+    };
+  };
   const panelSnapshot = async () => {
     const snapshot = await settingsSnapshot(p, env, {
       initialTab: "settings",
@@ -1002,6 +1105,9 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
       // manual absolute-path entry (the panel validates it the same way).
       folderPicker: false,
       credentialStored: await hasSealed("tunnel-credential", env, p.stateDir).catch(() => false),
+      // Settings → ChatGPT setup state (client, profile, tunnel ID). The
+      // Overview card shows only a redacted readiness summary + deeplink.
+      chatgpt: await chatgptSnapshot(),
       ...readGrantSnapshot(),
       readGrantSession: readGrantSession === true,
       statusMessage: trayMessage?.text ?? "",
@@ -1153,17 +1259,22 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
         ) {
           throw new PanelFault("Invalid read grant duration");
         }
-        if (typeof input["remember"] !== "boolean") {
+        if (input["remember"] !== undefined && typeof input["remember"] !== "boolean") {
           throw new PanelFault("Invalid credential storage preference");
         }
-        try {
-          await saveTunnelProfile(p.stateDir, env, await loadAccess(env), input["profile"]);
-        } catch {
-          throw new PanelFault(
-            "Select an authorized project root and a working directory inside it",
-          );
+        // The overview Connect reuses the stored ChatGPT profile (Settings →
+        // ChatGPT owns profile editing); an explicit profile is saved only
+        // when the caller supplies one.
+        if (input["profile"] !== undefined) {
+          try {
+            await saveTunnelProfile(p.stateDir, env, await loadAccess(env), input["profile"]);
+          } catch {
+            throw new PanelFault(
+              "Select an authorized project root and a working directory inside it",
+            );
+          }
         }
-        if (input["remember"] && typeof supplied === "string" && supplied !== "") {
+        if (input["remember"] === true && typeof supplied === "string" && supplied !== "") {
           if (process.platform !== "win32") {
             throw new PanelFault("Encrypted credential storage is unavailable on this platform");
           }
@@ -1220,6 +1331,67 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
       case "disconnect":
         await ctrl.tunnelDisconnect();
         return { ok: true };
+      // --- TASK-0148 ChatGPT setup actions (explicit only, local-only).
+      // --- `client-check` re-verifies the resolved binary (`--version`
+      // --- pinned match) and bypasses the 5-minute snapshot cache.
+      // --- `client-select` persists a validated user-selected external
+      // --- binary (absolute path, pinned version). `client-install`
+      // --- downloads the allowlisted pinned archive and activates it
+      // --- atomically; the previous working install is kept on failure.
+      // --- None of these touch the live tunnel, vault, or MCP policy.
+      case "client-check": {
+        clientProbeBypass = true;
+        const client = await chatgptClientSnapshot();
+        if (client.state === "missing") {
+          throw new PanelFault("No tunnel client found; install it or select an existing one");
+        }
+        return { ok: true, client };
+      }
+      case "client-select": {
+        const raw = input["path"];
+        if (typeof raw !== "string" || raw === "") {
+          throw new PanelFault("Enter the absolute tunnel client path");
+        }
+        try {
+          const selected = await saveExternalClientRecord(p.stateDir, raw);
+          clientProbe = null;
+          const client = await chatgptClientSnapshot();
+          return { ok: true, path: selected.path, version: selected.version, client };
+        } catch (error) {
+          throw new PanelFault(
+            error instanceof Error ? error.message.slice(0, 300) : "Client selection failed",
+          );
+        }
+      }
+      case "client-install": {
+        if (tunnelHandle || tunnelConnecting) {
+          throw new PanelFault("Disconnect the tunnel before changing the tunnel client");
+        }
+        try {
+          const manifest = await loadTunnelClientManifest();
+          const key =
+            `${process.platform}-${process.arch === "arm64" ? "arm64" : "x64"}` as keyof typeof manifest.platforms;
+          const entry = manifest.platforms[key];
+          if (entry?.supported !== true) {
+            throw new Error(
+              process.platform === "darwin"
+                ? "On macOS install tunnel-client with Homebrew (brew install openai/tools/tunnel-client)"
+                : "Tunnel client install is not available for this platform",
+            );
+          }
+          const installed = await installTunnelClient({
+            stateDir: p.stateDir,
+            fetchFn: (url) => fetchReleaseAsset(url, manifest, entry.asset),
+          });
+          clientProbe = null;
+          const client = await chatgptClientSnapshot();
+          return { ok: true, path: installed.path, version: installed.version, client };
+        } catch (error) {
+          throw new PanelFault(
+            error instanceof Error ? error.message.slice(0, 300) : "Client install failed",
+          );
+        }
+      }
       // --- TASK-0135 read-grant revocation (immediate effect). Single live
       // --- revoke and multi revoke (live + every stored persistent grant)
       // --- are explicit panel actions; removing a persistent deny stays a

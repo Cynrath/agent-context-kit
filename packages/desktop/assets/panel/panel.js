@@ -343,6 +343,47 @@ const extra = {
   "Otomatik izle": ["Follow", "Folgen"],
   "Tüm kayıtları temizle": ["Clear all records", "Alle Protokolle löschen"],
   Sonraki: ["Next", "Weiter"],
+  // TASK-0148 Settings → ChatGPT strings (EN/DE here; TR is the key itself).
+  // Provider-specific labels stay in this panel-local map so the shared
+  // offline locale catalog keeps its provider-neutral contract.
+  Entegrasyonlar: ["Integrations", "Integrationen"],
+  ChatGPT: ["ChatGPT", "ChatGPT"],
+  "ChatGPT bağlantısı": ["ChatGPT connection", "ChatGPT-Verbindung"],
+  Hazırlık: ["Readiness", "Bereitschaft"],
+  "ChatGPT ayarlarını aç": ["Open ChatGPT settings", "ChatGPT-Einstellungen öffnen"],
+  "Secure MCP Tunnel istemcisi": ["Secure MCP Tunnel client", "Secure-MCP-Tunnel-Client"],
+  Kur: ["Install", "Installieren"],
+  "Yeniden algıla": ["Re-detect", "Erneut erkennen"],
+  "Kontrol et": ["Check", "Prüfen"],
+  "İstemci yolu": ["Client path", "Client-Pfad"],
+  "Harici istemciyi seç": ["Select external client", "Externen Client auswählen"],
+  "Tünel kimliği": ["Tunnel ID", "Tunnel-ID"],
+  "Tünel yapılandırması": ["Tunnel configuration", "Tunnelkonfiguration"],
+  "Bağlantı anahtarı ve güvenli saklama": [
+    "Connection credential and secure storage",
+    "Zugangsdaten und sichere Speicherung",
+  ],
+  "Kurulum ve ilk kullanım": ["Setup and first use", "Einrichtung und erste Verwendung"],
+  "İstemci bulunamadı": ["No client found", "Kein Client gefunden"],
+  "Uyumsuz istemci sürümü": ["Incompatible client version", "Inkompatible Client-Version"],
+  "İstemci sürümü doğrulanamadı": ["Client version unverified", "Client-Version unbestätigt"],
+  "Profil eksik veya geçersiz": ["Profile missing or invalid", "Profil fehlt oder ungültig"],
+  "Bağlanmaya hazır": ["Ready to connect", "Bereit zum Verbinden"],
+  "Önce ChatGPT ayarlarında kurulumu tamamlayın": [
+    "Complete setup in ChatGPT settings first",
+    "Zuerst die Einrichtung in den ChatGPT-Einstellungen abschließen",
+  ],
+  "Değişiklikler yeniden bağlanınca etkin olur": [
+    "Changes take effect on reconnect",
+    "Änderungen werden bei Neuverbindung wirksam",
+  ],
+  "Tünelleri yönet": ["Manage tunnels", "Tunnel verwalten"],
+  "Runtime API anahtarları": ["Runtime API keys", "Runtime-API-Schlüssel"],
+  "ChatGPT bağlayıcıları": ["ChatGPT connectors", "ChatGPT-Konnektoren"],
+  "İstemci kuruldu": ["Client installed", "Client installiert"],
+  "İstemci doğrulandı": ["Client verified", "Client bestätigt"],
+  Seç: ["Select", "Auswählen"],
+  "Tünel kimliğini girin": ["Enter the tunnel ID", "Tunnel-ID eingeben"],
   "Yükleniyor…": ["Loading…", "Wird geladen…"],
   "Kayıt bulunamadı.": ["No records found.", "Keine Einträge gefunden."],
   "Yalnızca görünür sekme yenilendi.": ["Visible tab only.", "Nur sichtbare Registerkarte."],
@@ -752,6 +793,33 @@ function paintStatus(id, status) {
   const card = $(id);
   if (card) card.dataset.status = status;
 }
+// TASK-0148: internal navigation diagnostics must never override the
+// user-facing connection state (defense in depth: the resident already
+// filters them from the snapshot status message).
+function publicStatusText(value) {
+  return String(value ?? "")
+    .split(" · ")
+    .filter((part) => !/^\s*nav\s+(allow|deny)\s*:/i.test(part))
+    .join(" · ");
+}
+// TASK-0148: Settings → ChatGPT readiness from the redacted setup snapshot
+// (client + profile). Missing/incompatible client or an invalid profile
+// disables Connect with a setup deeplink; nothing auto-starts.
+function chatgptReadiness(current) {
+  const setup = current.chatgpt ?? null;
+  const client = setup?.client ?? null;
+  const profile = setup?.profile ?? current.tunnelProfile ?? null;
+  const profileValid = (setup?.profileValid ?? current.tunnelProfileValid) === true;
+  if (!client || client.state === "missing") return { ok: false, key: "İstemci bulunamadı" };
+  if (client.state === "incompatible") return { ok: false, key: "Uyumsuz istemci sürümü" };
+  if (client.state === "unverified") return { ok: true, key: "İstemci sürümü doğrulanamadı" };
+  if (!profile || !profileValid) return { ok: false, key: "Profil eksik veya geçersiz" };
+  return { ok: true, key: "Bağlanmaya hazır" };
+}
+function on(id, event, fn) {
+  const el = $(id);
+  if (el) el.addEventListener(event, fn);
+}
 function statusView(current) {
   const grant = $("read-grant-status");
   const until = current.readGrantUntil;
@@ -798,48 +866,164 @@ function statusView(current) {
       transport === "running" ? T("İşlem başlatıldı, canlı bağlantı doğrulanmadı") : text;
   $("connection-pill").textContent = text;
   $("pending-count").textContent = String(current.pending ?? 0);
-  $("transport-message").textContent = [
-    current.statusMessage,
-    transport === "running" ? T("İşlem başlatıldı, canlı bağlantı doğrulanmadı") : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  // Internal `nav allow:`/`nav deny:` lines never override the connection
+  // state; they stay in diagnostic logs only (TASK-0148).
+  $("transport-message").textContent = publicStatusText(
+    [
+      current.statusMessage,
+      transport === "running" ? T("İşlem başlatıldı, canlı bağlantı doğrulanmadı") : "",
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  );
+  // Overview shows the persistent ChatGPT configuration read-only; editing
+  // lives in Settings → ChatGPT. Session toggles stay here (session use).
+  const stored = current.chatgpt?.profile ?? current.tunnelProfile ?? null;
+  const profile =
+    (current.chatgpt?.profileValid ?? current.tunnelProfileValid) === true ? stored : null;
+  const ready = chatgptReadiness(current);
+  const active = ["running", "starting"].includes(transport);
+  const readyEl = $("connection-readiness");
+  if (readyEl) {
+    readyEl.textContent = active
+      ? text
+      : ready.ok
+        ? T(ready.key)
+        : `${T(ready.key)} · ${T("Önce ChatGPT ayarlarında kurulumu tamamlayın")}`;
+  }
+  if ($("ov-profile")) $("ov-profile").textContent = profile?.profile ?? "—";
+  if ($("ov-root")) $("ov-root").textContent = profile?.root ?? "—";
+  if ($("ov-cwd")) $("ov-cwd").textContent = profile?.cwd ?? profile?.root ?? "—";
+  renderChatgpt(current, active);
   $("start").disabled = busy || current.running;
   $("stop").disabled = busy || !current.running;
   // Restart/quit live in Settings maintenance (secondary); guard when hidden.
   if ($("restart")) $("restart").disabled = busy || !current.running;
   // Single-connect overview: Connect is the only primary; broker start is
   // secondary and never double-starts (backend refuses active tunnel/broker).
-  $("connect").disabled =
-    busy ||
-    !current.ready ||
-    ["running", "starting"].includes(transport) ||
-    !$("tunnel-root").value;
-  $("disconnect").disabled = busy || !["running", "starting"].includes(transport);
-  for (const id of [
-    "profile",
-    "tunnel-root",
-    "tunnel-cwd",
-    "runtime-credential",
-    "remember",
-    "enable-write",
-    "enable-search",
-    "read-grant",
-    "browse-tunnel",
-  ]) {
-    $(id).disabled =
-      busy ||
-      ["running", "starting"].includes(transport) ||
-      (id === "remember" && current.platform !== "win32") ||
-      (id === "browse-tunnel" && !current.folderPicker);
+  // Missing client/profile blocks Connect with a setup deeplink instead.
+  $("connect").disabled = busy || !current.ready || active || !ready.ok;
+  $("disconnect").disabled = busy || !active;
+  for (const id of ["enable-write", "enable-search", "read-grant"]) {
+    $(id).disabled = busy || active;
   }
-  $("forget").disabled = busy || !current.credentialStored;
-  $("credential-state").textContent = T(
-    current.credentialStored ? "Anahtar kayıtlı" : "Anahtar kayıtlı değil",
-  );
+  for (const id of [
+    "cg-profile",
+    "cg-tunnel-id",
+    "cg-root",
+    "cg-cwd",
+    "cg-save",
+    "cg-client-path",
+    "cg-select",
+    "cg-install",
+    "cg-remember",
+    "cg-credential",
+    "cg-connect",
+  ]) {
+    const el = $(id);
+    if (el)
+      el.disabled =
+        busy ||
+        active ||
+        ((id === "cg-remember" || id === "cg-credential") && current.platform !== "win32");
+  }
+  const forgetEl = $("cg-forget");
+  if (forgetEl) forgetEl.disabled = busy || active || !current.credentialStored;
+  const cgState = $("cg-credential-state");
+  if (cgState)
+    cgState.textContent = T(current.credentialStored ? "Anahtar kayıtlı" : "Anahtar kayıtlı değil");
   for (const id of ["browse-workspace"]) {
     const el = $(id);
     if (el) el.disabled = busy || !current.folderPicker;
+  }
+}
+// TASK-0148: Settings → ChatGPT page. Persistent client/profile/tunnel-ID/
+// credential configuration lives here; the overview keeps session use only.
+// All values are redacted status except locally typed inputs (never the
+// stored key: the snapshot carries only a boolean).
+function clientStateKey(client) {
+  if (!client || client.state === "missing") return "İstemci bulunamadı";
+  if (client.state === "incompatible") return "Uyumsuz istemci sürümü";
+  if (client.state === "unverified") return "İstemci sürümü doğrulanamadı";
+  return "Bağlanmaya hazır";
+}
+function renderChatgpt(current, active) {
+  const setup = current.chatgpt ?? null;
+  const client = setup?.client ?? null;
+  const pill = $("cg-client-pill");
+  if (pill) {
+    pill.textContent = client
+      ? client.state === "ready"
+        ? T("Hazır")
+        : client.state === "unverified"
+          ? T("İstemci sürümü doğrulanamadı")
+          : client.state === "incompatible"
+            ? T("Uyumsuz istemci sürümü")
+            : T("İstemci bulunamadı")
+      : T("İstemci bulunamadı");
+    try {
+      pill.dataset.status =
+        client?.state === "ready" ? "ok" : client?.state === "unverified" ? "warn" : "bad";
+    } catch {
+      /* status tint is best-effort */
+    }
+  }
+  const stateEl = $("cg-client-state");
+  if (stateEl) stateEl.textContent = T(clientStateKey(client));
+  const detail = $("cg-client-detail");
+  if (detail) {
+    if (!client?.path) {
+      detail.textContent = "—";
+    } else {
+      const source =
+        client.source === "ackit-managed"
+          ? T("Yönetilen kurulum")
+          : client.source === "env"
+            ? "env"
+            : client.source === "user-selected"
+              ? T("Harici istemciyi seç")
+              : T("Kurulum türü bilinmiyor");
+      detail.textContent = `${client.version ? `v${client.version} · ` : ""}${source} · ${client.path}`;
+    }
+  }
+  const message = $("cg-client-message");
+  if (message) {
+    if (active) message.textContent = T("Değişiklikler yeniden bağlanınca etkin olur");
+    else if (!client || client.state === "missing")
+      message.textContent = T("Önce ChatGPT ayarlarında kurulumu tamamlayın");
+    else message.textContent = "";
+  }
+  const stored = setup?.profile ?? current.tunnelProfile ?? null;
+  const profile = (setup?.profileValid ?? current.tunnelProfileValid) ? stored : null;
+  const profileEl = $("cg-profile");
+  if (profileEl && document.activeElement !== profileEl)
+    profileEl.value = profile?.profile ?? "local-readonly";
+  const tunnelIdEl = $("cg-tunnel-id");
+  if (tunnelIdEl && document.activeElement !== tunnelIdEl)
+    tunnelIdEl.value = profile?.tunnelId ?? "";
+  const root = profile?.root || (current.startDirValid ? current.startDir : "") || "";
+  const roots = Array.from(new Set([...(current.workspaces ?? []), ...(root ? [root] : [])]));
+  const rootEl = $("cg-root");
+  if (rootEl) {
+    // Unit-test sandboxes fake selects without replaceChildren; fall back
+    // to a plain value assignment there (real browsers take the full list).
+    if (typeof rootEl.replaceChildren === "function") {
+      choices(rootEl, [["", "—"], ...roots.map((v) => [v, v])], root);
+    } else {
+      rootEl.value = root;
+    }
+  }
+  const cwdEl = $("cg-cwd");
+  if (cwdEl && document.activeElement !== cwdEl)
+    cwdEl.value = profile?.root === root ? profile?.cwd || root : root;
+  const profileState = $("cg-profile-state");
+  if (profileState) {
+    profileState.textContent =
+      setup && !setup.profileValid
+        ? T("Profil eksik veya geçersiz")
+        : profile?.tunnelId
+          ? ""
+          : T("Tünel kimliğini girin");
   }
 }
 function setBusy(value) {
@@ -918,14 +1102,11 @@ function moveWorkspace(index, delta) {
   void patch({ workspaces: roots, expectedWorkspaces: state.workspaces });
 }
 // The server validates startDir against the existing ordered access list.
+// Persistent profile editing lives in Settings → ChatGPT (cg-* inputs,
+// rendered by renderChatgpt from statusView); the overview keeps session
+// toggles only, synced here.
 function renderProfile() {
-  const stored = state.tunnelProfile;
-  const profile = state.tunnelProfileValid ? stored : null;
-  $("profile").value = profile?.profile ?? "local-readonly";
-  const root = profile?.root || (state.startDirValid ? state.startDir : "") || "";
-  const roots = Array.from(new Set([...state.workspaces, ...(root ? [root] : [])]));
-  choices($("tunnel-root"), [["", "—"], ...roots.map((v) => [v, v])], root);
-  $("tunnel-cwd").value = profile?.root === root ? profile?.cwd || root : root;
+  const stored = state.chatgpt?.profile ?? state.tunnelProfile;
   $("enable-write").checked = stored?.enableWrite === true;
   $("enable-search").checked = stored?.enableSearch === true;
 }
@@ -941,12 +1122,14 @@ function matchingWorkspace(selected, roots, platform) {
   });
   return containing.sort((a, b) => b.length - a.length)[0] ?? null;
 }
-function profileValue() {
-  const root = $("tunnel-root").value || null;
+function chatgptProfileValue() {
+  const root = $("cg-root").value || null;
+  const tunnelId = $("cg-tunnel-id").value.trim();
   return {
-    profile: $("profile").value.trim() || "local-readonly",
+    profile: $("cg-profile").value.trim() || "local-readonly",
     root,
-    cwd: root ? $("tunnel-cwd").value.trim() || root : null,
+    cwd: root ? $("cg-cwd").value.trim() || root : null,
+    ...(tunnelId ? { tunnelId } : { tunnelId: null }),
     enableWrite: $("enable-write").checked,
     enableSearch: $("enable-search").checked,
   };
@@ -1387,6 +1570,8 @@ async function init() {
         void refreshVisibleLogsQuiet();
       }
       // Keep permission/editor baselines until an explicit refresh or save.
+      // The ChatGPT setup snapshot rides along so the overview readiness
+      // and the ChatGPT page stay fresh without touching editor baselines.
       state = {
         ...state,
         running: current.running,
@@ -1397,6 +1582,7 @@ async function init() {
         credentialStored: current.credentialStored,
         readGrantUntil: current.readGrantUntil,
         productUpdate: current.productUpdate,
+        chatgpt: current.chatgpt,
       };
       lastPollError = "";
     } catch {
@@ -1433,31 +1619,75 @@ $("quit").addEventListener("click", () => {
   if (window.confirm(T("ACKit tamamen kapatılsın mı?"))) void run({ op: "quit" });
 });
 $("disconnect").addEventListener("click", () => void run({ op: "disconnect" }));
-$("connect").addEventListener("click", () => {
+// Overview Connect uses the stored vault credential or a keyless deployment:
+// persistent key entry lives in Settings → ChatGPT (cg-credential).
+function connectOptions(secret) {
   const grantSelect = $("read-grant");
   const readGrant =
     grantSelect && typeof grantSelect.value === "string" ? grantSelect.value : "off";
-  if (
-    readGrant !== "off" &&
-    !window.confirm(
+  return { grantSelect, readGrant, secret };
+}
+function confirmReadGrant(readGrant) {
+  return (
+    readGrant === "off" ||
+    window.confirm(
       T(
         "Seçilen proje kökündeki izinli dosya içerikleri bağlı MCP istemcisine onay penceresi olmadan iletilebilir. Seçilen süre boyunca bu izni veriyor musunuz?",
       ),
     )
-  )
-    return;
-  const secret = $("runtime-credential").value;
-  $("runtime-credential").value = "";
+  );
+}
+$("connect").addEventListener("click", () => {
+  const { grantSelect, readGrant } = connectOptions();
+  if (!confirmReadGrant(readGrant)) return;
+  void run({ op: "connect", readGrant });
+  if (grantSelect) grantSelect.value = "off";
+});
+on("open-chatgpt", "click", () => go("chatgpt"));
+on("cg-connect", "click", () => {
+  const { grantSelect, readGrant } = connectOptions();
+  if (!confirmReadGrant(readGrant)) return;
+  const input = $("cg-credential");
+  const secret = input ? input.value : "";
+  if (input) input.value = "";
+  const rememberEl = $("cg-remember");
   void run({
     op: "connect",
-    profile: profileValue(),
     credential: secret || undefined,
-    remember: $("remember").checked,
+    remember: rememberEl ? rememberEl.checked === true : false,
     readGrant,
   });
   if (grantSelect) grantSelect.value = "off";
 });
-$("forget").addEventListener("click", () => {
+// Settings → ChatGPT: client lifecycle (explicit only, never automatic).
+on("cg-check", "click", () =>
+  run({ op: "client-check" }, (result) => {
+    if (result?.client?.state === "ready") toast(T("İstemci doğrulandı"), "success");
+  }),
+);
+on("cg-redetect", "click", () =>
+  run({ op: "client-check" }, (result) => {
+    if (result?.client?.state === "ready") toast(T("İstemci doğrulandı"), "success");
+  }),
+);
+on("cg-install", "click", () =>
+  run({ op: "client-install" }, (result) => {
+    if (result?.ok) toast(T("İstemci kuruldu"), "success");
+  }),
+);
+on("cg-select", "click", () => {
+  const input = $("cg-client-path");
+  const value = input ? input.value.trim() : "";
+  if (!value) {
+    toast(T("İstemci yolu"), "error");
+    return;
+  }
+  void run({ op: "client-select", path: value });
+});
+on("cg-save", "click", () => {
+  void patch({ tunnelProfile: chatgptProfileValue() });
+});
+on("cg-forget", "click", () => {
   void openForgetFlow();
 });
 // Guarded credential delete (Phase-2): secondary dangerous action behind an
@@ -1616,26 +1846,16 @@ try {
 } catch {
   /* modal wiring is best-effort in unit-test sandboxes */
 }
-$("tunnel-root").addEventListener("change", () => {
-  $("tunnel-cwd").value = $("tunnel-root").value;
-  void patch({ tunnelProfile: profileValue() });
+// Settings → ChatGPT owns persistent profile editing (cg-* inputs); the
+// overview keeps session toggles that patch through the same profile.
+on("cg-root", "change", () => {
+  const rootEl = $("cg-root");
+  const cwdEl = $("cg-cwd");
+  if (rootEl && cwdEl) cwdEl.value = rootEl.value;
+  void patch({ tunnelProfile: chatgptProfileValue() });
 });
-for (const id of ["profile", "tunnel-cwd", "enable-write", "enable-search"])
-  $(id).addEventListener("change", () => void patch({ tunnelProfile: profileValue() }));
-$("browse-tunnel").addEventListener("click", async () => {
-  const selected = await browse($("tunnel-cwd").value);
-  if (!selected) return;
-  const root =
-    matchingWorkspace(selected, [$("tunnel-root").value].filter(Boolean), state.platform) ??
-    matchingWorkspace(selected, state.workspaces, state.platform);
-  if (!root) {
-    toast(T("Çalışma dizini yetkili proje köklerinden birinin içinde olmalı"), "error");
-    return;
-  }
-  $("tunnel-root").value = root;
-  $("tunnel-cwd").value = selected;
-  await patch({ tunnelProfile: profileValue() });
-});
+for (const id of ["cg-profile", "cg-tunnel-id", "cg-cwd", "enable-write", "enable-search"])
+  on(id, "change", () => void patch({ tunnelProfile: chatgptProfileValue() }));
 $("add-workspace").addEventListener("click", () => void saveWorkspace($("workspace-path").value));
 $("browse-workspace").addEventListener("click", async () => {
   const selected = await browse($("workspace-path").value);
@@ -2280,6 +2500,9 @@ try {
       notice,
       go,
       statusView,
+      renderProfile,
+      chatgptReadiness,
+      publicStatusText,
       matchingWorkspace,
       get activeCount() {
         return activeToasts.size;
