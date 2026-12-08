@@ -737,6 +737,9 @@ function shaEquals(actualHex: string, expectedHex: string): boolean {
 /**
  * Explicit user-initiated install into the ACKit-managed location.
  * Never called automatically (no postinstall/startup/network callers).
+ * A present, pinned-version client is reused without any download
+ * (`reused: true`); checking (`client-check`) and installing stay separate
+ * user actions.
  */
 export async function installTunnelClient(options: {
   stateDir: string;
@@ -748,7 +751,7 @@ export async function installTunnelClient(options: {
   report?: (line: string) => void;
   /** Test-only manifest override (fixture archives); production omits it. */
   manifest?: TunnelClientManifest;
-}): Promise<{ path: string; version: string }> {
+}): Promise<{ path: string; version: string; reused: boolean }> {
   const platform = options.platform ?? process.platform;
   const arch = options.arch ?? process.arch;
   const report = options.report ?? (() => {});
@@ -763,6 +766,19 @@ export async function installTunnelClient(options: {
   if (!entry) throw new Error(`Tunnel client is not available for ${key}`);
   if (entry.supported !== true) {
     throw new Error(`Tunnel client direct install is not offered for ${key}`);
+  }
+  // No redundant download: a verified pinned-version client (managed,
+  // user-selected, or system) is reused as-is.
+  const existing = await resolveTunnelClient(options.env ?? process.env, {
+    stateDir: options.stateDir,
+    platform,
+  });
+  if (existing) {
+    const version = await probeClientVersion(existing.path, options.execFn ?? defaultExecFile);
+    if (version === TUNNEL_CLIENT_VERSION_NUMBER) {
+      report(`Tunnel client already installed: v${version} (${existing.source})`);
+      return { path: existing.path, version, reused: true };
+    }
   }
   assertAllowlisted(entry.url, manifest);
   const targetDir = managedClientDir(options.stateDir);
@@ -859,7 +875,7 @@ export async function installTunnelClient(options: {
     await writeFile(tmp, JSON.stringify(record), { flag: "w", mode: 0o600 });
     await rename(tmp, managedRecordFile(options.stateDir));
     report(`Tunnel client installed: ${TUNNEL_CLIENT_PINNED_VERSION}`);
-    return { path: path.resolve(targetBin), version: TUNNEL_CLIENT_VERSION_NUMBER };
+    return { path: path.resolve(targetBin), version: TUNNEL_CLIENT_VERSION_NUMBER, reused: false };
   } finally {
     await rm(staging, { recursive: true, force: true }).catch(() => {});
   }

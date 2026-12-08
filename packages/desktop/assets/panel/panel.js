@@ -1679,7 +1679,7 @@ on("cg-redetect", "click", () =>
 );
 on("cg-install", "click", () =>
   run({ op: "client-install" }, (result) => {
-    if (result?.ok) toast(T("İstemci kuruldu"), "success");
+    if (result?.ok) toast(T(result.reused ? "İstemci doğrulandı" : "İstemci kuruldu"), "success");
   }),
 );
 on("cg-select", "click", () => {

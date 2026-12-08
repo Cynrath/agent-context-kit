@@ -1430,7 +1430,13 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
           });
           clientProbe = null;
           const client = await chatgptClientSnapshot();
-          return { ok: true, path: installed.path, version: installed.version, client };
+          return {
+            ok: true,
+            path: installed.path,
+            version: installed.version,
+            reused: installed.reused,
+            client,
+          };
         } catch (error) {
           throw new PanelFault(
             error instanceof Error ? error.message.slice(0, 300) : "Client install failed",

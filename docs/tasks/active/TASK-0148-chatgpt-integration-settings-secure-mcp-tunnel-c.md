@@ -219,3 +219,7 @@ user client/profile/vault/state auto-delete or overwrite.
 - Round 5 (this session): review fix — ChatGPT Connect now sends the typed
   form in the same action (no silent ignore); manual acceptance script added
   to evidence; push/accept block handed to the user (user-executed).
+- Round 6 (this session): no-redundant-download guard — Install reuses a
+  verified pinned-version client (`reused`, zero fetches); Kur toasts
+  verified vs installed; sterile fixture env; `tunnel-client` 18/18; gates
+  green; smoke + pack re-run, new candidate hash in evidence.

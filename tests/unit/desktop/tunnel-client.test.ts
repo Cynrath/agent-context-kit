@@ -358,6 +358,16 @@ describe("upstream profile setup (doctor-gated init, secret-free)", () => {
 });
 
 describe("explicit managed install (fixture archives)", () => {
+  // Sterile lookup env: the pre-existing machine client (if any) must never
+  // leak into fixture installs; the reuse test below opts into it on purpose.
+  const sterileEnv = (dir: string): NodeJS.ProcessEnv => ({
+    PATH: "",
+    HOME: dir,
+    USERPROFILE: dir,
+    LOCALAPPDATA: dir,
+    APPDATA: dir,
+    XDG_CONFIG_HOME: dir,
+  });
   it("installs, verifies version, and activates atomically", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "ackit-tc-"));
     try {
@@ -372,17 +382,60 @@ describe("explicit managed install (fixture archives)", () => {
       if (!fixtureEntry) throw new Error("fixture manifest entry missing");
       const result = await installTunnelClient({
         stateDir: dir,
+        env: sterileEnv(dir),
         platform,
         fetchFn: async () => ({ bytes: zip, finalUrl: fixtureEntry.url }),
         execFn: async () => ({ stdout: "tunnel-client v0.0.22", stderr: "" }),
         manifest,
       });
       expect(result.version).toBe("0.0.22");
+      expect(result.reused).toBe(false);
       expect(result.path).toBe(managedClientBinary(dir, platform, manifest));
       // Re-resolution finds the managed binary with no env help.
       const resolved = await resolveTunnelClient({}, { stateDir: dir, platform });
       expect(resolved?.source).toBe("ackit-managed");
       await tick();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("reuses a verified pinned-version client without downloading", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "ackit-tc-"));
+    try {
+      const platform = process.platform === "win32" ? "win32" : "linux";
+      const name = platform === "win32" ? "tunnel-client.exe" : "tunnel-client";
+      const zip = buildTestZip({ [name]: Buffer.from("fake-binary") });
+      const manifest = fixtureManifest(zip, platform);
+      const fixtureEntry = manifest.platforms[platformKey(platform)];
+      if (!fixtureEntry) throw new Error("fixture manifest entry missing");
+      let fetches = 0;
+      const first = await installTunnelClient({
+        stateDir: dir,
+        env: sterileEnv(dir),
+        platform,
+        fetchFn: async () => {
+          fetches += 1;
+          return { bytes: zip, finalUrl: fixtureEntry.url };
+        },
+        execFn: async () => ({ stdout: "tunnel-client v0.0.22", stderr: "" }),
+        manifest,
+      });
+      expect(first.reused).toBe(false);
+      expect(fetches).toBe(1);
+      const second = await installTunnelClient({
+        stateDir: dir,
+        env: sterileEnv(dir),
+        platform,
+        fetchFn: async () => {
+          fetches += 1;
+          return { bytes: zip, finalUrl: fixtureEntry.url };
+        },
+        execFn: async () => ({ stdout: "tunnel-client v0.0.22", stderr: "" }),
+        manifest,
+      });
+      expect(second).toEqual({ path: first.path, version: "0.0.22", reused: true });
+      expect(fetches).toBe(1);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -398,6 +451,7 @@ describe("explicit managed install (fixture archives)", () => {
       const cdn = `https://release-assets.githubusercontent.com/123/abc/fixture.zip?token=signed`;
       const result = await installTunnelClient({
         stateDir: dir,
+        env: sterileEnv(dir),
         platform,
         fetchFn: async () => ({ bytes: zip, finalUrl: cdn }),
         execFn: async () => ({ stdout: "tunnel-client v0.0.22", stderr: "" }),
@@ -422,6 +476,7 @@ describe("explicit managed install (fixture archives)", () => {
       await expect(
         installTunnelClient({
           stateDir: dir,
+          env: sterileEnv(dir),
           platform,
           fetchFn: async () => ({ bytes: Buffer.from("tampered"), finalUrl: url }),
           execFn: async () => ({ stdout: "v0.0.22", stderr: "" }),
@@ -431,6 +486,7 @@ describe("explicit managed install (fixture archives)", () => {
       await expect(
         installTunnelClient({
           stateDir: dir,
+          env: sterileEnv(dir),
           platform,
           fetchFn: async () => ({ bytes: zip, finalUrl: "https://example.com/other.zip" }),
           execFn: async () => ({ stdout: "v0.0.22", stderr: "" }),
@@ -440,6 +496,7 @@ describe("explicit managed install (fixture archives)", () => {
       await expect(
         installTunnelClient({
           stateDir: dir,
+          env: sterileEnv(dir),
           platform,
           fetchFn: async () => ({ bytes: zip, finalUrl: url }),
           execFn: async () => ({ stdout: "v9.9.9", stderr: "" }),
@@ -449,6 +506,7 @@ describe("explicit managed install (fixture archives)", () => {
       await expect(
         installTunnelClient({
           stateDir: dir,
+          env: sterileEnv(dir),
           platform: "darwin",
           fetchFn: async () => ({ bytes: zip, finalUrl: url }),
         }),

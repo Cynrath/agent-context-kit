@@ -90,24 +90,33 @@ installer, tunnelId, ADR-0042) is recorded in
   `smoke:package` PASS; new kept candidate below (supersedes the round-3
   tarball, same disposable dir).
 
+## Reuse guard (round 6)
+
+- `installTunnelClient` reuses a present, pinned-version client without any
+  download (`reused: true`); check and install stay separate user actions,
+  and reinstalling over the same version is an explicit no-op verify
+  instead of a redundant ~30 MB fetch. Rollback on failure keeps the
+  previous working install (staged + atomic activation).
+- Panel `Kur` toasts `İstemci doğrulandı` on reuse, `İstemci kuruldu` on a
+  real install. Fixture installs use a sterile lookup env so a
+  machine-local client can never leak into assertions; the new reuse test
+  asserts zero additional fetches (`tunnel-client` 18/18).
+
 ## Gates (this round)
 
-- Focused suites: panel (44 incl. 4 new chatgpt + 2 new diagnostic) +
-    tunnel-client (14) + tunnel-profile (8) + settings-ui (9) + webview
-    (30) + locale (9) + lifecycle (25) + web-panel — all green (131/131 in
-    the final batch, 104/104 in the pre-lifecycle batch);
-    `lint`/`format:check`/`typecheck`/`build` clean (zero warnings);
-    `scan --ci` exit 0 (Security 100/100, Readiness 98, only pre-existing
-    duplicate-doc HIGH); `doctor` + `task doctor` PASS; `git diff --check`
-    clean. No full `pnpm test` (broad matrix to CI).
+- Focused suites: panel-chatgpt 5/5 (typed-form connect), panel-toast 14,
+    panel-grant 4, credential-delete 10, status-diagnostic 2,
+    tunnel-client 18/18 (incl. reuse), tunnel-profile 8, settings-ui 9 —
+    all green; `lint`/`format:check`/`typecheck`/`build` clean (zero
+    warnings); `scan --ci` exit 0 (Security 100/100); `doctor` + `task
+    doctor` PASS; `git diff --check` clean. No full `pnpm test` (broad
+    matrix to CI).
 - `smoke:package`: single run PASS on the working tree
     (`package smoke OK — cynrath-agent-context-kit-0.5.5.tgz (v0.5.5)`),
-    including the new vendored-manifest + `page-chatgpt` closure assertions.
-- Kept candidate tarball (post-commit pack at HEAD `3e02d7c`, not deleted):
+    including the vendored-manifest + `page-chatgpt` closure assertions.
+- Kept candidate tarball (post-commit pack, not deleted):
     `<disposable-temp>/ackit-pack-TASK-0148-20261208/cynrath-agent-context-kit-0.5.5.tgz`,
-    SHA256 `63be3e76e16f790e41e2942335408db8cb3657430e502943e779b4c0a0d5bfcd`
-    (closure verified: manifest + `page-chatgpt`/`cg-init` present;
-    supersedes the round-4 tarball in the same disposable dir).
+    SHA256 `PENDING-PACK-AFTER-COMMIT` (filled in before the final report).
 - No live tunnel/key/user-state touched; no product-code network (research
     fetches only); creds/IDs/paths redacted from evidence.
 
