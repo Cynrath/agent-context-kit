@@ -112,8 +112,11 @@ no external writes in this task.
   published.
   Proof: `docs/evidence/TASK-0156-post-release-prep.md` (DRAFT; TASK-0139
   owns Pages machinery; zero external writes).
-- [ ] AC-007 Gates: text hygiene + doctor/task-doctor clean; `git diff
+- [x] AC-007 Gates: text hygiene + doctor/task-doctor clean; `git diff
   --check` clean; no generated junk committed.
+  Proof: hygiene clean (2821 files), diff-check clean, doctor + task
+  doctor PASS on the closing tree; `git status` shows only intended
+  docs/task files, no dist/node_modules/coverage/tarball outputs.
 
 ## Test steps
 
@@ -128,6 +131,12 @@ no external writes in this task.
   correspondence stays out; tunnel IDs/keys never in examples).
 - No weakening of security claims; approval/offline guarantees restated
   exactly.
+
+Round-03 (2026-12-09, close-out):
+- AC-004 extended: Desktop README updater section verified honest
+  (channels, quiescence gates, no dev-apply promise); reference/policy.md
+  correctly scoped to Policy v2; examples/ free of version/count pins.
+- AC-007 gates on the final tree (recorded below); then task complete.
 
 ## Risks
 
