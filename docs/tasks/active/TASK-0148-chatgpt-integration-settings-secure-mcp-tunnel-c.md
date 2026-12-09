@@ -227,3 +227,17 @@ user client/profile/vault/state auto-delete or overwrite.
   working install keeps resolving after a redacted setup failure
   (`tunnel-client` 19/19). Test/evidence-only delta; kept candidate
   tarball unchanged and still representative.
+- Round 8 (this session, real Windows/npm acceptance fixes): (1) version
+  parsing accepts official `0.0.22+build` spelling (with and without leading
+  `v`), prerelease/dirty still rejected; `tunnel-client` 20/20 incl. real
+  output regression. (2) Upstream profile detection scans every platform
+  home (Roaming + Local AppData, XDG/`~/.config`), tolerates quotes and
+  trailing comments, never logs file content; panel offers one-way import
+  (`cg-import`) only when no managed ID is set, conflicts require explicit
+  clear. (3) `ensureTunnelProfile` passes the runtime key only via child
+  env (typed or vault, never argv/log; missing key is its own actionable
+  error), refuses to recreate on any invalid doctor result alone
+  (absent-file + clean signals required), and never overwrites an existing
+  upstream file; profile-init compares managed vs upstream tunnel ID first.
+  Existing client never re-downloaded; settings + vault untouched. Gates
+  green; single `smoke:package` PASS; new kept candidate + SHA256 below.

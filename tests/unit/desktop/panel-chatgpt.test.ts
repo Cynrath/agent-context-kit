@@ -102,6 +102,8 @@ function loadPanel(opts: { onRequest?: (body: Record<string, unknown>) => void }
     "cg-install",
     "cg-select",
     "cg-client-path",
+    "cg-import",
+    "cg-upstream-state",
     "browse-workspace",
   ]) {
     getOrCreate(id);
@@ -315,6 +317,83 @@ describe("Settings → ChatGPT readiness (TASK-0148)", () => {
       chatgpt: readySetup,
     });
     expect(byId.get("transport-message")?.textContent).toBe("");
+  });
+
+  it("offers a one-way import when an upstream profile is detected", async () => {
+    const seen: Record<string, unknown>[] = [];
+    const { hook, byId } = loadPanel({ onRequest: (body) => seen.push(body) });
+    const upstreamId = `tunnel_${"e".repeat(32)}`;
+    const base = {
+      running: true,
+      ready: true,
+      transport: "stopped",
+      pending: 0,
+      statusMessage: "",
+      credentialStored: false,
+      platform: "win32",
+      workspaces: ["/repo"],
+      startDir: "/repo",
+      startDirValid: true,
+    };
+    // Detected upstream ID, nothing stored locally: hint shows, import armed.
+    hook.statusView({
+      ...base,
+      chatgpt: {
+        client: readyClient,
+        profile: { profile: "local-readonly", root: "/repo", cwd: "/repo", tunnelId: null },
+        profileValid: true,
+        upstream: { detected: true, tunnelId: upstreamId },
+      },
+    });
+    expect(byId.get("cg-upstream-state")?.textContent).toBe("Existing profile found");
+    expect(byId.get("cg-import")?.disabled).toBe(false);
+    (byId.get("cg-import") as FakeEl).click();
+    await new Promise((r) => setImmediate(r));
+    const imported = seen.find((b) => b["op"] === "profile-import");
+    expect(imported).toBeDefined();
+    expect(imported?.["credential"]).toBeUndefined();
+    // Stored ID already matches: no hint, no import action.
+    hook.statusView({
+      ...base,
+      chatgpt: {
+        client: readyClient,
+        profile: { profile: "local-readonly", root: "/repo", cwd: "/repo", tunnelId: upstreamId },
+        profileValid: true,
+        upstream: { detected: true, tunnelId: upstreamId },
+      },
+    });
+    expect(byId.get("cg-upstream-state")?.textContent).toBe("");
+    expect(byId.get("cg-import")?.disabled).toBe(true);
+    // No rooted ACKit profile yet: hint shows, import stays disarmed until
+    // the user saves a root (backend would reject it anyway).
+    hook.statusView({
+      ...base,
+      chatgpt: {
+        client: readyClient,
+        profile: null,
+        profileValid: true,
+        upstream: { detected: true, tunnelId: upstreamId },
+      },
+    });
+    expect(byId.get("cg-upstream-state")?.textContent).toBe("Existing profile found");
+    expect(byId.get("cg-import")?.disabled).toBe(true);
+    // Stored ID differs: conflict hint, import stays disarmed (clear first).
+    hook.statusView({
+      ...base,
+      chatgpt: {
+        client: readyClient,
+        profile: {
+          profile: "local-readonly",
+          root: "/repo",
+          cwd: "/repo",
+          tunnelId: `tunnel_${"f".repeat(32)}`,
+        },
+        profileValid: true,
+        upstream: { detected: true, tunnelId: upstreamId },
+      },
+    });
+    expect(byId.get("cg-upstream-state")?.textContent).toBe("A different tunnel ID is stored");
+    expect(byId.get("cg-import")?.disabled).toBe(true);
   });
 
   it("exposes the ChatGPT page and setup strings in the static panel", () => {

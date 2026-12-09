@@ -387,6 +387,13 @@ const extra = {
   "Profili oluştur": ["Create profile", "Profil erstellen"],
   "Profil oluşturuldu": ["Profile created", "Profil erstellt"],
   "Profil doğrulandı": ["Profile verified", "Profil bestätigt"],
+  "İçe aktar": ["Import", "Importieren"],
+  "İçe aktarıldı": ["Imported", "Importiert"],
+  "Mevcut profil bulundu": ["Existing profile found", "Vorhandenes Profil gefunden"],
+  "Farklı tünel kimliği kayıtlı": [
+    "A different tunnel ID is stored",
+    "Andere Tunnel-ID gespeichert",
+  ],
   "Yükleniyor…": ["Loading…", "Wird geladen…"],
   "Kayıt bulunamadı.": ["No records found.", "Keine Einträge gefunden."],
   "Yalnızca görünür sekme yenilendi.": ["Visible tab only.", "Nur sichtbare Registerkarte."],
@@ -1029,6 +1036,27 @@ function renderChatgpt(current, active) {
           ? ""
           : T("Tünel kimliğini girin");
   }
+  // Existing upstream profile: offer an explicit one-way import of the
+  // tunnel ID only. Never auto-fills, never overwrites on mismatch. The
+  // button arms only when the import can succeed (valid rooted profile,
+  // empty managed tunnel ID); otherwise the hint alone explains the state.
+  const upstream = setup?.upstream ?? null;
+  const mismatch =
+    !!upstream?.detected && !!profile?.tunnelId && profile.tunnelId !== upstream.tunnelId;
+  const canImport =
+    !!upstream?.detected && !profile?.tunnelId && setup?.profileValid === true && !!profile?.root;
+  const upstreamEl = $("cg-upstream-state");
+  if (upstreamEl) {
+    if (mismatch) {
+      upstreamEl.textContent = T("Farklı tünel kimliği kayıtlı");
+    } else if (upstream?.detected && !profile?.tunnelId) {
+      upstreamEl.textContent = T("Mevcut profil bulundu");
+    } else {
+      upstreamEl.textContent = "";
+    }
+  }
+  const importEl = $("cg-import");
+  if (importEl) importEl.disabled = busy || active || !canImport;
 }
 function setBusy(value) {
   busy = value;
@@ -1694,9 +1722,19 @@ on("cg-select", "click", () => {
 on("cg-save", "click", () => {
   void patch({ tunnelProfile: chatgptProfileValue() });
 });
-on("cg-init", "click", () =>
-  run({ op: "profile-init" }, (result) => {
+on("cg-init", "click", () => {
+  // A typed key rides along for this verification only (memory-only, never
+  // persisted here); otherwise the vault key is used, if one is stored.
+  const input = $("cg-credential");
+  const secret = input ? input.value : "";
+  if (input) input.value = "";
+  return run({ op: "profile-init", credential: secret || undefined }, (result) => {
     if (result?.ok) toast(T(result.reused ? "Profil doğrulandı" : "Profil oluşturuldu"), "success");
+  });
+});
+on("cg-import", "click", () =>
+  run({ op: "profile-import" }, (result) => {
+    if (result?.ok && result?.imported) toast(T("İçe aktarıldı"), "success");
   }),
 );
 on("cg-forget", "click", () => {

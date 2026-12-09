@@ -1,10 +1,12 @@
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   buildTestZip,
+  classifyProfileDiagnostic,
+  defaultUpstreamProfileDirs,
   describeTunnelClient,
   ensureTunnelProfile,
   extractZipEntries,
@@ -15,6 +17,7 @@ import {
   parseClientVersion,
   platformKey,
   readExternalClientRecord,
+  readUpstreamProfileTunnelId,
   resolveTunnelClient,
   saveExternalClientRecord,
   TUNNEL_CLIENT_VERSION_NUMBER,
@@ -85,6 +88,22 @@ describe("tunnel client manifest (pinned v0.0.22)", () => {
     expect(parseClientVersion("tunnel-client v0.0.22")).toBe("0.0.22");
     expect(parseClientVersion("v0.0.22")).toBe("0.0.22");
     expect(parseClientVersion("no version here")).toBeNull();
+  });
+
+  it("accepts the real +commit version spelling (field report, Dec 2026)", () => {
+    // The real Windows v0.0.22 client reports build metadata without a
+    // leading "v"; this exact shape previously parsed as null (missing).
+    expect(parseClientVersion("0.0.22+9f3a2b1")).toBe("0.0.22");
+    expect(parseClientVersion("tunnel-client version 0.0.22+9f3a2b1\n")).toBe("0.0.22");
+    expect(parseClientVersion("v0.0.22+9f3a2b1")).toBe("0.0.22");
+    expect(parseClientVersion("0.0.22")).toBe("0.0.22");
+    // Prerelease/dirty builds must never resolve to the pinned release core.
+    expect(parseClientVersion("0.0.22-rc1")).toBeNull();
+    expect(parseClientVersion("v0.0.22-dirty")).toBeNull();
+    // No partial cores out of longer runs or unrelated text.
+    expect(parseClientVersion("1.2.3.4")).toBeNull();
+    expect(parseClientVersion("a1.2.3")).toBeNull();
+    expect(parseClientVersion("tunnel_0123456789abcdef0123456789abcdef")).toBeNull();
   });
 });
 
@@ -265,75 +284,99 @@ describe("upstream profile setup (doctor-gated init, secret-free)", () => {
   function callsTo(seen: Array<{ exe: string; args: string[] }>) {
     return seen.map((c) => [c.exe, ...c.args].join(" "));
   }
+  // Hermetic empty upstream home: the machine-local profile dir must never
+  // leak into these tests (a real local-readonly.yaml would flip outcomes).
+  async function emptyUpstreamDir(): Promise<{ dir: string; cleanup: () => Promise<void> }> {
+    const dir = await mkdtemp(path.join(tmpdir(), "ackit-tc-upstream-"));
+    return { dir, cleanup: () => rm(dir, { recursive: true, force: true }) };
+  }
   it("reuses a valid profile without running init", async () => {
     const seen: Array<{ exe: string; args: string[] }> = [];
-    const result = await ensureTunnelProfile({
-      clientPath: client,
-      profile: "local-readonly",
-      tunnelId: goodId,
-      mcpCommand: mcp,
-      execFn: async (exe, args) => {
-        seen.push({ exe, args });
-        return { exitCode: 0, stdout: "ok", stderr: "" };
-      },
-    });
-    expect(result).toEqual({ reused: true, detail: "profile-valid" });
-    expect(callsTo(seen)).toEqual([`${client} doctor --profile local-readonly`]);
+    const { dir, cleanup } = await emptyUpstreamDir();
+    try {
+      const result = await ensureTunnelProfile({
+        clientPath: client,
+        profile: "local-readonly",
+        tunnelId: goodId,
+        mcpCommand: mcp,
+        upstreamDir: dir,
+        execFn: async (exe, args) => {
+          seen.push({ exe, args });
+          return { exitCode: 0, stdout: "ok", stderr: "" };
+        },
+      });
+      expect(result).toEqual({ reused: true, detail: "profile-valid" });
+      expect(callsTo(seen)).toEqual([`${client} doctor --profile local-readonly`]);
+    } finally {
+      await cleanup();
+    }
   });
 
   it("creates a missing profile with the exact upstream argv, then verifies", async () => {
     const seen: Array<{ exe: string; args: string[] }> = [];
     let doctors = 0;
-    const result = await ensureTunnelProfile({
-      clientPath: client,
-      profile: "local-readonly",
-      tunnelId: goodId,
-      mcpCommand: mcp,
-      execFn: async (exe, args) => {
-        seen.push({ exe, args });
-        if (args[0] === "doctor") {
-          doctors += 1;
-          return doctors === 1
-            ? { exitCode: 1, stdout: "", stderr: "unknown profile" }
-            : { exitCode: 0, stdout: "ok", stderr: "" };
-        }
-        return { exitCode: 0, stdout: "created", stderr: "" };
-      },
-    });
-    expect(result).toEqual({ reused: false, detail: "profile-created" });
-    expect(seen[1]).toEqual({
-      exe: client,
-      args: [
-        "init",
-        "--sample",
-        "sample_mcp_stdio_local",
-        "--profile",
-        "local-readonly",
-        "--tunnel-id",
-        goodId,
-        "--mcp-command",
-        mcp,
-      ],
-    });
+    const { dir, cleanup } = await emptyUpstreamDir();
+    try {
+      const result = await ensureTunnelProfile({
+        clientPath: client,
+        profile: "local-readonly",
+        tunnelId: goodId,
+        mcpCommand: mcp,
+        upstreamDir: dir,
+        execFn: async (exe, args) => {
+          seen.push({ exe, args });
+          if (args[0] === "doctor") {
+            doctors += 1;
+            return doctors === 1
+              ? { exitCode: 1, stdout: "", stderr: "unknown profile" }
+              : { exitCode: 0, stdout: "ok", stderr: "" };
+          }
+          return { exitCode: 0, stdout: "created", stderr: "" };
+        },
+      });
+      expect(result).toEqual({ reused: false, detail: "profile-created" });
+      expect(seen[1]).toEqual({
+        exe: client,
+        args: [
+          "init",
+          "--sample",
+          "sample_mcp_stdio_local",
+          "--profile",
+          "local-readonly",
+          "--tunnel-id",
+          goodId,
+          "--mcp-command",
+          mcp,
+        ],
+      });
+    } finally {
+      await cleanup();
+    }
   });
 
   it("fails closed and redacted when init or verify fail", async () => {
-    const failing = await ensureTunnelProfile({
-      clientPath: client,
-      profile: "local-readonly",
-      tunnelId: goodId,
-      mcpCommand: mcp,
-      execFn: async (_exe, args) =>
-        args[0] === "doctor"
-          ? { exitCode: 1, stdout: "", stderr: "no such profile" }
-          : { exitCode: 1, stdout: "sk-live-secret", stderr: "tunnel_abc failed 401" },
-    }).then(
-      () => "resolved",
-      (e) => (e instanceof Error ? e.message : String(e)),
-    );
-    expect(failing).toContain("exit 1");
-    expect(failing).not.toContain(goodId);
-    expect(failing).not.toContain("sk-live-secret");
+    const { dir, cleanup } = await emptyUpstreamDir();
+    try {
+      const failing = await ensureTunnelProfile({
+        clientPath: client,
+        profile: "local-readonly",
+        tunnelId: goodId,
+        mcpCommand: mcp,
+        upstreamDir: dir,
+        execFn: async (_exe, args) =>
+          args[0] === "doctor"
+            ? { exitCode: 1, stdout: "", stderr: "no such profile" }
+            : { exitCode: 1, stdout: "sk-live-secret", stderr: "tunnel_abc failed 401" },
+      }).then(
+        () => "resolved",
+        (e) => (e instanceof Error ? e.message : String(e)),
+      );
+      expect(failing).toContain("exit 1");
+      expect(failing).not.toContain(goodId);
+      expect(failing).not.toContain("sk-live-secret");
+    } finally {
+      await cleanup();
+    }
     await expect(
       ensureTunnelProfile({
         clientPath: client,
@@ -354,6 +397,282 @@ describe("upstream profile setup (doctor-gated init, secret-free)", () => {
         },
       }),
     ).rejects.toThrow("Invalid tunnel ID");
+  });
+
+  it("passes the runtime key only in the child environment, never argv", async () => {
+    const seen: Array<{ exe: string; args: string[]; options?: unknown }> = [];
+    const { dir, cleanup } = await emptyUpstreamDir();
+    try {
+      const result = await ensureTunnelProfile({
+        clientPath: client,
+        profile: "local-readonly",
+        tunnelId: goodId,
+        mcpCommand: mcp,
+        upstreamDir: dir,
+        apiKey: "sk-test-key-that-is-long-enough-1234567890",
+        execFn: async (exe, args, options) => {
+          seen.push({ exe, args, options });
+          return { exitCode: 0, stdout: "ok", stderr: "" };
+        },
+      });
+      expect(result).toEqual({ reused: true, detail: "profile-valid" });
+      const env = (seen[0]?.options as { env?: NodeJS.ProcessEnv } | undefined)?.env;
+      expect(env?.["CONTROL_PLANE_API_KEY"]).toBe("sk-test-key-that-is-long-enough-1234567890");
+      expect(seen[0]?.args.join(" ")).not.toContain("sk-test-key");
+    } finally {
+      await cleanup();
+    }
+    await expect(
+      ensureTunnelProfile({
+        clientPath: client,
+        profile: "local-readonly",
+        tunnelId: goodId,
+        mcpCommand: mcp,
+        apiKey: "not-a-key",
+        execFn: async () => {
+          throw new Error("must not spawn");
+        },
+      }),
+    ).rejects.toThrow("Invalid runtime credential");
+  });
+
+  it("treats a missing key as actionable, never as a reason to rebuild", async () => {
+    const seen: Array<{ exe: string; args: string[] }> = [];
+    const { dir, cleanup } = await emptyUpstreamDir();
+    try {
+      await expect(
+        ensureTunnelProfile({
+          clientPath: client,
+          profile: "local-readonly",
+          tunnelId: goodId,
+          mcpCommand: mcp,
+          upstreamDir: dir,
+          execFn: async (exe, args) => {
+            seen.push({ exe, args });
+            return {
+              exitCode: 1,
+              stdout: "",
+              stderr: "CONTROL_PLANE_API_KEY is not set",
+            };
+          },
+        }),
+      ).rejects.toThrow("Runtime key required for verification");
+      expect(seen).toHaveLength(1);
+      expect(seen[0]?.args[0]).toBe("doctor");
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it("never recreates on an invalid doctor result alone", async () => {
+    const seen: Array<{ exe: string; args: string[] }> = [];
+    const { dir, cleanup } = await emptyUpstreamDir();
+    try {
+      // No upstream file here, but the failure is contradictory (auth), so
+      // init must not run: only a clean missing-profile signal creates.
+      await expect(
+        ensureTunnelProfile({
+          clientPath: client,
+          profile: "local-readonly",
+          tunnelId: goodId,
+          mcpCommand: mcp,
+          upstreamDir: dir,
+          execFn: async (exe, args) => {
+            seen.push({ exe, args });
+            return { exitCode: 1, stdout: "", stderr: "request failed: 401 Unauthorized" };
+          },
+        }),
+      ).rejects.toThrow("authentication failed");
+      expect(seen.every((c) => c.args[0] === "doctor")).toBe(true);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it("never overwrites an existing upstream profile that fails verification", async () => {
+    const seen: Array<{ exe: string; args: string[] }> = [];
+    const dir = await mkdtemp(path.join(tmpdir(), "ackit-tc-upstream-"));
+    try {
+      await writeFile(
+        path.join(dir, "local-readonly.yaml"),
+        `config_version: 1\ncontrol_plane:\n  tunnel_id: ${goodId}\n  api_key: env:CONTROL_PLANE_API_KEY\n`,
+        "utf8",
+      );
+      await expect(
+        ensureTunnelProfile({
+          clientPath: client,
+          profile: "local-readonly",
+          tunnelId: goodId,
+          mcpCommand: mcp,
+          upstreamDir: dir,
+          execFn: async (exe, args) => {
+            seen.push({ exe, args });
+            return { exitCode: 1, stdout: "", stderr: "handshake failed" };
+          },
+        }),
+      ).rejects.toThrow("not overwritten");
+      expect(seen.every((c) => c.args[0] === "doctor")).toBe(true);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("upstream profile home lookup", () => {
+  it("honors the explicit dir override first", () => {
+    expect(
+      defaultUpstreamProfileDirs({ TUNNEL_CLIENT_PROFILE_DIR: "D:\\tunnels" }, "win32"),
+    ).toEqual(["D:\\tunnels"]);
+  });
+  it("checks Roaming before Local AppData on Windows", () => {
+    expect(
+      defaultUpstreamProfileDirs(
+        { APPDATA: "C:\\Users\\u\\AppData\\Roaming", LOCALAPPDATA: "C:\\Users\\u\\AppData\\Local" },
+        "win32",
+      ),
+    ).toEqual([
+      path.join("C:\\Users\\u\\AppData\\Roaming", "tunnel-client"),
+      path.join("C:\\Users\\u\\AppData\\Local", "tunnel-client"),
+    ]);
+  });
+  it("uses XDG then home fallback on POSIX", () => {
+    expect(defaultUpstreamProfileDirs({ XDG_CONFIG_HOME: "/xdg" }, "linux")).toEqual([
+      path.join("/xdg", "tunnel-client"),
+    ]);
+    expect(defaultUpstreamProfileDirs({ HOME: "/home/u" }, "linux")).toEqual([
+      path.join("/home/u", ".config", "tunnel-client"),
+    ]);
+    // Empty env falls back to the real home dir (fail-closed: never null
+    // on a normal machine, never invented).
+    expect(defaultUpstreamProfileDirs({}, "linux")).toEqual([
+      path.join(homedir(), ".config", "tunnel-client"),
+    ]);
+  });
+});
+
+describe("upstream profile tunnel-ID detection", () => {
+  const goodId = `tunnel_${"d".repeat(32)}`;
+  async function fixtureDir(files: Record<string, string>): Promise<{
+    dir: string;
+    cleanup: () => Promise<void>;
+  }> {
+    const dir = await mkdtemp(path.join(tmpdir(), "ackit-tc-up-"));
+    for (const [name, content] of Object.entries(files)) {
+      await writeFile(path.join(dir, name), content, "utf8");
+    }
+    return { dir, cleanup: () => rm(dir, { recursive: true, force: true }) };
+  }
+  it("reads the tunnel ID from a real-shaped upstream profile", async () => {
+    const { dir, cleanup } = await fixtureDir({
+      "local-readonly.yaml": [
+        "config_version: 1",
+        "control_plane:",
+        "  base_url: https://api.openai.com",
+        `  tunnel_id: ${goodId}`,
+        "  api_key: env:CONTROL_PLANE_API_KEY",
+        "mcp:",
+        "  commands:",
+        "    - channel: main",
+      ].join("\n"),
+    });
+    try {
+      expect(await readUpstreamProfileTunnelId("local-readonly", { upstreamDir: dir })).toBe(
+        goodId,
+      );
+    } finally {
+      await cleanup();
+    }
+  });
+  it("tolerates quoting, comments, and CRLF without executing anything", async () => {
+    const { dir, cleanup } = await fixtureDir({
+      "local-readonly.yaml": [
+        "config_version: 1",
+        "control_plane:",
+        `  tunnel_id: "${goodId}" # field-verified tunnel`,
+        "  api_key: env:CONTROL_PLANE_API_KEY",
+      ].join("\r\n"),
+    });
+    try {
+      expect(await readUpstreamProfileTunnelId("local-readonly", { upstreamDir: dir })).toBe(
+        goodId,
+      );
+    } finally {
+      await cleanup();
+    }
+  });
+  it("accepts the namespaced tunnel ID shape", async () => {
+    const namespaced = `tunnel_ab12_${"e".repeat(32)}`;
+    const { dir, cleanup } = await fixtureDir({
+      "local-readonly.yaml": `control_plane:\n  tunnel_id: ${namespaced}\n`,
+    });
+    try {
+      expect(await readUpstreamProfileTunnelId("local-readonly", { upstreamDir: dir })).toBe(
+        namespaced,
+      );
+    } finally {
+      await cleanup();
+    }
+  });
+  it("returns null for missing files, other sections, and invalid IDs", async () => {
+    const { dir, cleanup } = await fixtureDir({
+      "other.yaml": `control_plane:\n  tunnel_id: ${goodId}\n`,
+      "broken.yaml": `control_plane:\n  tunnel_id: not-a-tunnel-id\n`,
+      "nokey.yaml": "control_plane:\n  base_url: https://api.openai.com\n",
+      "toplevel.yaml": `tunnel_id: ${goodId}\n`,
+    });
+    try {
+      expect(await readUpstreamProfileTunnelId("local-readonly", { upstreamDir: dir })).toBeNull();
+      expect(await readUpstreamProfileTunnelId("other", { upstreamDir: dir })).toBe(goodId);
+      expect(await readUpstreamProfileTunnelId("broken", { upstreamDir: dir })).toBeNull();
+      expect(await readUpstreamProfileTunnelId("nokey", { upstreamDir: dir })).toBeNull();
+      expect(await readUpstreamProfileTunnelId("toplevel", { upstreamDir: dir })).toBeNull();
+      expect(await readUpstreamProfileTunnelId("no spaces!", { upstreamDir: dir })).toBeNull();
+    } finally {
+      await cleanup();
+    }
+  });
+  it("falls through to the second platform dir when the first has no file", async () => {
+    const first = await mkdtemp(path.join(tmpdir(), "ackit-tc-up1-"));
+    const second = await mkdtemp(path.join(tmpdir(), "ackit-tc-up2-"));
+    try {
+      // Candidate dirs are the platform homes suffixed with tunnel-client.
+      await mkdir(path.join(second, "tunnel-client"), { recursive: true });
+      await writeFile(
+        path.join(second, "tunnel-client", "local-readonly.yaml"),
+        `control_plane:\n  tunnel_id: ${goodId}\n`,
+        "utf8",
+      );
+      const found = await readUpstreamProfileTunnelId("local-readonly", {
+        env: { APPDATA: first, LOCALAPPDATA: second },
+        platform: "win32",
+      });
+      expect(found).toBe(goodId);
+      expect(
+        await readUpstreamProfileTunnelId("local-readonly", {
+          env: {},
+          platform: "win32",
+        }),
+      ).toBeNull();
+    } finally {
+      await rm(first, { recursive: true, force: true });
+      await rm(second, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("profile diagnostic categories", () => {
+  it("separates a missing key from auth and profile failures", () => {
+    expect(classifyProfileDiagnostic("CONTROL_PLANE_API_KEY is not set")).toBe(
+      "runtime key required",
+    );
+    expect(classifyProfileDiagnostic("error: API key is required")).toBe("runtime key required");
+    expect(classifyProfileDiagnostic("request failed: 401 Unauthorized")).toBe(
+      "authentication failed",
+    );
+    expect(classifyProfileDiagnostic("unknown profile 'local-readonly'")).toBe(
+      "profile or tunnel ID rejected",
+    );
+    expect(classifyProfileDiagnostic("all good")).toBeNull();
   });
 });
 

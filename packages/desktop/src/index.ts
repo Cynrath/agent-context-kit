@@ -255,6 +255,7 @@ export type {
 } from "./tunnel-client.js";
 export {
   classifyProfileDiagnostic,
+  defaultUpstreamProfileDir,
   describeTunnelClient,
   ensureTunnelProfile,
   fetchReleaseAsset,
@@ -268,6 +269,7 @@ export {
   parseClientVersion,
   platformKey,
   readExternalClientRecord,
+  readUpstreamProfileTunnelId,
   resolveTunnelClient,
   saveExternalClientRecord,
   TUNNEL_CLIENT_PINNED_VERSION,

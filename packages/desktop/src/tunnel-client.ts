@@ -35,7 +35,7 @@ import {
   stat,
   writeFile,
 } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { inflateRawSync } from "node:zlib";
@@ -260,9 +260,23 @@ async function defaultExecFile(
   });
 }
 
-/** Extract `vX.Y.Z` from `tunnel-client --version` output (null when unparseable). */
+/**
+ * Extract the `X.Y.Z` core from `tunnel-client --version` output (null when
+ * unparseable). Accepts the official spellings with or without a leading
+ * `v` and with or without `+build` metadata (e.g. the real Windows client
+ * reports `0.0.22+<sha>`). A `-prerelease`/`-dirty` suffix never matches:
+ * such builds must surface as unverified/incompatible, never as the pinned
+ * release (fail-closed version identity).
+ */
 export function parseClientVersion(output: string): string | null {
-  const m = /v(\d+\.\d+\.\d+)/.exec(String(output ?? ""));
+  const text = String(output ?? "");
+  // Prefix excludes version characters AND "." so "a1.2.3"/"10.0.22" cannot
+  // yield a partial core; suffix excludes "-", "." and alphanumerics so
+  // "0.0.22-rc1"/"1.2.3.4" never resolve to a release core.
+  const m =
+    /(?:^|[^0-9A-Za-z.])v?(\d{1,4}\.\d{1,4}\.\d{1,4})(?:\+[0-9A-Za-z.-]{1,64})?(?=$|[\s"'(),\];:}])/m.exec(
+      text,
+    );
   if (!m) return null;
   const version = m[1];
   return typeof version === "string" ? version : null;
@@ -330,20 +344,30 @@ export type ProfileExecResult = { exitCode: number; stdout: string; stderr: stri
 export type ProfileExecFn = (
   exe: string,
   args: string[],
-  options?: { timeoutMs?: number },
+  options?: { timeoutMs?: number; env?: NodeJS.ProcessEnv },
 ) => Promise<ProfileExecResult>;
 
 async function defaultProfileExec(
   exe: string,
   args: string[],
-  options: { timeoutMs?: number } = {},
+  options: { timeoutMs?: number; env?: NodeJS.ProcessEnv } = {},
 ): Promise<ProfileExecResult> {
   const { execFile } = await import("node:child_process");
+  // The key overlay merges over the inherited environment (execFile
+  // replaces the whole environment when `env` is set; dropping SYSTEMROOT /
+  // PATH would break the child on Windows). Only CONTROL_PLANE_API_KEY is
+  // ever added here; nothing is removed.
+  const env = options.env === undefined ? undefined : { ...process.env, ...options.env };
   return await new Promise((resolve) => {
     execFile(
       exe,
       args,
-      { windowsHide: true, timeout: options.timeoutMs ?? 60000, maxBuffer: 1048576 },
+      {
+        windowsHide: true,
+        timeout: options.timeoutMs ?? 60000,
+        maxBuffer: 1048576,
+        ...(env === undefined ? {} : { env }),
+      },
       (error, stdout, stderr) => {
         const out = String(stdout ?? "");
         const err = String(stderr ?? "");
@@ -375,6 +399,139 @@ export const TUNNEL_PROFILE_SAMPLE = "sample_mcp_stdio_local";
 
 const TUNNEL_PROFILE_NAME = /^[A-Za-z0-9_.-]{1,80}$/;
 
+const MAX_UPSTREAM_PROFILE_BYTES = 65536;
+
+/**
+ * Candidate upstream profile directories (`tunnel-client profiles` home),
+ * in lookup order. Honors the documented override first, then every
+ * platform convention location — Roaming *and* Local AppData on Windows
+ * (field setups landed in either), XDG then `~/.config` on POSIX.
+ * Detection tries each in order and takes the first profile file hit;
+ * an empty list means detection is skipped.
+ */
+export function defaultUpstreamProfileDirs(
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform | string = process.platform,
+): string[] {
+  const override = env["TUNNEL_CLIENT_PROFILE_DIR"];
+  if (typeof override === "string" && override !== "") return [override];
+  const dirs: string[] = [];
+  if (platform === "win32") {
+    for (const base of [env["APPDATA"], env["LOCALAPPDATA"]]) {
+      if (typeof base === "string" && base !== "" && !dirs.includes(base)) {
+        dirs.push(path.join(base, "tunnel-client"));
+      }
+    }
+    return dirs;
+  }
+  const xdg = env["XDG_CONFIG_HOME"];
+  if (typeof xdg === "string" && xdg !== "") return [path.join(xdg, "tunnel-client")];
+  const home = env["HOME"] ?? env["USERPROFILE"] ?? homedir();
+  if (typeof home !== "string" || home === "") return [];
+  return [path.join(home, ".config", "tunnel-client")];
+}
+
+/**
+ * Default upstream profile directory: the first candidate. Kept for
+ * callers that only need a display path.
+ */
+export function defaultUpstreamProfileDir(
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform | string = process.platform,
+): string | null {
+  return defaultUpstreamProfileDirs(env, platform)[0] ?? null;
+}
+
+type UpstreamProfileScan =
+  | { state: "absent" }
+  | { state: "unreadable" }
+  | { state: "valid"; tunnelId: string };
+
+/**
+ * Scan the candidate upstream profile homes for `<name>.yaml` and read
+ * `control_plane.tunnel_id` with a strict, minimal YAML-subset scan.
+ * Never throws, never logs file content. Distinguishes "no profile file"
+ * (safe to create) from "file present but unusable" (never overwrite):
+ * absence, oversize, symlink, parse failure, and invalid IDs are
+ * fail-closed. Test-only `upstreamDir` replaces the platform lookup.
+ */
+async function scanUpstreamProfile(
+  profile: string,
+  options: {
+    env?: NodeJS.ProcessEnv;
+    platform?: NodeJS.Platform | string;
+    upstreamDir?: string;
+  } = {},
+): Promise<UpstreamProfileScan> {
+  try {
+    if (!TUNNEL_PROFILE_NAME.test(profile)) return { state: "absent" };
+    const env = options.env ?? process.env;
+    const platform = options.platform ?? process.platform;
+    const dirs =
+      options.upstreamDir !== undefined
+        ? [options.upstreamDir]
+        : defaultUpstreamProfileDirs(env, platform);
+    for (const dir of dirs) {
+      if (!dir) continue;
+      const file = path.join(dir, `${profile}.yaml`);
+      let st: Awaited<ReturnType<typeof lstat>> | undefined;
+      try {
+        st = await lstat(file);
+      } catch {
+        continue;
+      }
+      if (!st.isFile() || st.isSymbolicLink() || st.size > MAX_UPSTREAM_PROFILE_BYTES) {
+        return { state: "unreadable" };
+      }
+      let text: string;
+      try {
+        text = await readFile(file, "utf8");
+      } catch {
+        return { state: "unreadable" };
+      }
+      let inControlPlane = false;
+      for (const rawLine of text.split("\n")) {
+        const line = rawLine.replace(/\r$/, "");
+        if (/^\S/.test(line)) {
+          inControlPlane = /^control_plane\s*:\s*(#.*)?$/.test(line);
+          continue;
+        }
+        if (!inControlPlane) continue;
+        const m = /^[ \t]+tunnel_id\s*:\s*(.+?)\s*$/.exec(line);
+        if (!m) continue;
+        // Tolerate quoting and trailing comments; validate strictly.
+        const candidate = (m[1] ?? "").split(/\s+#/)[0] ?? "";
+        const unquoted = candidate.trim().replace(/^["']|["']$/g, "");
+        return validTunnelId(unquoted)
+          ? { state: "valid", tunnelId: unquoted }
+          : { state: "unreadable" };
+      }
+      return { state: "unreadable" };
+    }
+    return { state: "absent" };
+  } catch {
+    return { state: "unreadable" };
+  }
+}
+
+/**
+ * Read the tunnel ID from an existing upstream profile file
+ * (`<name>.yaml`, `control_plane.tunnel_id`). Valid `tunnel_...`
+ * reference or null when absent/unusable (fail-closed, never throws,
+ * never logs file content).
+ */
+export async function readUpstreamProfileTunnelId(
+  profile: string,
+  options: {
+    env?: NodeJS.ProcessEnv;
+    platform?: NodeJS.Platform | string;
+    upstreamDir?: string;
+  } = {},
+): Promise<string | null> {
+  const scan = await scanUpstreamProfile(profile, options);
+  return scan.state === "valid" ? scan.tunnelId : null;
+}
+
 /**
  * Ensure the upstream `tunnel-client` profile exists and validates.
  * Explicit user action only (Settings → ChatGPT → Oluştur/doğrula):
@@ -391,6 +548,17 @@ export async function ensureTunnelProfile(options: {
   tunnelId: string;
   mcpCommand: string;
   execFn?: ProfileExecFn;
+  /**
+   * Explicit runtime key for this verification only: travels exclusively in
+   * the spawned child environment (never argv, disk, logs, or errors) and
+   * lives only for the duration of these calls. Omit when the vault holds
+   * no key — doctor then reports the missing key explicitly instead.
+   */
+  apiKey?: string;
+  /** Test-only upstream profile dir override (fixture archives). */
+  upstreamDir?: string;
+  /** Resident environment for upstream dir lookup (defaults to process.env). */
+  env?: NodeJS.ProcessEnv;
 }): Promise<{ reused: boolean; detail: string }> {
   const { clientPath, profile, tunnelId, mcpCommand } = options;
   if (!TUNNEL_PROFILE_NAME.test(profile)) throw new Error("Invalid tunnel profile");
@@ -398,9 +566,46 @@ export async function ensureTunnelProfile(options: {
   if (typeof mcpCommand !== "string" || mcpCommand === "" || mcpCommand.length > 8192) {
     throw new Error("Invalid MCP command");
   }
+  if (
+    options.apiKey !== undefined &&
+    (typeof options.apiKey !== "string" || !/^sk-[^\s]{17,8189}$/.test(options.apiKey))
+  ) {
+    throw new Error("Invalid runtime credential");
+  }
   const execFn = options.execFn ?? defaultProfileExec;
-  const first = await execFn(clientPath, ["doctor", "--profile", profile], { timeoutMs: 30000 });
+  const childEnv =
+    options.apiKey === undefined ? undefined : { CONTROL_PLANE_API_KEY: options.apiKey };
+  const runDoctor = () =>
+    execFn(
+      clientPath,
+      ["doctor", "--profile", profile],
+      childEnv === undefined ? { timeoutMs: 30000 } : { timeoutMs: 30000, env: childEnv },
+    );
+  const first = await runDoctor();
   if (first.exitCode === 0) return { reused: true, detail: "profile-valid" };
+  const firstHint = classifyProfileDiagnostic(`${first.stderr}\n${first.stdout}`);
+  // A missing key is actionable in the panel, never a reason to rebuild:
+  // without the key, doctor cannot distinguish anything else.
+  if (firstHint === "runtime key required") {
+    throw new Error("Runtime key required for verification; enter it in ChatGPT settings");
+  }
+  // An invalid doctor result alone never justifies recreating the profile.
+  // Only a provably absent profile file (with no other signal) may take the
+  // create path; a present-but-unusable file is reported and left untouched.
+  const scan = await scanUpstreamProfile(profile, {
+    env: options.env,
+    upstreamDir: options.upstreamDir,
+  });
+  if (scan.state !== "absent") {
+    throw new Error(
+      `Existing upstream profile failed verification${
+        firstHint === null ? "" : `: ${firstHint}`
+      }; not overwritten`,
+    );
+  }
+  if (firstHint !== null && firstHint !== "profile or tunnel ID rejected") {
+    throw new Error(redactedProfileError(first));
+  }
   const init = await execFn(
     clientPath,
     [
@@ -414,12 +619,12 @@ export async function ensureTunnelProfile(options: {
       "--mcp-command",
       mcpCommand,
     ],
-    { timeoutMs: 60000 },
+    childEnv === undefined ? { timeoutMs: 60000 } : { timeoutMs: 60000, env: childEnv },
   );
   if (init.exitCode !== 0) {
     throw new Error(redactedProfileError(init));
   }
-  const second = await execFn(clientPath, ["doctor", "--profile", profile], { timeoutMs: 30000 });
+  const second = await runDoctor();
   if (second.exitCode !== 0) {
     throw new Error(redactedProfileError(second));
   }
@@ -435,6 +640,17 @@ function redactedProfileError(result: ProfileExecResult): string {
 /** Redacted category for setup-command output (never returns raw text). */
 export function classifyProfileDiagnostic(text: string): string | null {
   if (/\b429\b|rate.limit|too many requests/i.test(text)) return "rate-limited (429)";
+  // A missing key is its own actionable category: it must surface as
+  // "provide the key", never as a generic auth failure and never as a
+  // reason to recreate the profile. Checked before the auth branch because
+  // "missing API key" also matches the looser auth pattern below.
+  if (
+    /\bCONTROL_PLANE_API_KEY\b[\s\S]{0,80}\b(missing|unset|empty|not set)\b|\b(missing|required)\b[\s\S]{0,80}\b(api[\s_-]?key|credential)\b|\bapi[\s_-]?key\b[\s\S]{0,80}\b(missing|not set|unset|required)\b/i.test(
+      text,
+    )
+  ) {
+    return "runtime key required";
+  }
   if (/\b401\b|unauthenticated|invalid.api.key|missing.api.key|authentication failed/i.test(text)) {
     return "authentication failed";
   }

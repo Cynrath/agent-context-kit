@@ -119,6 +119,7 @@ import {
   installTunnelClient,
   loadTunnelClientManifest,
   probeClientVersion,
+  readUpstreamProfileTunnelId,
   resolveTunnelClient,
   saveExternalClientRecord,
   TUNNEL_CLIENT_VERSION_NUMBER,
@@ -1089,10 +1090,20 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
       profile: stored,
       valid: stored === null,
     }));
+    // Existing upstream profile detection (read-only): lets the panel offer
+    // an explicit import instead of silently overwriting foreign state.
+    const profileName = resolved.profile?.profile ?? "local-readonly";
+    const upstreamTunnelId = await readUpstreamProfileTunnelId(profileName, { env }).catch(
+      () => null,
+    );
     return {
       client: await chatgptClientSnapshot(),
       profile: resolved.profile,
       profileValid: resolved.valid,
+      upstream: {
+        detected: upstreamTunnelId !== null,
+        tunnelId: upstreamTunnelId,
+      },
     };
   };
   const panelSnapshot = async () => {
@@ -1393,18 +1404,103 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
           if (!mcpEntry) {
             throw new Error("MCP build entry unavailable; build ACKit first");
           }
-          const ensured = await ensureTunnelProfile({
-            clientPath: client.path,
+          // Explicit key first (typed in ChatGPT settings for this action),
+          // otherwise the sealed vault key; never persisted here. Without a
+          // key, doctor reports it explicitly instead of failing obscurely.
+          const supplied = input["credential"];
+          if (
+            supplied !== undefined &&
+            supplied !== "" &&
+            !validTunnelCredential(supplied as string)
+          ) {
+            throw new Error("Invalid runtime credential");
+          }
+          let apiKey: string | undefined =
+            typeof supplied === "string" && supplied !== "" ? supplied : undefined;
+          if (apiKey === undefined) {
+            const saved = await loadSealed("tunnel-credential", env, p.stateDir);
+            try {
+              const text = saved?.toString("utf8");
+              if (typeof text === "string" && text !== "") apiKey = text;
+            } finally {
+              saved?.fill(0);
+            }
+          }
+          // Identity match before any mutation: a managed tunnel ID that
+          // differs from the existing upstream file must go through the
+          // explicit import/clear flow, never a silent overwrite.
+          const upstreamId = await readUpstreamProfileTunnelId(profile.profile, { env });
+          if (upstreamId !== null && upstreamId !== profile.tunnelId) {
+            throw new Error(
+              "Stored tunnel ID differs from the upstream profile; import it or clear the field first",
+            );
+          }
+          try {
+            const ensured = await ensureTunnelProfile({
+              clientPath: client.path,
+              profile: profile.profile,
+              tunnelId: profile.tunnelId,
+              mcpCommand: buildMcpCommand(process.execPath, mcpEntry),
+              env,
+              ...(apiKey === undefined ? {} : { apiKey }),
+            });
+            clientProbe = null;
+            const next = await chatgptSnapshot();
+            return { ok: true, reused: ensured.reused, detail: ensured.detail, chatgpt: next };
+          } finally {
+            apiKey = undefined;
+          }
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "";
+          if (/Runtime key required/.test(message)) {
+            throw new PanelFault("Enter the runtime credential in ChatGPT settings first");
+          }
+          throw new PanelFault(message.slice(0, 300) || "Profile setup failed");
+        }
+      }
+      // --- Explicit upstream import: copies the detected tunnel ID from the
+      // --- existing upstream profile file into the ACKit profile. Copies the
+      // --- ID only — never the key, never the whole file, never on a
+      // --- mismatch without the user clearing it first.
+      case "profile-import": {
+        if (tunnelHandle || tunnelConnecting) {
+          throw new PanelFault("Disconnect the tunnel before changing the tunnel profile");
+        }
+        try {
+          const stored = loadTunnelProfile(p.stateDir);
+          const access =
+            (await loadAccess(env).catch(() => null)) ??
+            ({ version: 1, unknown: "ask", workspaces: [], external_approval: true } as Access);
+          const resolved = await resolveTunnelProfile(env, access, stored);
+          const profile = resolved.profile;
+          if (!resolved.valid || !profile?.root) {
+            throw new Error("Save the ChatGPT profile with an authorized root first");
+          }
+          const upstream = await readUpstreamProfileTunnelId(profile.profile, { env });
+          if (upstream === null) {
+            throw new Error("No upstream tunnel ID detected for this profile");
+          }
+          if (profile.tunnelId && profile.tunnelId !== upstream) {
+            throw new Error(
+              "Stored tunnel ID differs from the upstream profile; clear it first to import",
+            );
+          }
+          if (profile.tunnelId === upstream) {
+            return { ok: true, imported: false, tunnelId: upstream };
+          }
+          await saveTunnelProfile(p.stateDir, env, access, {
             profile: profile.profile,
-            tunnelId: profile.tunnelId,
-            mcpCommand: buildMcpCommand(process.execPath, mcpEntry),
+            root: profile.root,
+            cwd: profile.cwd,
+            tunnelId: upstream,
+            enableWrite: profile.enableWrite,
+            enableSearch: profile.enableSearch,
           });
-          clientProbe = null;
           const next = await chatgptSnapshot();
-          return { ok: true, reused: ensured.reused, detail: ensured.detail, chatgpt: next };
+          return { ok: true, imported: true, tunnelId: upstream, chatgpt: next };
         } catch (error) {
           throw new PanelFault(
-            error instanceof Error ? error.message.slice(0, 300) : "Profile setup failed",
+            error instanceof Error ? error.message.slice(0, 300) : "Profile import failed",
           );
         }
       }
