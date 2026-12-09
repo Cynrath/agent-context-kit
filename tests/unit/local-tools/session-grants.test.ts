@@ -194,6 +194,56 @@ describe("canonical session grants (TASK-0149)", () => {
     await rm(freshApproval, { recursive: true, force: true });
   });
 
+  it("bridge persistence: one modal file-write grant covers 6 create/edit/re-read cycles across fresh cores", async () => {
+    const { hash } = await import("../../../packages/local-tools/src/index.js");
+    const { core, env, approval } = await (async () => {
+      const { saveAccess } = await import("../../../packages/local-tools/src/policy/settings.js");
+      const ap = path.join(dir, `approval-bridge-${Date.now()}`);
+      await mkdir(ap, { recursive: true });
+      await writeFile(path.join(ap, "active"), "ok");
+      const e = envFor(dir, ap, {
+        ACKIT_LOCAL_ENABLE_WRITE: "1",
+        ACKIT_LOCAL_ENABLE_SEARCH: "1",
+      });
+      await saveAccess(e, {
+        version: 1,
+        unknown: "ask",
+        workspaces: [dir],
+        external_approval: true,
+      });
+      return { core: await LocalCore.open(e), env: e, approval: ap };
+    })();
+    // First create pops once (mocked session); every later call opens a
+    // FRESH core from a FRESH env copy (bridge semantics) and must not pop.
+    const firstConsent = vi.spyOn(core, "consent").mockResolvedValue("session");
+    const rel0 = "bridge-0.txt";
+    await expect(core.writeText(rel0, "v0", null)).resolves.toBeDefined();
+    expect(firstConsent).toHaveBeenCalledTimes(1);
+    firstConsent.mockRestore();
+    for (let i = 1; i < 6; i++) {
+      const freshEnv = { ...env };
+      const fresh = await LocalCore.open(freshEnv);
+      const probe = vi.spyOn(fresh, "consent").mockResolvedValue("deny");
+      await expect(fresh.writeText(`bridge-${i}.txt`, `v${i}`, null)).resolves.toBeDefined();
+      expect(probe).not.toHaveBeenCalled();
+      probe.mockRestore();
+      expect(approval).toContain("approval-");
+    }
+    // Edit + re-read all six through more fresh cores, still no popups.
+    for (let i = 0; i < 6; i++) {
+      const freshEnv = { ...env };
+      const fresh = await LocalCore.open(freshEnv);
+      const probe = vi.spyOn(fresh, "consent").mockResolvedValue("deny");
+      const rel = `bridge-${i}.txt`;
+      const abs = path.join(dir, rel);
+      const before = hash(await (await import("node:fs/promises")).readFile(abs));
+      await expect(fresh.writeText(rel, `v${i}-edited`, before)).resolves.toBeDefined();
+      await expect(fresh.readText(abs)).resolves.toContain(`v${i}-edited`);
+      expect(probe).not.toHaveBeenCalled();
+      probe.mockRestore();
+    }
+  });
+
   it("revoke clears the live grant immediately; corrupt store fails closed", async () => {
     const { core, env, file } = await openManaged();
     await addSessionGrant(env, core.root, "read", "session");

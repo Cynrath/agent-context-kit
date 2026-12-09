@@ -264,3 +264,9 @@ tarball candidate untouched by revert.
   61/61 + affected 65/65 PASS; gates clean; `scan --ci` only pre-existing
   HIGH; `smoke:package` PASS (ephemeral). Evidence:
   `docs/evidence/TASK-0149-grant-isolation-matrix-slice-summary.md`.
+- Slice 4 (2026-12-09, base `3b7dbd4` + working tree, tests only): bridge
+  persistence proof (`session-grants` 6→7: one modal file-write grant
+  covers 6 create/edit/re-read cycles across fresh cores/env copies).
+  Focused 62/62 + affected 65/65 PASS; gates clean; `scan --ci` only
+  pre-existing HIGH; `smoke:package` PASS (ephemeral). Evidence:
+  `docs/evidence/TASK-0149-bridge-persistence-slice-summary.md`.
