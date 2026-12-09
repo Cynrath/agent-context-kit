@@ -144,6 +144,56 @@ describe("canonical session grants (TASK-0149)", () => {
     cmd.mockRestore();
   });
 
+  it("timed grants expire, search never covers write, and move/delete stay grant-free", async () => {
+    const { core, env, file } = await openManaged({
+      ACKIT_LOCAL_ENABLE_WRITE: "1",
+      ACKIT_LOCAL_ENABLE_SEARCH: "1",
+    });
+    const far = Date.now() + 60_000;
+    await addSessionGrant(env, core.root, "search", "timed", far);
+    // Search covered without popup.
+    const quiet = vi.spyOn(core, "consent").mockResolvedValue("deny");
+    await expect(core.authorize("SEARCH", core.root, "fixture")).resolves.toBeUndefined();
+    expect(quiet).not.toHaveBeenCalled();
+    quiet.mockRestore();
+    // The same search grant never authorizes a write (mocked deny proves a prompt).
+    const prompt = vi.spyOn(core, "consent").mockResolvedValue("deny");
+    await expect(core.authorize("WRITE FILE", file, "fixture")).rejects.toThrow();
+    expect(prompt).toHaveBeenCalledTimes(1);
+    prompt.mockRestore();
+    // Expiry is enforced by the store clock: past `now` finds no grant.
+    const store = await loadSessionGrants(env);
+    expect(findActiveGrant(store, core.root, "search", far + 1)).toBeUndefined();
+    expect(findActiveGrant(store, core.root, "search", far - 1000)).toBeDefined();
+    // Move/create-directory never offer session grants (deny/once only).
+    for (const action of ["MOVE FILE", "CREATE DIRECTORY"] as const) {
+      const c = vi.spyOn(core, "consent").mockResolvedValue("deny");
+      await expect(core.authorize(action, file, "fixture")).rejects.toThrow();
+      expect(c.mock.calls[0]?.[4]).toEqual(["deny", "once"]);
+      c.mockRestore();
+    }
+  });
+
+  it("grants are root- and connection-isolated; a fresh approval dir starts empty", async () => {
+    const { core, env, file } = await openManaged();
+    await addSessionGrant(env, core.root, "read", "session");
+    const store = await loadSessionGrants(env);
+    // Another canonical root shares nothing.
+    expect(findActiveGrant(store, `${core.root}-other`, "read")).toBeUndefined();
+    // A fresh approval dir (reconnect) carries no grants.
+    const freshApproval = await mkdtemp(path.join(scratchBase, "ackit-sg-fresh-"));
+    await writeFile(path.join(freshApproval, "active"), "ok");
+    const freshEnv = { ...env, ACKIT_LOCAL_APPROVAL_DIR: freshApproval } as NodeJS.ProcessEnv;
+    const freshStore = await loadSessionGrants(freshEnv);
+    expect(freshStore.grants).toHaveLength(0);
+    const freshCore = await LocalCore.open(freshEnv);
+    const probe = vi.spyOn(freshCore, "consent").mockResolvedValue("deny");
+    await expect(freshCore.authorize("READ FILE", file, "fixture")).rejects.toThrow();
+    expect(probe).toHaveBeenCalledTimes(1);
+    probe.mockRestore();
+    await rm(freshApproval, { recursive: true, force: true });
+  });
+
   it("revoke clears the live grant immediately; corrupt store fails closed", async () => {
     const { core, env, file } = await openManaged();
     await addSessionGrant(env, core.root, "read", "session");

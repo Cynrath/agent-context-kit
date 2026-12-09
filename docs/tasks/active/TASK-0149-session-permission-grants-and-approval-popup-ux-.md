@@ -258,3 +258,9 @@ tarball candidate untouched by revert.
 - Task stays pending: full real-MCP verification matrix + real-user
   acceptance (incl. visual monitor centering) remain. No false
   completion claimed.
+- Slice 3 (2026-12-09, base `a9ed259` + working tree, tests only):
+  isolation matrix added (`session-grants` 4→6: timed expiry, search≠write,
+  move/create grant-free choices, root + connection isolation). Focused
+  61/61 + affected 65/65 PASS; gates clean; `scan --ci` only pre-existing
+  HIGH; `smoke:package` PASS (ephemeral). Evidence:
+  `docs/evidence/TASK-0149-grant-isolation-matrix-slice-summary.md`.
