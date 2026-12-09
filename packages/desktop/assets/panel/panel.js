@@ -27,6 +27,7 @@ const extra = {
   "Yönetilen kurulum": ["Managed installation", "Verwaltete Installation"],
   "Kurulum türü bilinmiyor": ["Installation type unknown", "Installationstyp unbekannt"],
   "Okuma izni etkin, bitiş": ["Read grant active until", "Lesefreigabe aktiv bis"],
+  "Etkin, bitiş": ["Active until", "Aktiv bis"],
   "Oturum boyunca etkin": ["Session grant active", "Sitzungsfreigabe aktiv"],
   "Okuma izni süresi": ["Read grant duration", "Dauer der Lesefreigabe"],
   Arama: ["Search", "Suche"],
@@ -35,6 +36,24 @@ const extra = {
     "Alle Sitzungsfreigaben widerrufen",
   ],
   İptal: ["Revoke", "Widerrufen"],
+  "Dosya yazma izni süresi": ["File write grant duration", "Dauer der Dateischreibfreigabe"],
+  "Belge yazma izni süresi": ["Document write grant duration", "Dauer der Dokumentschreibfreigabe"],
+  "Arama izni süresi": ["Search grant duration", "Dauer der Suchfreigabe"],
+  "Canlı izinleri uygula": ["Apply live grants", "Live-Freigaben anwenden"],
+  "Bağlantı açıkken süre seçimi taslaktır; Uygula ile etkinleşir, İptal ile kalkar.": [
+    "While connected, a duration choice is a draft; Apply activates it, Revoke clears it.",
+    "Bei bestehender Verbindung ist die Dauerauswahl ein Entwurf; Anwenden aktiviert, Widerrufen löscht sie.",
+  ],
+  "Seçilen kategoride canlı izni seçilen süre boyunca veriyor musunuz?": [
+    "Grant the live permission for the selected category for the selected duration?",
+    "Live-Berechtigung für die gewählte Kategorie für die gewählte Dauer erteilen?",
+  ],
+  "Canlı izin güncellendi": ["Live grants updated", "Live-Freigaben aktualisiert"],
+  Taslak: ["Draft", "Entwurf"],
+  "Bağlı değil: canlı izin yok": [
+    "Not connected: no live grants",
+    "Nicht verbunden: keine Live-Freigaben",
+  ],
   "30 dakika": ["30 minutes", "30 Minuten"],
   "İptal etmek için bağlantıyı kesin": [
     "Disconnect to revoke",
@@ -847,7 +866,13 @@ function grantLabel(category, until, sessionGrant) {
           : T("Arama");
   if (sessionGrant) return `${name} · ${T("Oturum boyunca etkin")}`;
   if (!until || until <= Date.now()) return "";
-  return `${name} · ${T("Okuma izni etkin, bitiş")}: ${fmtTime(new Date(until).toISOString())}`;
+  const labelKey = category === "read" ? "Okuma izni etkin, bitiş" : "Etkin, bitiş";
+  return `${name} · ${T(labelKey)}: ${fmtTime(new Date(until).toISOString())}`;
+}
+function liveDraftValue(id) {
+  const el = $(id);
+  const value = el && typeof el.value === "string" ? el.value : "off";
+  return ["off", "session", "15m", "30m", "1h", "24h"].includes(value) ? value : "off";
 }
 function statusView(current) {
   const grant = $("read-grant-status");
@@ -865,6 +890,8 @@ function statusView(current) {
     }
   }
   // TASK-0149 per-category live grants (same canonical store as the popup).
+  // Effective rows show the authoritative store; drafts stay in the selects
+  // and are never overwritten here (snapshot never touches select values).
   const box = $("session-grants");
   if (box) {
     while (box.firstChild) box.removeChild(box.firstChild);
@@ -891,6 +918,68 @@ function statusView(current) {
       });
       row.append(label, btn);
       box.append(row);
+    }
+  }
+  // TASK-0149 slice 5: draft vs effective. Selects are drafts; rows above are
+  // effective. This line never writes select values, only reads them.
+  const liveStatus = $("live-grant-status");
+  if (liveStatus) {
+    const transportNow = current.transport ?? "stopped";
+    const liveActive = ["running", "starting"].includes(transportNow);
+    if (!liveActive) {
+      liveStatus.hidden = false;
+      liveStatus.textContent = T("Bağlı değil: canlı izin yok");
+    } else {
+      const drafts = {
+        read: liveDraftValue("read-grant"),
+        "file-write": liveDraftValue("file-grant"),
+        "doc-write": liveDraftValue("doc-grant"),
+        search: liveDraftValue("search-grant"),
+      };
+      const effective = {
+        read:
+          current.readGrantSession === true
+            ? "session"
+            : current.readGrantUntil && current.readGrantUntil > Date.now()
+              ? "timed"
+              : "off",
+        "file-write":
+          current.fileGrantSession === true
+            ? "session"
+            : current.fileGrantUntil && current.fileGrantUntil > Date.now()
+              ? "timed"
+              : "off",
+        "doc-write":
+          current.docGrantSession === true
+            ? "session"
+            : current.docGrantUntil && current.docGrantUntil > Date.now()
+              ? "timed"
+              : "off",
+        search:
+          current.searchGrantSession === true
+            ? "session"
+            : current.searchGrantUntil && current.searchGrantUntil > Date.now()
+              ? "timed"
+              : "off",
+      };
+      const diff = Object.keys(drafts).filter((k) => {
+        const d = drafts[k];
+        const e = effective[k];
+        // A timed draft over a timed effective still needs Apply to shorten
+        // or renew (expiry differs); treat any non-off draft as a draft when
+        // it does not exactly match a session or when effective is off.
+        if (d === "off") return e !== "off";
+        if (e === "off") return true;
+        if (d === "session") return e !== "session";
+        return true;
+      });
+      if (diff.length === 0) {
+        liveStatus.hidden = true;
+        liveStatus.textContent = "";
+      } else {
+        liveStatus.hidden = false;
+        liveStatus.textContent = `${T("Taslak")}: ${diff.join(", ")} · ${T("Canlı izinleri uygula")}`;
+      }
     }
   }
   const transport = current.transport ?? "stopped";
@@ -962,9 +1051,18 @@ function statusView(current) {
   // Missing client/profile blocks Connect with a setup deeplink instead.
   $("connect").disabled = busy || !current.ready || active || !ready.ok;
   $("disconnect").disabled = busy || !active;
-  for (const id of ["enable-write", "enable-search", "read-grant"]) {
+  for (const id of ["enable-write", "enable-search"]) {
     $(id).disabled = busy || active;
   }
+  // TASK-0149 slice 5: open-connection drafts. `read-grant` stays enabled
+  // both as the connect-time draft (inactive) and the live read draft
+  // (active); the other three selects plus Apply are live-only.
+  if ($("read-grant")) $("read-grant").disabled = busy;
+  for (const id of ["file-grant", "doc-grant", "search-grant", "apply-live-grants"]) {
+    const el = $(id);
+    if (el) el.disabled = busy || !active;
+  }
+  if ($("revoke-all-grants")) $("revoke-all-grants").disabled = busy || !active;
   for (const id of [
     "cg-profile",
     "cg-tunnel-id",
@@ -1661,6 +1759,13 @@ async function init() {
         statusMessage: current.statusMessage,
         credentialStored: current.credentialStored,
         readGrantUntil: current.readGrantUntil,
+        readGrantSession: current.readGrantSession,
+        fileGrantUntil: current.fileGrantUntil,
+        fileGrantSession: current.fileGrantSession,
+        docGrantUntil: current.docGrantUntil,
+        docGrantSession: current.docGrantSession,
+        searchGrantUntil: current.searchGrantUntil,
+        searchGrantSession: current.searchGrantSession,
         productUpdate: current.productUpdate,
         chatgpt: current.chatgpt,
       };
@@ -1700,6 +1805,43 @@ $("quit").addEventListener("click", () => {
 });
 $("disconnect").addEventListener("click", () => void run({ op: "disconnect" }));
 on("revoke-all-grants", "click", () => void run({ op: "revoke-all-grants" }));
+// TASK-0149 slice 5: open-connection live grants. One explicit local action
+// fans out to isolated per-category `set-grant` ops (no restart). Drafts live
+// only in the selects; the snapshot never overwrites them (see statusView).
+on("apply-live-grants", "click", () => {
+  const drafts = [
+    ["read", liveDraftValue("read-grant")],
+    ["file-write", liveDraftValue("file-grant")],
+    ["doc-write", liveDraftValue("doc-grant")],
+    ["search", liveDraftValue("search-grant")],
+  ];
+  const changes = drafts.filter(([, duration]) => duration !== "off");
+  const revokes = drafts.filter(([, duration]) => duration === "off");
+  // Explicit local confirmation for any new or extended grant. Pure revokes
+  // (`off`) need no confirm: they only narrow authority.
+  if (changes.length > 0) {
+    if (!window.confirm(T("Seçilen kategoride canlı izni seçilen süre boyunca veriyor musunuz?")))
+      return;
+  } else if (revokes.length === 0) {
+    return;
+  }
+  void (async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      for (const [category, duration] of drafts) {
+        await action({ op: "set-grant", category, duration });
+      }
+      state = await requestState();
+      render();
+      toast(T("Canlı izin güncellendi"), "success");
+    } catch (error) {
+      toast(error.message, "error");
+    } finally {
+      setBusy(false);
+    }
+  })();
+});
 // Overview Connect uses the stored vault credential or a keyless deployment:
 // persistent key entry lives in Settings → ChatGPT (cg-credential).
 function connectOptions() {

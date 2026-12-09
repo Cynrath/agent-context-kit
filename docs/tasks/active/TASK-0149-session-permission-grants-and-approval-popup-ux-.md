@@ -270,3 +270,12 @@ tarball candidate untouched by revert.
   Focused 62/62 + affected 65/65 PASS; gates clean; `scan --ci` only
   pre-existing HIGH; `smoke:package` PASS (ephemeral). Evidence:
   `docs/evidence/TASK-0149-bridge-persistence-slice-summary.md`.
+- Slice 5 (2026-12-09, base `0fc2d9f` + working tree): open-connection
+  live grants without restart (`set-grant` op + `setLiveGrant`,
+  generation/capability/policy/root gates, store-authoritative; panel
+  four draft selects + Apply, draft-vs-effective line, snapshot never
+  overwrites drafts, TR/EN/DE strings). Focused 16/16 + affected 86/86
+  PASS; gates clean; `scan --ci` only pre-existing HIGH `ACKIT003`;
+  `smoke:package` PASS (ephemeral). Evidence:
+  `docs/evidence/TASK-0149-live-grants-slice-summary.md`. Task stays
+  pending: real-user acceptance still user-gated.

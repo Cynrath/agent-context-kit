@@ -712,6 +712,18 @@ export type DesktopController = {
     category: "read" | "file-write" | "doc-write" | "search",
   ) => Promise<{ revoked: boolean }>;
   revokeAllSessionGrants: () => Promise<{ revoked: number }>;
+  /**
+   * TASK-0149 slice 5: open-connection live grant set. Explicit local panel
+   * action only; creates, renews, shortens or revokes one category without
+   * restarting the tunnel. Fail-closed when disconnected, racing or revoked.
+   */
+  setLiveGrant: (
+    category: "read" | "file-write" | "doc-write" | "search",
+    duration: "off" | "session" | "15m" | "30m" | "1h" | "24h",
+  ) => Promise<
+    | { ok: true; revoked: boolean; cleared: number }
+    | { ok: true; category: string; kind: "session" | "timed"; expiresAt?: number }
+  >;
 };
 
 /** Launch the resident approval producer with heartbeat, tray and session IPC. */
@@ -766,6 +778,12 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
   let docGrantSession = false;
   let searchGrantUntil: number | null = null;
   let searchGrantSession = false;
+  // TASK-0149 slice 5: live capability snapshot for open-connection grants.
+  // Frozen at connect from the stored tunnel profile; cleared on disconnect.
+  // A live file/doc grant requires liveEnableWrite, a live search grant
+  // requires liveEnableSearch. Never mutated by MCP or panel drafts.
+  let liveEnableWrite = false;
+  let liveEnableSearch = false;
   type GrantUiSlice = Pick<
     DesktopUiState,
     | "readGrantUntil"
@@ -1716,6 +1734,41 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
         const result = await ctrl.revokeAllSessionGrants();
         return { ok: true, ...result };
       }
+      // --- TASK-0149 slice 5: open-connection per-category grant set.
+      // --- Explicit local panel action only (never MCP/remote/UI-state).
+      // --- Delegates to the shared controller helper for testability.
+      case "set-grant": {
+        const category = input["category"];
+        const duration = input["duration"];
+        if (
+          category !== "read" &&
+          category !== "file-write" &&
+          category !== "doc-write" &&
+          category !== "search"
+        ) {
+          throw new PanelFault("Invalid grant category");
+        }
+        if (
+          duration !== "off" &&
+          duration !== "session" &&
+          duration !== "15m" &&
+          duration !== "30m" &&
+          duration !== "1h" &&
+          duration !== "24h"
+        ) {
+          throw new PanelFault("Invalid grant duration");
+        }
+        try {
+          return await doSetLiveGrant(
+            category as "read" | "file-write" | "doc-write" | "search",
+            duration as "off" | "session" | "15m" | "30m" | "1h" | "24h",
+          );
+        } catch (error) {
+          throw new PanelFault(
+            error instanceof Error ? error.message.slice(0, 300) : "Grant update failed",
+          );
+        }
+      }
       // --- Phase-2 guarded credential delete (task-4 owned; task-5: keep log
       // --- clear actions separate). Challenge + typed-phrase confirm only;
       // --- direct deletes are rejected. Tokens are never logged.
@@ -1942,6 +1995,155 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
       return;
     }
     webPanel.open(tab);
+  };
+
+  // TASK-0149 slice 5 helper: shared by the panel `set-grant` op and the
+  // controller `setLiveGrant` (tests). Throws plain Errors; the panel op
+  // maps them to PanelFault. Never invents authority: MCP args cannot reach
+  // here, only the explicit local panel action / controller caller.
+  const doSetLiveGrant = async (
+    category: "read" | "file-write" | "doc-write" | "search",
+    duration: "off" | "session" | "15m" | "30m" | "1h" | "24h",
+  ): Promise<
+    | { ok: true; revoked: boolean; cleared: number }
+    | { ok: true; category: string; kind: "session" | "timed"; expiresAt?: number }
+  > => {
+    if (
+      category !== "read" &&
+      category !== "file-write" &&
+      category !== "doc-write" &&
+      category !== "search"
+    ) {
+      throw new Error("Invalid grant category");
+    }
+    if (
+      duration !== "off" &&
+      duration !== "session" &&
+      duration !== "15m" &&
+      duration !== "30m" &&
+      duration !== "1h" &&
+      duration !== "24h"
+    ) {
+      throw new Error("Invalid grant duration");
+    }
+    if (tunnelHandle === null || tunnelConnecting || tunnelSession === null) {
+      throw new Error("Connect the tunnel first");
+    }
+    const liveDir = tunnelSession.dir;
+    const liveRoot = tunnelRoot;
+    const liveGeneration = tunnelGeneration;
+    if (liveRoot === null || liveRoot === "") {
+      throw new Error("Connect the tunnel first");
+    }
+    if ((category === "file-write" || category === "doc-write") && liveEnableWrite !== true) {
+      throw new Error("Enable file writes at connect first");
+    }
+    if (category === "search" && liveEnableSearch !== true) {
+      throw new Error("Enable search at connect first");
+    }
+    try {
+      const { loadCategories } = await import("@cynrath/ackit-local-tools");
+      const cats = (await loadCategories(env)).categories;
+      if (category === "read" && cats.read === "deny") {
+        throw new Error("Read grants are denied by policy");
+      }
+      if ((category === "file-write" || category === "doc-write") && cats.write === "deny") {
+        throw new Error("Write grants are denied by policy");
+      }
+      const access = await loadAccess(env);
+      const { equal: equalRoot } = await import("@cynrath/ackit-local-tools");
+      if (!access.workspaces.some((w) => equalRoot(w, liveRoot))) {
+        throw new Error("Tunnel root is no longer authorized");
+      }
+    } catch (error) {
+      if (error instanceof Error && /denied by policy|no longer authorized/.test(error.message)) {
+        throw error;
+      }
+      throw new Error("Grant store unavailable; connection unchanged");
+    }
+    if (liveGeneration !== tunnelGeneration || tunnelHandle === null) {
+      throw new Error("Connection changed; review live grants first");
+    }
+    const durations = {
+      "15m": 15 * 60_000,
+      "30m": 30 * 60_000,
+      "1h": 60 * 60_000,
+      "24h": 24 * 60 * 60_000,
+    } as const;
+    try {
+      if (duration === "off") {
+        const n = await clearSessionGrantsDir(liveDir, { root: liveRoot, category });
+        clearGrantMemory(category);
+        if (liveGeneration !== tunnelGeneration) {
+          throw new Error("Connection changed during grant update");
+        }
+        await auditEvent(
+          env,
+          "READ FILE",
+          liveRoot,
+          n > 0 ? "revoked" : "revoke-empty",
+          `explicit live revoke: ${category} grant cleared from open connection`,
+        );
+        await flushTunnelUi();
+        return { ok: true, revoked: n > 0, cleared: n };
+      }
+      const kind = duration === "session" ? "session" : "timed";
+      const expiresAt =
+        kind === "timed" ? Date.now() + durations[duration as keyof typeof durations] : undefined;
+      if (kind === "timed" && !(typeof expiresAt === "number" && expiresAt > Date.now())) {
+        throw new Error("Invalid grant duration");
+      }
+      await addSessionGrantDir(
+        liveDir,
+        liveRoot,
+        category,
+        kind,
+        ...(kind === "timed" ? [expiresAt as number] : []),
+      );
+      if (liveGeneration !== tunnelGeneration || tunnelHandle === null) {
+        await clearSessionGrantsDir(liveDir, { root: liveRoot, category }).catch(() => 0);
+        clearGrantMemory(category);
+        throw new Error("Connection changed during grant update");
+      }
+      if (category === "read") {
+        readGrantSession = kind === "session";
+        readGrantUntil = kind === "timed" ? (expiresAt as number) : null;
+      } else if (category === "file-write") {
+        fileGrantSession = kind === "session";
+        fileGrantUntil = kind === "timed" ? (expiresAt as number) : null;
+      } else if (category === "doc-write") {
+        docGrantSession = kind === "session";
+        docGrantUntil = kind === "timed" ? (expiresAt as number) : null;
+      } else {
+        searchGrantSession = kind === "session";
+        searchGrantUntil = kind === "timed" ? (expiresAt as number) : null;
+      }
+      await auditEvent(
+        env,
+        "READ FILE",
+        liveRoot,
+        "approved",
+        `explicit live ${kind} ${category} grant set from open connection`,
+      );
+      await flushTunnelUi();
+      return {
+        ok: true,
+        category,
+        kind,
+        ...(kind === "timed" ? { expiresAt } : {}),
+      };
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        /Connection changed|Invalid grant|denied by policy|no longer authorized|Connect the tunnel|Enable (file writes|search)/.test(
+          error.message,
+        )
+      ) {
+        throw error;
+      }
+      clearGrantMemory(category);
+      throw new Error("Grant store unavailable; connection unchanged");
+    }
   };
 
   const ctrl: DesktopController = {
@@ -2218,6 +2420,8 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
             tunnelHandle = null;
             tunnelRoot = null;
             clearGrantMemory();
+            liveEnableWrite = false;
+            liveEnableSearch = false;
             setTunnel("failed");
             const expired = tunnelSession;
             tunnelSession = null;
@@ -2305,6 +2509,8 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
         }
         tunnelHandle = connected;
         tunnelRoot = typeof root === "string" ? root : null;
+        liveEnableWrite = opts.enableWrite === true;
+        liveEnableSearch = opts.enableSearch === true;
         setTunnel(connected.state(), connected.pid);
         await connected.whenReady;
         if (tunnelHandle === connected) setTunnel(connected.state(), connected.pid);
@@ -2324,6 +2530,8 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
       } catch (error) {
         if (generation === tunnelGeneration) {
           clearGrantMemory();
+          liveEnableWrite = false;
+          liveEnableSearch = false;
           tunnelRoot = null;
         }
         if (tunnelSession === ownedSession) tunnelSession = null;
@@ -2338,6 +2546,8 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
     tunnelDisconnect: async () => {
       ++tunnelGeneration;
       clearGrantMemory();
+      liveEnableWrite = false;
+      liveEnableSearch = false;
       const running = tunnelHandle;
       const ownedSession = tunnelSession;
       tunnelHandle = null;
@@ -2499,6 +2709,7 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
       await flushTunnelUi();
       return { revoked };
     },
+    setLiveGrant: async (category, duration) => doSetLiveGrant(category, duration),
     stop: async () => {
       if (closed) return;
       closed = true;
