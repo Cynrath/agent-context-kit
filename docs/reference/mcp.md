@@ -80,13 +80,13 @@ only MCP surface that mutates, and only with a working approval broker plus
 explicit enablement. Any further write surface requires a new ADR with an
 explicit capability/permission gate design before registration.
 
-## Managed profile (opt-in, 21 tools)
+## Managed profile (opt-in, 24 tools)
 
 Advertised only when `ACKIT_LOCAL_ENABLE_MANAGED=1` and an active approval
 directory (`ACKIT_LOCAL_APPROVAL_DIR` holding a fresh `active` marker) is
 present; `ACKIT_LOCAL_ENABLE_WRITE=1` gates file/document mutations and
 `ACKIT_LOCAL_ENABLE_SEARCH=1` gates search. Without all of these, `tools/list`
-shows exactly the 22 direct tools above (45 total with the profile enabled,
+shows exactly the 22 direct tools above (46 total with the profile enabled,
 verified over real stdio). Implementation lives in the isolated workspace
 packages `packages/local-tools` (policy, files, processes, search, documents)
 and `packages/desktop` (WebView approval, tray, shortcut, vault, locale);
@@ -108,6 +108,16 @@ the root install downloads no browser and compiles no native code.
 | `ackit_search` | Bounded one-shot literal search (no persistent sessions) |
 | `ackit_process_start`, `ackit_process_read`, `ackit_process_interact` | Exact-argv spawn (`shell: false`), paginated reads, bounded stdin |
 | `ackit_process_terminate`, `ackit_process_kill`, `ackit_process_list` | Owned-tree termination (kill is owned-only by design); owned session list |
+
+Connected sessions (`ACKIT_LOCAL_TUNNEL_SESSION=1`) additionally expose
+tunnel-only legacy aliases bound to the same guarded handlers — fileops
+(`write_text_file`, `create_directory`, `move_file`, `delete_path`,
+`write_file`, `edit_block`, `write_pdf`, `read_file`, `start_search`,
+`list_directory`, `read_text_file`), process (`run_command`,
+`read_process_output`, `interact_with_process`, plus conditional
+`start_process` / `force_terminate` / `list_sessions`), and
+`ackit_version`. They add no new capability: same canonical root,
+approval, digest and audit contract.
 
 Every mutation binds the canonical workspace root, exact typed arguments,
 policy/input state, expiry and single-use identity, and is revalidated

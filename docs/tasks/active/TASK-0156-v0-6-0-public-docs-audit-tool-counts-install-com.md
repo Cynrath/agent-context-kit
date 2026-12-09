@@ -73,22 +73,45 @@ no external writes in this task.
 
 ## Acceptance criteria
 
-- [~] AC-001 Tool counts corrected everywhere current (46 managed-profile
+- [x] AC-001 Tool counts corrected everywhere current (46 managed-profile
   entries + tunnel-only legacy aliases; 6 resources; 4 prompts), with the
   counting rule stated (entries incl. conditional aliases, not unique
   base names).
-- [ ] AC-002 Install commands verified against the single-package contract
+  Proof: live `tools/list` 46 on this branch (direct 22 + managed-outer 24:
+  workflow/task 3, documents 9, fileops 6, process 6); tunnel adds 11 fileops
+  legacy + run_command/read_process_output/interact_with_process +
+  conditional process aliases + ackit_version (same-handler aliases, no new
+  capability). Fixed root README MCP cell ("22 + 21 = 43" → 46 + aliases);
+  `docs/reference/mcp.md` ("21-tool" → "24-tool", "45 total" → "46" +
+  connected-alias paragraph). Resources 6/6, prompts 4/4 verified unchanged.
+- [x] AC-002 Install commands verified against the single-package contract
   (npm global + one-shot pinned + source checkout); stale variants fixed
   or removed.
-- [ ] AC-003 No invalid internal links/duplicated anchors in touched
+  Proof: root README + getting-started install blocks match the contract
+  (global, pinned `@0.5.5`, source frozen-lockfile); local-tools/Desktop
+  READMEs contain no install commands to fix; `@latest` CTAs intentionally
+  kept (TASK-0092-owned wording; extension README revert recorded).
+- [x] AC-003 No invalid internal links/duplicated anchors in touched
   current docs; Docs7 nav consistent with the file tree.
-- [ ] AC-004 Feature descriptions match shipped behavior (deletion tools,
+  Proof: Docs7 `docs.json` nav 34/34 pages resolve to files; relative-link
+  scan of README, getting-started, reference/{mcp,cli},
+  Desktop/local-tools/VS Code READMEs: 0 broken.
+- [x] AC-004 Feature descriptions match shipped behavior (deletion tools,
   development-Apply rules, permission policy, updater channels); no
   Office-parity or fake-GUI claims.
-- [ ] AC-005 Version truth consistent (0.5.5 source everywhere until
+  Proof: negative sweep for Office-parity/fake-GUI language in current docs
+  — only test-fixture/evidence usages, no product claims; Desktop README
+  correctly states no compiled helpers; deletion documented in
+  reference/mcp + managed-tool-mapping (MCP-only, no CLI command to add).
+- [x] AC-005 Version truth consistent (0.5.5 source everywhere until
   freeze; no 0.6.0 claims in shipped surfaces; historical untouched).
-- [ ] AC-006 Profile/Pages post-release prep staged, clearly marked, not
+  Proof: current-section refs all 0.5.5 (README trust chain/action pin,
+  VS Code README+metadata, getting-started tour, reference/mcp tarball
+  names); CHANGELOG history verbatim.
+- [x] AC-006 Profile/Pages post-release prep staged, clearly marked, not
   published.
+  Proof: `docs/evidence/TASK-0156-post-release-prep.md` (DRAFT; TASK-0139
+  owns Pages machinery; zero external writes).
 - [ ] AC-007 Gates: text hygiene + doctor/task-doctor clean; `git diff
   --check` clean; no generated junk committed.
 
@@ -118,4 +141,24 @@ Focused commit revert (docs-only).
 
 ## Completion notes
 
-(placeholder — filled with per-AC proof at close)
+Round-01 (2026-12-09, branch `feat/v0.6.0-finalization`):
+- Authoritative live inventory established: 46 managed-profile tools
+  (direct 22 + managed-outer 24), tunnel-only legacy aliases
+  (11 fileops incl. new `delete_path`, run_command/read_process_output/
+  interact_with_process, conditional process aliases, `ackit_version`);
+  6 resources, 4 prompts — all verified live via `tools/list`.
+- Fixes: root README MCP cell (43 → 46 + aliases note), `docs/reference/
+  mcp.md` ("21-tool" → "24-tool", "45 total" → "46", + connected-alias
+  paragraph), local-tools README core path (`src/mcp/managed` →
+  `src/mcp/managed.ts`). Extension README `@latest` edit evaluated and
+  reverted (TASK-0092-owned CTA wording; consistency wins).
+- Verified-no-change: install blocks (root README, getting-started,
+  Desktop/local-tools READMEs), version truth (0.5.5 everywhere current,
+  history verbatim), Docs7 nav 34/34, relative links 0 broken (7 key
+  files), no Office-parity/fake-GUI claims, Desktop README alias list
+  accurate (`ackit_version` exists, tunnel-only).
+- Gates: hygiene clean, `git diff --check` clean, doctor + task doctor
+  PASS. Post-release prep staged (`docs/evidence/TASK-0156-post-release-
+  prep.md`, DRAFT, no external writes).
+- Remaining: AC-007 final gate at task close; broader doc surfaces
+  (concepts/architecture/security prose) continue in later rounds.
