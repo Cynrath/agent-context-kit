@@ -479,7 +479,8 @@ describe("ackit local-tools documents (isolated, fictional)", () => {
         createWorkbookGated(core, "examples/race.xlsx", [{ name: "B", rows: [["b1"]] }], null),
       ]);
       const fulfilled = results.filter(
-        (r): r is PromiseFulfilledResult<{ sha256: string }> => r.status === "fulfilled",
+        (r): r is PromiseFulfilledResult<{ path: string; sha256: string }> =>
+          r.status === "fulfilled",
       );
       expect(fulfilled.length).toBeGreaterThanOrEqual(1);
       for (const r of results) {
