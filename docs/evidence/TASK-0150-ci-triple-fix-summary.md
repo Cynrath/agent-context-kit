@@ -1,7 +1,14 @@
 # TASK-0150 — CI triple gate fix (evidence, 2026-12-09 day precision)
 
-Branch: `feat/unified-local-toolkit`. Base: local `a3b54c8` (ahead of origin
-`0fc2d9f`). Scope: three common CI roots only; no gate weakening.
+Branch: `feat/unified-local-toolkit`. Fix commit `a3cc68a` (on top of
+`a3b54c8`; pushed — equals `origin/feat/unified-local-toolkit` at report
+time). Prior red baseline: `0fc2d9f`
+([CI 48270138126](https://github.com/Cynrath/agent-context-kit/actions/runs/48270138126),
+[Dogfood 48270138250](https://github.com/Cynrath/agent-context-kit/actions/runs/48270138250)).
+New validation: exact HEAD `a3cc68a`
+([CI 48291143186](https://github.com/Cynrath/agent-context-kit/actions/runs/48291143186),
+[Dogfood 48291142898](https://github.com/Cynrath/agent-context-kit/actions/runs/48291142898) success).
+Scope: three common CI roots only; no gate weakening.
 
 ## A. ACKIT003 scanner false positive
 
@@ -23,7 +30,9 @@ Branch: `feat/unified-local-toolkit`. Base: local `a3b54c8` (ahead of origin
   `node dist/cli/index.js scan --ci` exit 0 (Security 100/100, readiness
   98/100; only LOW TODO/context-heavy remain). Self-scan self-comment FP
   (`"secret"` example in a code comment) removed — comments use non-firing
-  placeholders.
+  placeholders. Real-CI closing evidence on exact HEAD `a3cc68a`:
+  `self-scan (dogfood)` success
+  ([job 148258627537](https://github.com/Cynrath/agent-context-kit/actions/runs/48291143186/job/148258627537)).
 
 ## B. Offline-egress gate + tunnel-client explicit install
 
@@ -46,7 +55,11 @@ Branch: `feat/unified-local-toolkit`. Base: local `a3b54c8` (ahead of origin
   `CONTROL_PLANE_API_KEY` to the child env only, verified by test).
 - Proof: `node scripts/check-offline-egress.mjs` PASS (363 files);
   `offline-egress-contract.test.ts` 9/9 PASS;
-  `tunnel-client.test.ts` 33/33 PASS (redirect guard intact).
+  `tunnel-client.test.ts` 33/33 PASS (redirect guard intact). Real-CI closing
+  evidence on exact HEAD `a3cc68a`: `Offline-egress static gate` success in
+  every verify job observed, plus `Offline-egress extension audit` success
+  inside `extension / node-22`
+  ([job 148258732522](https://github.com/Cynrath/agent-context-kit/actions/runs/48291143186/job/148258732522)).
 
 ## C. macOS package-smoke canonical path
 
@@ -59,9 +72,13 @@ Branch: `feat/unified-local-toolkit`. Base: local `a3b54c8` (ahead of origin
   `realpathSync` canonical paths for both entries, enforces installed-closure
   containment (`startsWith(realpathSync(pkgDir) + sep)`), and keeps the
   `dist/mcp/stdio.js` layout check. Escapes and repo fallbacks still fail.
-- Proof: `node --check scripts/package-smoke.mjs` clean. macOS real-CI
-  result is the closing authority (pending in this session); no local fake
-  PASS is claimed for macOS.
+- Proof: `node --check scripts/package-smoke.mjs` clean. Real-CI closing
+  evidence on exact HEAD `a3cc68a`
+  ([CI run 48291143186](https://github.com/Cynrath/agent-context-kit/actions/runs/48291143186)):
+  `package-smoke macos-latest` success
+  ([job 148258732752](https://github.com/Cynrath/agent-context-kit/actions/runs/48291143186/job/148258732752)),
+  `package-smoke ubuntu-latest` success; windows smoke still in-progress at
+  report time. No local fake PASS was claimed for macOS.
 
 ## Focused verification (this session)
 
