@@ -254,3 +254,9 @@ user client/profile/vault/state auto-delete or overwrite.
   branch degrades to explained `development-branch-not-found` NO-GO.
   Evidence: `docs/evidence/TASK-0148-development-resolver-branch-check.md`.
   No code change required by this check.
+- Round 10 (v0.6.0 branch): §6 Apply-button disabled-reason analysis —
+  passive Apply always traces to real state (pending slot / verified
+  candidate / mapped `noGo` / development-channel standing explanation);
+  no force-enable path; updater literals fully covered in TR/EN/DE panel map.
+  Focused updater suites 45/45 PASS on this branch.
+  Evidence: `docs/evidence/TASK-0148-apply-button-reason-analysis.md`.
