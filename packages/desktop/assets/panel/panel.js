@@ -29,6 +29,12 @@ const extra = {
   "Okuma izni etkin, bitiş": ["Read grant active until", "Lesefreigabe aktiv bis"],
   "Oturum boyunca etkin": ["Session grant active", "Sitzungsfreigabe aktiv"],
   "Okuma izni süresi": ["Read grant duration", "Dauer der Lesefreigabe"],
+  Arama: ["Search", "Suche"],
+  "Tüm oturum izinlerini iptal et": [
+    "Revoke all session grants",
+    "Alle Sitzungsfreigaben widerrufen",
+  ],
+  İptal: ["Revoke", "Widerrufen"],
   "30 dakika": ["30 minutes", "30 Minuten"],
   "İptal etmek için bağlantıyı kesin": [
     "Disconnect to revoke",
@@ -830,6 +836,19 @@ function on(id, event, fn) {
   const el = $(id);
   if (el) el.addEventListener(event, fn);
 }
+function grantLabel(category, until, sessionGrant) {
+  const name =
+    category === "read"
+      ? T("Dosya okuma")
+      : category === "file-write"
+        ? T("Dosya yazma")
+        : category === "doc-write"
+          ? T("Belge yazma")
+          : T("Arama");
+  if (sessionGrant) return `${name} · ${T("Oturum boyunca etkin")}`;
+  if (!until || until <= Date.now()) return "";
+  return `${name} · ${T("Okuma izni etkin, bitiş")}: ${fmtTime(new Date(until).toISOString())}`;
+}
 function statusView(current) {
   const grant = $("read-grant-status");
   const until = current.readGrantUntil;
@@ -843,6 +862,35 @@ function statusView(current) {
       grant.textContent = grant.hidden
         ? ""
         : `${T("Okuma izni etkin, bitiş")}: ${fmtTime(new Date(until).toISOString())} · ${T("İptal etmek için bağlantıyı kesin")}`;
+    }
+  }
+  // TASK-0149 per-category live grants (same canonical store as the popup).
+  const box = $("session-grants");
+  if (box) {
+    while (box.firstChild) box.removeChild(box.firstChild);
+    const rows = [
+      ["read", current.readGrantUntil, current.readGrantSession === true],
+      ["file-write", current.fileGrantUntil, current.fileGrantSession === true],
+      ["doc-write", current.docGrantUntil, current.docGrantSession === true],
+      ["search", current.searchGrantUntil, current.searchGrantSession === true],
+    ];
+    for (const [category, catUntil, catSession] of rows) {
+      const text = grantLabel(category, catUntil, catSession);
+      if (!text) continue;
+      const row = document.createElement("div");
+      row.className = "row";
+      const label = document.createElement("span");
+      label.textContent = text;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "secondary";
+      btn.textContent = T("İptal");
+      btn.dataset.category = category;
+      btn.addEventListener("click", () => {
+        void action({ op: "revoke-grant", category }).catch(() => {});
+      });
+      row.append(label, btn);
+      box.append(row);
     }
   }
   const transport = current.transport ?? "stopped";
@@ -1651,6 +1699,7 @@ $("quit").addEventListener("click", () => {
   if (window.confirm(T("ACKit tamamen kapatılsın mı?"))) void run({ op: "quit" });
 });
 $("disconnect").addEventListener("click", () => void run({ op: "disconnect" }));
+on("revoke-all-grants", "click", () => void run({ op: "revoke-all-grants" }));
 // Overview Connect uses the stored vault credential or a keyless deployment:
 // persistent key entry lives in Settings → ChatGPT (cg-credential).
 function connectOptions() {

@@ -49,6 +49,16 @@ class FakeEl {
     }
   }
 
+  get firstChild(): FakeEl | null {
+    return this.children[0] ?? null;
+  }
+
+  removeChild(node: FakeEl): void {
+    const idx = this.children.indexOf(node);
+    if (idx >= 0) this.children.splice(idx, 1);
+    if (node.parent === this) node.parent = null;
+  }
+
   click(): void {
     for (const fn of this.listeners["click"] ?? []) fn();
   }
@@ -80,6 +90,8 @@ function loadPanelInSandbox(opts: {
     "disconnect",
     "read-grant",
     "read-grant-status",
+    "session-grants",
+    "revoke-all-grants",
     "runtime-credential",
     "remember",
     "profile",
@@ -221,5 +233,67 @@ describe("connect read-grant duration (TASK-0135 Phase 2a)", () => {
     expect(fresh.filter((b) => b["op"] === "connect")).toHaveLength(0);
     // The declined choice is kept so the user can adjust it.
     expect((byId.get("read-grant") as FakeEl).value).toBe("session");
+  });
+
+  it("renders per-category live grants with remaining time and per-category revoke", async () => {
+    const seen: Record<string, unknown>[] = [];
+    const { hook, byId } = loadPanelInSandbox({
+      onRequest: (body) => {
+        seen.push(body);
+      },
+    });
+    const base = {
+      transport: "running",
+      running: true,
+      ready: true,
+      pending: 0,
+      statusMessage: "",
+    };
+    const now = Date.now();
+    hook.statusView({
+      ...base,
+      readGrantUntil: null,
+      readGrantSession: false,
+      fileGrantUntil: now + 60_000,
+      fileGrantSession: false,
+      docGrantUntil: null,
+      docGrantSession: true,
+      searchGrantUntil: null,
+      searchGrantSession: false,
+    });
+    const box = byId.get("session-grants") as FakeEl;
+    // File timed + doc session visible; read/search hidden.
+    expect(box.children.length).toBe(2);
+    const labels = box.children.map((c) => (c.children[0]?.textContent ?? "").toLowerCase());
+    expect(labels.some((t) => t.includes("write") || t.includes("dosya"))).toBe(true);
+    expect(
+      labels.some((t) => t.includes("document") || t.includes("belge") || t.includes("dokumen")),
+    ).toBe(true);
+    // Per-category revoke posts the canonical category.
+    const fileRow = box.children.find((c) =>
+      ((c.children[0]?.textContent ?? "") as string).toLowerCase().includes("write"),
+    ) as FakeEl;
+    (fileRow.children[1] as FakeEl).click();
+    await new Promise((r) => setImmediate(r));
+    expect(seen.some((b) => b["op"] === "revoke-grant" && b["category"] === "file-write")).toBe(
+      true,
+    );
+    // Revoke-all posts the multi-revoke op.
+    (byId.get("revoke-all-grants") as FakeEl).click();
+    await new Promise((r) => setImmediate(r));
+    expect(seen.some((b) => b["op"] === "revoke-all-grants")).toBe(true);
+    // No grants: empty rows.
+    hook.statusView({
+      ...base,
+      readGrantUntil: null,
+      readGrantSession: false,
+      fileGrantUntil: null,
+      fileGrantSession: false,
+      docGrantUntil: null,
+      docGrantSession: false,
+      searchGrantUntil: null,
+      searchGrantSession: false,
+    });
+    expect((byId.get("session-grants") as FakeEl).children.length).toBe(0);
   });
 });

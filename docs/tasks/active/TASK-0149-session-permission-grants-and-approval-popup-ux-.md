@@ -234,17 +234,27 @@ tarball candidate untouched by revert.
 
 ## Completion notes
 
-- Slice 1 (2026-12-09, HEAD `b3b3e8f` + working tree): authoritative
+- Slice 1 (2026-12-09, base `b3b3e8f`, commit `9723d5b`): authoritative
   session-grant store + canonical categories in policy core/files,
   resident seed/revoke/panel merge, popup centering on verified WebViewJS
-  API. Focused 54/54 + affected 60/60 PASS; `lint`/`format:check`/
-  `typecheck`/`build` clean; `scan --ci` shows only the pre-existing HIGH
-  `ACKIT003` (open, reported); `doctor`/`task doctor` PASS;
-  `git diff --check` clean; single `smoke:package` PASS with kept
-  candidate SHA256
-  `699437EFF29C9DBD74CCD7104E2116EA1A384229CFB1B4E65CC49C88FA6B6A7F`.
-  Evidence: `docs/evidence/TASK-0149-session-grants-centering-slice-summary.md`.
-  Task stays pending: per-category panel UI + extended snapshot, full
-  real-MCP verification matrix, and real-user acceptance (incl. visual
-  monitor centering) remain for the next slice. No false completion
-  claimed.
+  API. Focused 54/54 + affected 60/60 PASS; gates clean; `scan --ci`
+  only pre-existing HIGH `ACKIT003`. Evidence:
+  `docs/evidence/TASK-0149-session-grants-centering-slice-summary.md`.
+- Correction (slice 2, no history rewrite): slice-1 evidence wrongly
+  listed `artifacts/release-0.5.5/*.tgz` + SHA256 as the smoke candidate.
+  Those are November published-release artifacts, untouched. `smoke:package`
+  packs to an ephemeral script-cleaned temp dir and keeps no candidate;
+  smoke PASS is reported without a kept-candidate hash.
+- Slice 2 (2026-12-09, base `9723d5b` + working tree): per-category live
+  grant state (`file/doc/search` + read) in `DesktopUiState`/memory/
+  snapshot/status, `revoke-grant {category}` + `revoke-all-grants`
+  controller ops + panel actions, Overview live rows with per-row revoke
+  + revoke-all button, `revokeReadGrants` narrowed to read-only.
+  Focused 59/59 + affected 65/65 PASS; `lint`/`format:check`/`typecheck`/
+  `build` clean; `scan --ci` only pre-existing HIGH; `doctor`/`task
+  doctor` PASS; `git diff --check` clean; `smoke:package` PASS
+  (ephemeral, no kept candidate). Evidence:
+  `docs/evidence/TASK-0149-per-category-revoke-slice-summary.md`.
+- Task stays pending: full real-MCP verification matrix + real-user
+  acceptance (incl. visual monitor centering) remain. No false
+  completion claimed.

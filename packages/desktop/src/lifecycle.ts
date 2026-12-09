@@ -437,6 +437,14 @@ export type DesktopUiState = {
   readGrantUntil: number | null;
   /** Session read grant flag (no timestamp; dies with the connection). */
   readGrantSession: boolean;
+  /** TASK-0149 per-category live grants (modal/panel decisions via the
+   * authoritative store; memory mirrors connect-time seeds only). */
+  fileGrantUntil: number | null;
+  fileGrantSession: boolean;
+  docGrantUntil: number | null;
+  docGrantSession: boolean;
+  searchGrantUntil: number | null;
+  searchGrantSession: boolean;
 };
 /** In-memory controller status: broker state plus the explicit UI field. */
 export type ControllerStatus = TrayState & { ui: DesktopUiState };
@@ -602,7 +610,18 @@ export async function status(
     session: session ? { pid: session.pid, startedAt: session.startedAt, live } : null,
     // Out-of-process view: memory-only grants live in the resident process
     // and are never inferred here (unknown = none shown).
-    ui: { tray, transport, readGrantUntil: null, readGrantSession: false },
+    ui: {
+      tray,
+      transport,
+      readGrantUntil: null,
+      readGrantSession: false,
+      fileGrantUntil: null,
+      fileGrantSession: false,
+      docGrantUntil: null,
+      docGrantSession: false,
+      searchGrantUntil: null,
+      searchGrantSession: false,
+    },
   };
 }
 
@@ -684,6 +703,15 @@ export type DesktopController = {
     kind: "persistent" | "block",
     id: string,
   ) => Promise<{ removed: boolean; liveCleared: boolean }>;
+  /**
+   * TASK-0149 per-category revoke: clears one live category or every live
+   * session grant with immediate effect for the MCP child. Backed by the
+   * authoritative store, not memory flags alone.
+   */
+  revokeSessionGrant: (
+    category: "read" | "file-write" | "doc-write" | "search",
+  ) => Promise<{ revoked: boolean }>;
+  revokeAllSessionGrants: () => Promise<{ revoked: number }>;
 };
 
 /** Launch the resident approval producer with heartbeat, tray and session IPC. */
@@ -730,11 +758,57 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
   // Session grant flag (no timestamp): visible in the panel snapshot while
   // the connection that owns it is alive; cleared with the timed grant.
   let readGrantSession = false;
+  // TASK-0149 per-category memory mirrors (connect-time seeds only; modal
+  // grants live in the authoritative store and are merged at read time).
+  let fileGrantUntil: number | null = null;
+  let fileGrantSession = false;
+  let docGrantUntil: number | null = null;
+  let docGrantSession = false;
+  let searchGrantUntil: number | null = null;
+  let searchGrantSession = false;
+  type GrantUiSlice = Pick<
+    DesktopUiState,
+    | "readGrantUntil"
+    | "readGrantSession"
+    | "fileGrantUntil"
+    | "fileGrantSession"
+    | "docGrantUntil"
+    | "docGrantSession"
+    | "searchGrantUntil"
+    | "searchGrantSession"
+  >;
   /** Single source for grant visibility: controller status + panel snapshot. */
-  const readGrantSnapshot = (): Pick<DesktopUiState, "readGrantUntil" | "readGrantSession"> => ({
-    readGrantUntil: readGrantUntil && readGrantUntil > Date.now() ? readGrantUntil : null,
-    readGrantSession: readGrantSession === true,
-  });
+  const readGrantSnapshot = (): GrantUiSlice => {
+    const now = Date.now();
+    return {
+      readGrantUntil: readGrantUntil && readGrantUntil > now ? readGrantUntil : null,
+      readGrantSession: readGrantSession === true,
+      fileGrantUntil: fileGrantUntil && fileGrantUntil > now ? fileGrantUntil : null,
+      fileGrantSession: fileGrantSession === true,
+      docGrantUntil: docGrantUntil && docGrantUntil > now ? docGrantUntil : null,
+      docGrantSession: docGrantSession === true,
+      searchGrantUntil: searchGrantUntil && searchGrantUntil > now ? searchGrantUntil : null,
+      searchGrantSession: searchGrantSession === true,
+    };
+  };
+  const clearGrantMemory = (category?: "read" | "file-write" | "doc-write" | "search"): void => {
+    if (category === undefined || category === "read") {
+      readGrantUntil = null;
+      readGrantSession = false;
+    }
+    if (category === undefined || category === "file-write") {
+      fileGrantUntil = null;
+      fileGrantSession = false;
+    }
+    if (category === undefined || category === "doc-write") {
+      docGrantUntil = null;
+      docGrantSession = false;
+    }
+    if (category === undefined || category === "search") {
+      searchGrantUntil = null;
+      searchGrantSession = false;
+    }
+  };
   let tunnelSession: { dir: string; close: () => Promise<void> } | null = null;
   /** Canonical root of the live tunnel connection (null when disconnected). */
   let tunnelRoot: string | null = null;
@@ -1117,9 +1191,9 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
     });
     // TASK-0149: merge the authoritative session store so modal grants
     // (written by the MCP child) appear in the panel alongside the
-    // resident memory flags. Store wins when it shows an active grant;
-    // otherwise the memory flags apply. Fail-closed: store errors keep
-    // the memory view, never invent a grant.
+    // resident memory flags. Store wins per category when it shows an
+    // active grant; otherwise the memory flags apply. Fail-closed: store
+    // errors keep the memory view, never invent a grant.
     let live = readGrantSnapshot();
     try {
       const dir = tunnelSession?.dir ?? null;
@@ -1128,14 +1202,45 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
         const store = await loadSessionGrantsDir(dir).catch(() => null);
         if (store) {
           const now = Date.now();
-          const read = findActiveGrant(store, root, "read", now);
-          if (read !== undefined) {
-            live = {
-              readGrantUntil:
-                read.kind === "timed" && read.expiresAt !== undefined ? read.expiresAt : null,
-              readGrantSession: read.kind === "session",
-            };
-          }
+          const pick = (category: "read" | "file-write" | "doc-write" | "search") =>
+            findActiveGrant(store, root, category, now);
+          const read = pick("read");
+          const file = pick("file-write");
+          const doc = pick("doc-write");
+          const search = pick("search");
+          live = {
+            ...live,
+            ...(read !== undefined
+              ? {
+                  readGrantUntil:
+                    read.kind === "timed" && read.expiresAt !== undefined ? read.expiresAt : null,
+                  readGrantSession: read.kind === "session",
+                }
+              : {}),
+            ...(file !== undefined
+              ? {
+                  fileGrantUntil:
+                    file.kind === "timed" && file.expiresAt !== undefined ? file.expiresAt : null,
+                  fileGrantSession: file.kind === "session",
+                }
+              : {}),
+            ...(doc !== undefined
+              ? {
+                  docGrantUntil:
+                    doc.kind === "timed" && doc.expiresAt !== undefined ? doc.expiresAt : null,
+                  docGrantSession: doc.kind === "session",
+                }
+              : {}),
+            ...(search !== undefined
+              ? {
+                  searchGrantUntil:
+                    search.kind === "timed" && search.expiresAt !== undefined
+                      ? search.expiresAt
+                      : null,
+                  searchGrantSession: search.kind === "session",
+                }
+              : {}),
+          };
         }
       }
     } catch {
@@ -1153,6 +1258,9 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
       chatgpt: await chatgptSnapshot(),
       ...live,
       readGrantSession: live.readGrantSession === true,
+      fileGrantSession: live.fileGrantSession === true,
+      docGrantSession: live.docGrantSession === true,
+      searchGrantSession: live.searchGrantSession === true,
       statusMessage: trayMessage?.text ?? "",
       customSoundUrl: loadCustomSound(p.stateDir)?.url ?? "",
       // Phase-3 sound upload (task-6): basename-only display for file
@@ -1589,6 +1697,25 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
         if (!result.removed) throw new PanelFault("Consent record not found");
         return { ok: true, ...result };
       }
+      // --- TASK-0149 per-category + all session-grant revoke (immediate for
+      // --- the live MCP child via the authoritative store).
+      case "revoke-grant": {
+        const category = input["category"];
+        if (
+          category !== "read" &&
+          category !== "file-write" &&
+          category !== "doc-write" &&
+          category !== "search"
+        ) {
+          throw new PanelFault("Invalid grant category");
+        }
+        const result = await ctrl.revokeSessionGrant(category);
+        return { ok: true, ...result };
+      }
+      case "revoke-all-grants": {
+        const result = await ctrl.revokeAllSessionGrants();
+        return { ok: true, ...result };
+      }
       // --- Phase-2 guarded credential delete (task-4 owned; task-5: keep log
       // --- clear actions separate). Challenge + typed-phrase confirm only;
       // --- direct deletes are rejected. Tokens are never logged.
@@ -1858,14 +1985,46 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
         if (dir !== null && root !== null) {
           const store = await loadSessionGrantsDir(dir).catch(() => null);
           if (store) {
-            const read = findActiveGrant(store, root, "read", Date.now());
-            if (read !== undefined) {
-              liveUi = {
-                readGrantUntil:
-                  read.kind === "timed" && read.expiresAt !== undefined ? read.expiresAt : null,
-                readGrantSession: read.kind === "session",
-              };
-            }
+            const now = Date.now();
+            const pick = (category: "read" | "file-write" | "doc-write" | "search") =>
+              findActiveGrant(store, root, category, now);
+            const read = pick("read");
+            const file = pick("file-write");
+            const doc = pick("doc-write");
+            const search = pick("search");
+            liveUi = {
+              ...liveUi,
+              ...(read !== undefined
+                ? {
+                    readGrantUntil:
+                      read.kind === "timed" && read.expiresAt !== undefined ? read.expiresAt : null,
+                    readGrantSession: read.kind === "session",
+                  }
+                : {}),
+              ...(file !== undefined
+                ? {
+                    fileGrantUntil:
+                      file.kind === "timed" && file.expiresAt !== undefined ? file.expiresAt : null,
+                    fileGrantSession: file.kind === "session",
+                  }
+                : {}),
+              ...(doc !== undefined
+                ? {
+                    docGrantUntil:
+                      doc.kind === "timed" && doc.expiresAt !== undefined ? doc.expiresAt : null,
+                    docGrantSession: doc.kind === "session",
+                  }
+                : {}),
+              ...(search !== undefined
+                ? {
+                    searchGrantUntil:
+                      search.kind === "timed" && search.expiresAt !== undefined
+                        ? search.expiresAt
+                        : null,
+                    searchGrantSession: search.kind === "session",
+                  }
+                : {}),
+            };
           }
         }
       } catch {
@@ -2058,8 +2217,7 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
           if (message === "Tunnel failed" || message.startsWith("Tunnel stopped")) {
             tunnelHandle = null;
             tunnelRoot = null;
-            readGrantUntil = null;
-            readGrantSession = false;
+            clearGrantMemory();
             setTunnel("failed");
             const expired = tunnelSession;
             tunnelSession = null;
@@ -2165,8 +2323,7 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
         }
       } catch (error) {
         if (generation === tunnelGeneration) {
-          readGrantUntil = null;
-          readGrantSession = false;
+          clearGrantMemory();
           tunnelRoot = null;
         }
         if (tunnelSession === ownedSession) tunnelSession = null;
@@ -2180,8 +2337,7 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
     },
     tunnelDisconnect: async () => {
       ++tunnelGeneration;
-      readGrantUntil = null;
-      readGrantSession = false;
+      clearGrantMemory();
       const running = tunnelHandle;
       const ownedSession = tunnelSession;
       tunnelHandle = null;
@@ -2204,11 +2360,13 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
     ): Promise<{ live: boolean; persistent: number }> => {
       // TASK-0149: authoritative store first so the live MCP child stops
       // auto-approving immediately (memory-only clearing desynced revoke).
+      // Read revoke clears the read category only; use the per-category /
+      // all session revoke below for the other categories.
       let storeCleared = 0;
       const liveDir = tunnelSession?.dir ?? null;
       if (liveDir !== null) {
         try {
-          storeCleared = await clearSessionGrantsDir(liveDir, {});
+          storeCleared = await clearSessionGrantsDir(liveDir, { category: "read" });
         } catch {
           // Fail-closed: memory flags still clear below; missing store
           // reads as no grant, corrupt store fails closed on next check.
@@ -2216,8 +2374,7 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
         }
       }
       const hadLive = readGrantUntil !== null || readGrantSession || storeCleared > 0;
-      readGrantUntil = null;
-      readGrantSession = false;
+      clearGrantMemory("read");
       let cleared = 0;
       if (scope === "all") cleared = await clearPersistentReadGrants(env);
       await auditEvent(
@@ -2278,6 +2435,69 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
       );
       await flushTunnelUi();
       return { removed, liveCleared };
+    },
+    revokeSessionGrant: async (category) => {
+      if (
+        category !== "read" &&
+        category !== "file-write" &&
+        category !== "doc-write" &&
+        category !== "search"
+      ) {
+        throw new Error("Invalid grant category");
+      }
+      const hadLive =
+        category === "read"
+          ? readGrantUntil !== null || readGrantSession
+          : category === "file-write"
+            ? fileGrantUntil !== null || fileGrantSession
+            : category === "doc-write"
+              ? docGrantUntil !== null || docGrantSession
+              : searchGrantUntil !== null || searchGrantSession;
+      const liveDir = tunnelSession?.dir ?? null;
+      let storeRevoked = false;
+      if (liveDir !== null) {
+        try {
+          const n =
+            tunnelRoot !== null
+              ? await clearSessionGrantsDir(liveDir, { root: tunnelRoot, category })
+              : await clearSessionGrantsDir(liveDir, { category });
+          storeRevoked = n > 0;
+        } catch {
+          storeRevoked = false;
+        }
+      }
+      clearGrantMemory(category);
+      const revoked = hadLive || storeRevoked;
+      await auditEvent(
+        env,
+        "READ FILE",
+        tunnelRoot ?? env["ACKIT_LOCAL_ROOT"] ?? "desktop",
+        revoked ? "revoked" : "revoke-empty",
+        `explicit revoke: live ${category} grant cleared`,
+      );
+      await flushTunnelUi();
+      return { revoked };
+    },
+    revokeAllSessionGrants: async () => {
+      const liveDir = tunnelSession?.dir ?? null;
+      let revoked = 0;
+      if (liveDir !== null) {
+        try {
+          revoked = await clearSessionGrantsDir(liveDir, {});
+        } catch {
+          revoked = 0;
+        }
+      }
+      clearGrantMemory();
+      await auditEvent(
+        env,
+        "READ FILE",
+        tunnelRoot ?? env["ACKIT_LOCAL_ROOT"] ?? "desktop",
+        revoked > 0 ? "revoked" : "revoke-empty",
+        `explicit multi-revoke: all live session grants cleared (${revoked})`,
+      );
+      await flushTunnelUi();
+      return { revoked };
     },
     stop: async () => {
       if (closed) return;
