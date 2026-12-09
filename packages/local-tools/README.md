@@ -28,7 +28,7 @@ Ported from the reviewed `chatgpt-local-mcp` revision
 ACKit differences: ACKit brand/state roots (`ACKit/local-tools`), `ACKIT_LOCAL_*`
 environment names (with `LOCAL_MCP_*` fallback for migration), no hosted
 transport/remote telemetry, no generic `ackit` CLI bridge (typed task/evidence/
-workflow transitions only via canonical core in `src/mcp/managed`), no browser
+workflow transitions only via canonical core in `src/mcp/managed.ts`), no browser
 download or native compile at install, provider-neutral approval wording.
 
 License: MIT. See `LICENSE` and `THIRD-PARTY-NOTICES.md`.
