@@ -624,13 +624,17 @@ export function createApprovalProtocolHandler(): (request: Request) => Promise<R
   };
 }
 
-/** First-run environment report (versions + data dir) for user-side diagnosis. */
+/**
+ * First-run environment report (versions + data dir) for user-side diagnosis.
+ * Pure reporter: opens no window, so it is intentionally NOT gated on the
+ * Node 24+ GUI floor (`checkNodeGuiSupported` stays on the real window
+ * paths only). Node 22 must be able to describe its own environment.
+ */
 export async function describeWebviewEnvironment(): Promise<{
   node: string;
   webview: string;
   dataDir: string;
 }> {
-  checkNodeGuiSupported();
   const { createRequire } = await import("node:module");
   const require = createRequire(import.meta.url);
   let webview = "unknown";

@@ -115,6 +115,15 @@ describe("webview approval view model (local HTML only, broker decides)", () => 
     expect(typeof env.dataDir).toBe("string");
   });
 
+  it("reports the environment without GUI support (Node 22 reporter contract)", async () => {
+    // The real window stays gated on Node 24+, but the reporter must work
+    // wherever the CLI runs — otherwise Node 22 cannot diagnose itself.
+    expect(() => checkNodeGuiSupported("22.14.0")).toThrow(/Node\.js 24 or newer/);
+    const env = await describeWebviewEnvironment();
+    expect(env.node).toBe(process.versions.node);
+    expect(typeof env.dataDir).toBe("string");
+  });
+
   it("builds a self-contained sample document for the no-window dump", () => {
     const html = buildDemoHtml(1700000000000);
     expect(html).toContain("Content-Security-Policy");

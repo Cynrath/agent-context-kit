@@ -240,3 +240,9 @@ Round-27 honesty correction 2026-12-04 (HEAD `511cdd8`, read-only review, no sou
 - Status honesty: AC-002/003/005/006/007 source-complete (suites/smokes/gates green per Round-24/25); AC-001/004/008 need real interactive user acceptance + platform matrix + push/exact-head CI. All 8 boxes stay `[ ]` until then — no false complete.
 
 Round-28 lifecycle 2026-12-04: status active -> blocked (canonical single-active release). Blocker = external user acceptance pending (AC-001/004/008 interactive GUI + hotkey-adapter decision + bulk push/CI auth per Round-09). Source-complete work preserved, no completion claimed. Frees slot for independent TASK-0142 without dependency.
+
+Round-29 note 2026-12-09 (no status change, still blocked): exact-head CI
+`verify {macos,ubuntu} node-22` failed in `describeWebviewEnvironment()`,
+which called the Node 24+ GUI gate although the reporter opens no window.
+Fixed under TASK-0151 (one-line gate removal + regression test, real window
+paths untouched); no GUI behavior change, no AC boxes touched here.

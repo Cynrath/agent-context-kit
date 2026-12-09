@@ -45,10 +45,21 @@ Fix the three common CI root causes blocking PR #47 (0fc2d9f): ACKIT003 scanner 
 
 ## Acceptance criteria
 
-- [ ] AC-001: `let apiKey: string | undefined = ...supplied...` no longer fires ACKIT003; `apiKey: "real-secret-123"` and `const apiKey: string = "real-secret-123"` still fire; prior TASK-0142/0143 cases preserved.
-- [ ] AC-002: `scripts/check-offline-egress.mjs` PASS locally with ADR-0042 narrow exception (src+dist tunnel-client only, guards verified); negative dynamic fetch still FAILs.
-- [ ] AC-003: `scripts/package-smoke.mjs` uses canonical realpath for both entries + closure containment; no escape accepted.
+- [x] AC-001: `let apiKey: string | undefined = ...supplied...` no longer fires ACKIT003; `apiKey: "real-secret-123"` and `const apiKey: string = "real-secret-123"` still fire; prior TASK-0142/0143 cases preserved.
+  Proof: local suites + `scan --ci` exit 0; real-CI `self-scan
+  (dogfood)` success on exact HEAD `a3cc68a`
+  ([job 148258627537](https://github.com/Cynrath/agent-context-kit/actions/runs/48291143186/job/148258627537)).
+- [x] AC-002: `scripts/check-offline-egress.mjs` PASS locally with ADR-0042 narrow exception (src+dist tunnel-client only, guards verified); negative dynamic fetch still FAILs.
+  Proof: local PASS (363 files) + contract 9/9; real-CI
+  `Offline-egress static gate` success in every observed verify job +
+  `Offline-egress extension audit` success
+  ([job 148258732522](https://github.com/Cynrath/agent-context-kit/actions/runs/48291143186/job/148258732522)).
+- [x] AC-003: `scripts/package-smoke.mjs` uses canonical realpath for both entries + closure containment; no escape accepted.
+  Proof: real-CI `package-smoke macos-latest` success
+  ([job 148258732752](https://github.com/Cynrath/agent-context-kit/actions/runs/48291143186/job/148258732752)) + ubuntu success; windows observed in-progress at report time.
 - [ ] AC-004: Full required test set PASS with counts recorded; no gate weakened.
+  (Local set green; full CI run conclusion pending — reported honestly,
+  not claimed.)
 
 ## Test steps
 

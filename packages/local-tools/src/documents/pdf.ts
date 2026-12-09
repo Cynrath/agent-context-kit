@@ -21,7 +21,15 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import fontkit from "@pdf-lib/fontkit";
 import { PDFDocument, type PDFFont, rgb } from "pdf-lib";
-import { equal, hash, invalid, type LocalCore, rel, uniqueStagePath } from "../policy/core.js";
+import {
+  equal,
+  hash,
+  invalid,
+  type LocalCore,
+  PolicyFault,
+  rel,
+  uniqueStagePath,
+} from "../policy/core.js";
 import { wrapText } from "./measure.js";
 
 const REMOTE_RE = /https?:\/\/|ftp:\/\/|www\.|\.js\b|javascript:/i;
@@ -69,6 +77,47 @@ async function loadFonts(doc: PDFDocument): Promise<{ regular: PDFFont; bold: PD
   const regular = await doc.embedFont(regularBytes);
   const bold = await doc.embedFont(boldBytes);
   return { regular, bold };
+}
+
+type CoverageFont = { hasGlyphForCodePoint(codePoint: number): boolean };
+
+let coverageFonts: { regular: CoverageFont; bold: CoverageFont } | null = null;
+
+/**
+ * Fail-closed glyph coverage (root cause of the `→`-as-NUL defect): the
+ * vendored Noto subset has no arrow glyphs (U+2190–U+2194 map to `.notdef`,
+ * whose ToUnicode entry decodes as U+0000). pdf-lib renders such characters
+ * silently, so without this gate a write succeeds and the read returns NUL.
+ * Every codepoint must exist in BOTH embedded faces (body + headings);
+ * otherwise creation is refused with `PDF_UNSUPPORTED_GLYPH` instead of
+ * producing a lossy file. Covered Unicode (Turkish, `•…«»€` etc.) is
+ * unaffected; extraction stays byte-faithful and never invents characters.
+ */
+async function assertPdfFontCoverage(texts: string[]): Promise<void> {
+  if (coverageFonts === null) {
+    const base = path.dirname(
+      fileURLToPath(new URL("../../assets/fonts/NotoSans-Regular.ttf", import.meta.url)),
+    );
+    const [regularBytes, boldBytes] = await Promise.all([
+      fs.readFile(path.join(base, "NotoSans-Regular.ttf")),
+      fs.readFile(path.join(base, "NotoSans-Bold.ttf")),
+    ]);
+    coverageFonts = {
+      regular: fontkit.create(Buffer.from(regularBytes)) as CoverageFont,
+      bold: fontkit.create(Buffer.from(boldBytes)) as CoverageFont,
+    };
+  }
+  for (const text of texts) {
+    for (const ch of text) {
+      const cp = ch.codePointAt(0) ?? 0;
+      if (
+        !coverageFonts.regular.hasGlyphForCodePoint(cp) ||
+        !coverageFonts.bold.hasGlyphForCodePoint(cp)
+      ) {
+        throw new PolicyFault("PDF_UNSUPPORTED_GLYPH");
+      }
+    }
+  }
 }
 
 type Block =
@@ -166,6 +215,7 @@ export async function createPdfGated(
     if (o.muted !== undefined) design.muted = (o.muted as string).replace(/^#/, "").toUpperCase();
     if (o.ink !== undefined) design.ink = (o.ink as string).replace(/^#/, "").toUpperCase();
   }
+  await assertPdfFontCoverage([...lines, design.title, design.author]);
   const before = await core.digest(p);
   if (before !== expectedSha256) invalid();
   const doc = await PDFDocument.create();

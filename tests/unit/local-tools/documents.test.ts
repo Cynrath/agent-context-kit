@@ -1,4 +1,4 @@
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { link, mkdir, mkdtemp, readFile, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -397,6 +397,31 @@ describe("ackit local-tools documents (isolated, fictional)", () => {
     ).rejects.toBeInstanceOf(PolicyFault);
     const st = await stat(abs);
     expect(st.size).toBe(meta.bytes);
+  });
+
+  it("refuses arrow glyphs the embedded font cannot render instead of writing NUL", async () => {
+    // Root cause: the vendored Noto subset maps U+2190–U+2194 to `.notdef`,
+    // whose ToUnicode entry extracts as U+0000. Creation must fail closed.
+    const core = await LocalCore.open(envFor(root, approval, state));
+    await expect(
+      createPdfGated(core, "examples/arrow.pdf", ["Step A → Step B"], null),
+    ).rejects.toThrow(/PDF_UNSUPPORTED_GLYPH/);
+    await expect(
+      createPdfGated(core, "examples/arrow.pdf", ["Step A → Step B"], null),
+    ).rejects.toBeInstanceOf(PolicyFault);
+    expect(existsSync(path.join(root, "examples/arrow.pdf"))).toBe(false);
+  });
+
+  it("round-trips covered symbols through extract without NUL", async () => {
+    const core = await LocalCore.open(envFor(root, approval, state));
+    const line = "Bullets • and ellipsis … and quotes «» and euro € 7";
+    const created = await createPdfGated(core, "examples/symbols.pdf", [line], null);
+    expect(created.pages).toBe(1);
+    const parsed = await extractPdfText(path.join(root, "examples/symbols.pdf"));
+    expect(parsed.text).toContain("•");
+    expect(parsed.text).toContain("…");
+    expect(parsed.text).toContain("«»");
+    expect(parsed.text).not.toContain("\0");
   });
 
   it("UTF-8 round-trip preserves originals and denies without broker", async () => {

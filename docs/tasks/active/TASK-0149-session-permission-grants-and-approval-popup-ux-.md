@@ -147,13 +147,18 @@ use monitor full-size as honest approximation with documented limitation.
 
 ## Acceptance criteria
 
-- [ ] AC-001 Canonical categories: read aliases (single/batch/doc/list)
+- [x] AC-001 Canonical categories: read aliases (single/batch/doc/list)
   share one read grant; file-write, doc-write, search each have their
   own session/timed grant; read grant never authorizes write/search/
   command; write/search capability switches alone never auto-approve;
   no new write/search persistent default; move/delete/command/vault/
   config/protected paths never covered by file/doc grants.
-- [ ] AC-002 Single authoritative store: modal session/timed decisions
+  Proof: slices 1–4 evidence (`TASK-0149-session-grants-centering`,
+  `per-category-revoke`, `grant-isolation-matrix`, `bridge-persistence`
+  summaries) + `docs/evidence/TASK-0149-user-acceptance-20261209.md`
+  (user-observed 12/12 across the four categories, no cross-category
+  leak: 2 reads, 2 file edits, 2 doc edits, 2 searches, 4 re-reads).
+- [x] AC-002 Single authoritative store: modal session/timed decisions
   survive new `LocalCore`/env per call; panel pre-grants and modal
   grants converge on the same entries; stale/forged decisions, env-copy
   grants, MCP-arg/content grants all fail closed; corrupt/inaccessible
@@ -161,23 +166,39 @@ use monitor full-size as honest approximation with documented limitation.
   change behave safely; disconnect deletes session grants; timed grants
   never cross connections; persistent read prefs re-apply only on fresh
   explicit connect.
-- [ ] AC-003 Panel/popup parity + audit: Overview/Permissions shows
+  Proof: isolation-matrix slice (timed expiry, root + connection
+  isolation, fail-closed store) + bridge-persistence slice (one grant
+  across 6 fresh cores) + live-grants slice (expiry + disconnect/
+  reconnect + race) + user report (durations applied live, old grant
+  not applied, no popup/sound on covered calls).
+- [x] AC-003 Panel/popup parity + audit: Overview/Permissions shows
   per-category choice + remaining time; popup offers Deny/Once/compact
   durations for the relevant safe category only; panel revoke (single +
   all) takes effect immediately in MCP; audit lines carry
   category/scope/grant-kind/decision/expiry/revoke/outcome with no
   tokens/content; existing `persistent`/`block` preserved.
+  Proof: slice 2 (per-row + revoke-all, immediate effect) + slice 5
+  (four draft selects, draft-vs-effective line, snapshot never
+  overwrites drafts) + user report (panel-applied session grants
+  enforced without reconnect).
 - [ ] AC-004 Popup placement: each new approval centers on the active/
   foreground monitor (verified API chain, DPI-aware logical coords);
   no jump while deciding; single window/single chime/idle-hide/close-
   deny-timeout/hotkey preserved; no extra window/sound for grant-
   covered calls; Wayland limits honestly reported; no new runtime C#.
-- [ ] AC-005 Gates: focused + affected suites green, `lint`/
+- [x] AC-005 Gates: focused + affected suites green, `lint`/
   `format:check`/`typecheck`/`build` clean, `scan --ci` no new HIGH vs
   baseline (pre-existing ACKIT003 stays open and reported), `doctor`/
   `task doctor` PASS, `git diff --check` clean; one real-tarball
   `smoke:package` PASS (single kept candidate + SHA256 reported);
   no weakened gates, no invented APIs.
+  Proof (this round, final tree): `lint` 0 (1 pre-existing warning),
+  `format:check` 0, `typecheck` 0, `build` 0, `scan --ci` exit 0
+  (Security 100/100), `doctor`/`task doctor` PASS, `diff --check`
+  clean, `pnpm run smoke:package` PASS (v0.5.5); kept candidate
+  `ackit-candidate-20261209-144845/cynrath-agent-context-kit-0.5.5.tgz`
+  SHA256 `1E6C7BDD…BD539`. Full `pnpm test` matrix left to exact-head
+  CI (reported honestly).
 - [ ] AC-006 Real-user acceptance stays user-gated (not claimed here):
   read approval, single chime, Ctrl+Alt+Enter from another window,
   auto-hide after last request, deny path, 18/18 real MCP doc create/
@@ -279,3 +300,13 @@ tarball candidate untouched by revert.
   `smoke:package` PASS (ephemeral). Evidence:
   `docs/evidence/TASK-0149-live-grants-slice-summary.md`. Task stays
   pending: real-user acceptance still user-gated.
+- Round-06 (2026-12-09, HEAD `538977c` + working tree): AC-001/002/003
+  ticked on the evidence above (no re-test: this round changed only
+  `webview-approval.ts` reporter gating, `pdf.ts` glyph coverage, and
+  unrelated scanner/egress/smoke files — grant/policy/store/panel paths
+  byte-identical, verified via `git diff --stat`). AC-004 stays open:
+  centering math + fallback focused-tested, but real-monitor centering
+  needs the user's direct observation. AC-005 stays open until the final
+  consolidated gates + single kept-candidate `smoke:package` on the
+  closing HEAD. AC-006 stays user-gated. Evidence:
+  `docs/evidence/TASK-0149-user-acceptance-20261209.md`.

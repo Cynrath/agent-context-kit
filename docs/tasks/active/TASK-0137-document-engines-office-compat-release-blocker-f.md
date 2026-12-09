@@ -411,3 +411,23 @@ the owner's cleanup commit; no local push was made by this session):
     `lifecycle.test.ts` resident-restart case that flaked on CI
     (`windows/node-22`) passes locally — timing-sensitive, not a
     deterministic regression from this round's document-only diff.
+  - Round-06 PDF arrow-NUL root-cause fix 2026-12-09 (HEAD `538977c` +
+    working tree): reproduced `A → B` → `A \0 B` with the repo pipeline
+    (pdf-lib + vendored Noto + unpdf). Root cause: the vendored Noto
+    subset has no U+2190–U+2194 glyphs (`glyphForCodePoint` → `.notdef`,
+    ToUnicode maps CID 0000 → U+0000); the gap is font-coverage, not
+    extraction. Fix: `createPdfGated` now asserts every codepoint exists
+    in BOTH embedded faces via fontkit `hasGlyphForCodePoint` and throws
+    `PDF_UNSUPPORTED_GLYPH` instead of writing a lossy file. Turkish
+    (`ÇĞİÖŞÜ çğıöşü İ ı`), `•…«»€` and all previously covered symbols
+    unaffected; extraction stays byte-faithful; no font swap (no byte
+    churn, no license risk). Regression tests (+2):
+    arrow refusal (`PDF_UNSUPPORTED_GLYPH`, no file left behind) +
+    covered-symbol round-trip with zero NUL.
+    `documents.test.ts` 14/14 PASS (was 12). User's `overview.pdf`
+    re-confirmed read-only from an isolated copy: 4 NULs exactly at the
+    old `→` positions (`Görev → Uygulama → Kanıt → Doğrulama → Karar`),
+    Turkish otherwise intact — pre-existing file, not rewritten.
+    Boxes stay `[ ]`: Office GUI opens + visual sign-off remain
+    user-gated (no MS Office/LibreOffice/PDF viewer on this host —
+    verified, not assumed).

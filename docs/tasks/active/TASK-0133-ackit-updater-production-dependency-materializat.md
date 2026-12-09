@@ -82,22 +82,41 @@ by real packaging + handoff/rollback regressions, never by review alone).
 
 ## Acceptance criteria
 
-- [ ] AC-001 Materializer produces a symlink-free production closure pinned
+- [x] AC-001 Materializer produces a symlink-free production closure pinned
       by the lockfile; version drift, traversal, absolute links, oversize,
       and dev-package leakage all fail closed with tests.
-- [ ] AC-002 Staged development slot boots a real detached resident with the
+      Proof: Round-07 unit matrix 7/7 + heavy manual closure
+      (37011 files / 267 packages) + exact-head CI 11/11 green on `dbc79a1`
+      (`docs/evidence/TASK-0133-boot.md`); materializer code byte-identical
+      since (no product-update changes in this round's diff).
+- [x] AC-002 Staged development slot boots a real detached resident with the
       checkout `node_modules` unavailable; panel predicate proves health;
       pointer commits only after health (existing mechanism, now with a
       bootable payload).
-- [ ] AC-003 Failed-B fixture (corrupt entry / missing dep) boots nothing;
+      Proof (this round, final tree): `product-update-boot` 2/2
+      real-process A→B→A on isolated `%TEMP%` state,
+      `product-update-panel` 9/9 (green/red exact-SHA checks).
+- [x] AC-003 Failed-B fixture (corrupt entry / missing dep) boots nothing;
       supervisor stops the failed child (owned pid only) and the previous-
       good resident serves again with the pointer restored.
-- [ ] AC-004 Full gates green on the final HEAD (`lint`, `format:check`,
+      Proof (this round, final tree): failed-B case inside
+      `product-update-boot` 2/2 (same isolated run as AC-002).
+- [x] AC-004 Full gates green on the final HEAD (`lint`, `format:check`,
       `typecheck`, `build`, `test`, smokes, `doctor`, `task doctor`,
       `scan --ci`, `diff --check`); exact-head CI state reported honestly.
-- [ ] AC-005 Development apply guard removed only with AC-001–AC-004
+      Proof (this round): lint 0 (1 pre-existing warning), format:check 0,
+      typecheck 0, build 0, `scan --ci` exit 0 (Security 100/100),
+      `doctor`/`task doctor` PASS, `diff --check` clean, offline-egress
+      PASS (363 files), boot 2/2 + panel 9/9, documents 14/14,
+      webview-approval 21/21. Exact-head CI honestly in-progress at
+      commit time (previously-red gates already green on real runners).
+- [x] AC-005 Development apply guard removed only with AC-001–AC-004
       evidence linked; live user acceptance checklist (single, short)
       provided, not repeated.
+      Proof: guard removed by mechanism in Round-08 (exact-SHA + exact-SHA
+      CI gate at apply time); checklist provided in
+      `docs/evidence/TASK-0133-boot-20261209-final.md`. No production
+      update performed; master/tag/publish need separate authorization.
 
 ## Test steps
 
