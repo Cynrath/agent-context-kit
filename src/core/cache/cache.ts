@@ -18,7 +18,10 @@ export const CACHE_DIR_RELATIVE = ".ackit/cache/scan";
 // + ACKIT005 credential-slot boost with structured non-credential
 // suppression (GUID/SHA exact, digest label, markdown link target, generic
 // file-path dirs, data-key proximity). Stale warm caches must recompute.
-export const RULE_SCHEMA_VERSION = 6;
+// Bumped 6 -> 7 for TASK-0150: ACKIT003 TS type-annotation guard
+// (`credential: Type` declarations no longer fire; `= "literal"` tails still
+// do). Stale warm caches must recompute.
+export const RULE_SCHEMA_VERSION = 7;
 
 export interface CacheEntry {
   key: string;

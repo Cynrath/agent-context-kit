@@ -318,6 +318,27 @@ async function main() {
 
       const fetchV = getFetchViolations(content);
       for (const v of fetchV) {
+        // ADR-0042: explicit user-initiated tunnel-client install only.
+        // Narrow exception by exact path (source + compiled parity), exact
+        // `fetch(current,` shape with manual redirect, and required guard
+        // presence. General dynamic fetch stays refused; missing guards fail.
+        if (
+          (rel === "packages/desktop/src/tunnel-client.ts" ||
+            rel === "packages/desktop/dist/tunnel-client.js") &&
+          v.message.startsWith("fetch dynamic variable refused") &&
+          v.snippet.includes("fetch(current,")
+        ) {
+          const guards = [
+            "assertAllowlisted",
+            "isAllowedDownloadResult",
+            'redirect: "manual"',
+            "allowlistedBaseUrl",
+            "maxArchiveBytes",
+          ];
+          if (guards.every((g) => content.includes(g))) {
+            continue;
+          }
+        }
         overallViolations.push({
           file: rel,
           line: v.line,

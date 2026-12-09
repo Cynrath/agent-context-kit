@@ -190,3 +190,24 @@ describe("TASK-0143 acceptance matrix ACKIT005 (synthetic only)", () => {
     expect(activeCount(result, "ACKIT005", "client.ts")).toBe(0);
   });
 });
+
+describe("TASK-0150 ACKIT003 TS type-annotation guard (synthetic only)", () => {
+  it("stays silent on TS type/union declarations, fires on real literals", async () => {
+    const result = await scanCaseFiles({
+      "decl.ts": "let apiKey: string | undefined =\n",
+      "iface.ts": "apiKey?: string;\n",
+      "plain.ts": "apiKey: string\n",
+      "typed-lit.ts": 'const apiKey: string = "quoted-value-abc123";\n',
+      "bare-lit.ts": 'apiKey: "quoted-value-abc123"\n',
+      "yaml.yaml": "api_key: unquoted-yaml-value-9\n",
+      "obj.js": 'connect({ apiKey: "quoted-value-abc123" })\n',
+    });
+    expect(activeCount(result, "ACKIT003", "decl.ts")).toBe(0);
+    expect(activeCount(result, "ACKIT003", "iface.ts")).toBe(0);
+    expect(activeCount(result, "ACKIT003", "plain.ts")).toBe(0);
+    expect(activeOnLine(result, "ACKIT003", "typed-lit.ts", 1)).toBeGreaterThan(0);
+    expect(activeOnLine(result, "ACKIT003", "bare-lit.ts", 1)).toBeGreaterThan(0);
+    expect(activeOnLine(result, "ACKIT003", "yaml.yaml", 1)).toBeGreaterThan(0);
+    expect(activeOnLine(result, "ACKIT003", "obj.js", 1)).toBeGreaterThan(0);
+  });
+});

@@ -9,6 +9,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -415,11 +416,20 @@ await import("node:child_process").then(async ({ spawn }) => {
   if (typeof resolvedEntry !== "string" || !existsSync(resolvedEntry)) {
     throw new Error("installed defaultMcpEntry() did not resolve to an existing file");
   }
-  if (path.resolve(resolvedEntry) !== path.resolve(mcpEntry)) {
-    throw new Error(`installed MCP entry mismatch: ${resolvedEntry} != ${mcpEntry}`);
+  // TASK-0150: macOS `/var` is a symlink to `/private/var`; path.resolve
+  // does not resolve it, so compare canonical realpaths. Containment in the
+  // installed closure is still enforced; escapes and repo fallbacks fail.
+  const canonicalResolved = realpathSync(resolvedEntry);
+  const canonicalExpected = realpathSync(mcpEntry);
+  const canonicalPkg = realpathSync(pkgDir);
+  if (canonicalResolved !== canonicalExpected) {
+    throw new Error(`installed MCP entry mismatch: ${canonicalResolved} != ${canonicalExpected}`);
   }
-  if (!resolvedEntry.includes(`${path.sep}dist${path.sep}mcp${path.sep}stdio.js`)) {
-    throw new Error(`installed MCP entry is not the installed layout: ${resolvedEntry}`);
+  if (!canonicalResolved.startsWith(canonicalPkg + path.sep)) {
+    throw new Error(`installed MCP entry escapes installed closure: ${canonicalResolved}`);
+  }
+  if (!canonicalResolved.includes(`${path.sep}dist${path.sep}mcp${path.sep}stdio.js`)) {
+    throw new Error(`installed MCP entry is not the installed layout: ${canonicalResolved}`);
   }
 }
 

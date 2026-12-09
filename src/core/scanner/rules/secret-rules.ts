@@ -119,9 +119,53 @@ const INDEX_EXPR = /^[\w$.]+\[[^\s"'#]*\][;,]?$/;
 
 const BARE_CODE_WORD = /^[A-Za-z_$][\w$]*[;,]?$/;
 
+// TASK-0150: TypeScript type annotations are declarations, not secret
+// assignments. `let apiKey: string | undefined = ...` must not fire on the
+// `: string` fragment, while `apiKey: "..."` and
+// `const apiKey: string = "..."` must still fire on the quoted literal.
+// The set stays narrow (type keywords only); general `apiKey`, `string`,
+// lifecycle/test ignores are forbidden.
+const TS_TYPE_KEYWORDS = new Set([
+  "string",
+  "number",
+  "boolean",
+  "bigint",
+  "symbol",
+  "object",
+  "unknown",
+  "any",
+  "void",
+  "undefined",
+  "null",
+  "never",
+  "integer",
+  "float",
+  "double",
+  "decimal",
+  "date",
+  "buffer",
+  "record",
+  "array",
+]);
+
 function stripTrailing(value: string): string {
   return value.replace(/[;,)]+$/, "");
 }
+
+function isTypeAnnotationValue(rawValue: string): boolean {
+  const cleaned = stripTrailing(rawValue.trim())
+    .replace(/\?$/, "")
+    .replace(/\[\]$/, "")
+    .toLowerCase();
+  return TS_TYPE_KEYWORDS.has(cleaned);
+}
+
+function separatorOf(matchText: string): string {
+  const found = /[:=]/.exec(matchText);
+  return found?.[0] ?? "";
+}
+
+const TYPED_TAIL_LITERAL = /=\s*("((?:[^"\\]|\\.){6,})"|'((?:[^'\\]|\\.){6,})'|([^\s"'#;]{6,}))/;
 
 function isCodeReference(rawValue: string, rawKey: string): boolean {
   const value = stripTrailing(rawValue.trim());
@@ -158,6 +202,46 @@ export const ackit003GenericCredentialAssignment: ScanRule = {
       // so an early nonliteral no longer masks a later true positive.
       for (const match of view.text.matchAll(GENERIC_ASSIGNMENT_GLOBAL)) {
         if (match.index === undefined) continue;
+        // TASK-0150: a `credential: Type` fragment is a TS declaration, not
+        // an assignment. Skip it, but still judge a `= <literal>` tail on the
+        // same line (e.g. a typed const with a quoted value stays a finding).
+        if (
+          match[3] === undefined &&
+          match[4] === undefined &&
+          separatorOf(match[0] ?? "") === ":" &&
+          isTypeAnnotationValue(match[5] ?? "")
+        ) {
+          const tailStart = (match.index ?? 0) + (match[0]?.length ?? 0);
+          const tail = view.text.slice(tailStart);
+          const tailMatch = TYPED_TAIL_LITERAL.exec(tail);
+          if (tailMatch !== null && tailMatch.index !== undefined) {
+            const quoted = tailMatch[2] ?? tailMatch[3] ?? tailMatch[4] ?? "";
+            if (tailMatch[2] !== undefined || tailMatch[3] !== undefined) {
+              drafts.push({
+                ruleId: this.id,
+                severity: this.severity,
+                category: this.category,
+                message: "credential-like assignment with literal value",
+                offset: view.offset + tailStart + tailMatch.index,
+                rawEvidence: `${match[1] ?? "key"}=${quoted}`,
+                remediation: this.remediation,
+                documentationKey: this.documentationKey,
+              });
+            } else if (!isCodeReference(quoted, match[1] ?? "")) {
+              drafts.push({
+                ruleId: this.id,
+                severity: this.severity,
+                category: this.category,
+                message: "credential-like assignment with literal value",
+                offset: view.offset + tailStart + tailMatch.index,
+                rawEvidence: `${match[1] ?? "key"}=${quoted}`,
+                remediation: this.remediation,
+                documentationKey: this.documentationKey,
+              });
+            }
+          }
+          continue;
+        }
         // Quoted values (groups 3/4) are true literals and always fire,
         // including spaces/escapes inside the quotes. Unquoted values
         // (group 5) fire unless structurally code (see isCodeReference).
