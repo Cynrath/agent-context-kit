@@ -247,3 +247,10 @@ user client/profile/vault/state auto-delete or overwrite.
   unreadable split, key-by-env verify + mismatch guard; panel import armed
   only on success path. Final: `tunnel-client` 33/33, panel-chatgpt 6/6,
   gates green, smoke PASS.
+- Round 9 (v0.6.0 branch, `feat/v0.6.0-finalization`): §6 development-resolver
+  branch check — old `feat/unified-local-toolkit` is deleted but the resolver
+  carries no stale binding: product source has zero references, default state
+  is `stable`/`""`, explicit branch+SHA+origin+green-CI required, missing
+  branch degrades to explained `development-branch-not-found` NO-GO.
+  Evidence: `docs/evidence/TASK-0148-development-resolver-branch-check.md`.
+  No code change required by this check.
