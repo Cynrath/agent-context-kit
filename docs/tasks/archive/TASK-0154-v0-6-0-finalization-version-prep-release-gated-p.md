@@ -1,11 +1,11 @@
 ---
 id: "TASK-0154"
 title: "v0.6.0 finalization - version prep release-gated publication readiness"
-status: active
+status: completed
 schemaVersion: 2
 dependencies: []
 createdAt: "2026-12-09"
-completedAt: null
+completedAt: 2026-12-09
 ---
 
 ## Purpose
