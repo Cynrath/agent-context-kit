@@ -4,7 +4,17 @@ All notable changes to ACKit (`@cynrath/agent-context-kit`) are documented in th
 
 This project follows Semantic Versioning.
 
-## [Unreleased]
+## [0.6.0]
+
+### Added
+- Typed secure file/folder deletion in the managed MCP profile:
+  `ackit_fs_delete` plus the connected `delete_path` alias. Single file or
+  empty directory by default; non-empty directories only with explicit
+  recursive intent, bounded traversal, per-operation dangerous-operation
+  approval, symlink/junction/escape refusal, TOCTOU re-verification, and
+  honest partial-failure reporting with redacted audit. Timed/session
+  file-write grants never authorize deletion; deletion is irreversible and
+  never grant-covered.
 
 ### Changed
 - Desktop approval UI is now the cross-platform WebView window by default

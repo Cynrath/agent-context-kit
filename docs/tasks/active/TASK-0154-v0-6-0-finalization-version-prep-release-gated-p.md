@@ -1,7 +1,7 @@
 ---
 id: "TASK-0154"
 title: "v0.6.0 finalization - version prep release-gated publication readiness"
-status: pending
+status: active
 schemaVersion: 2
 dependencies: []
 createdAt: "2026-12-09"
@@ -49,8 +49,23 @@ Prepare v0.6.0 source-checkout readiness (version parity, docs/changelog, releas
 
 ## Acceptance criteria
 
-- [ ] AC-001 0.6.0 absence verified read-only on npm/Marketplace/GitHub; failures not counted as absence.
-- [ ] AC-002 Parity script PASS; root/VSIX/inner manifests, README, CHANGELOG, docs metadata consistent; historical untouched.
+- [x] AC-001 0.6.0 absence verified read-only on npm/Marketplace/GitHub; failures not counted as absence.
+  Proof (2026-12-09): npm `versions` latest `0.5.5`, no `0.6.0`; `gh release
+  list` latest `v0.5.5`, no `v0.6.0`; Marketplace extensionquery
+  (`Cynrath.ackit-vscode`, flags 719) latest `0.5.5` dated 17.11.2026.
+  First Marketplace call failed HTTP 400 (bad shape) — counted as failure,
+  retried with correct flags; absence concluded only from the successful
+  query.
+- [x] AC-002 Parity script PASS; root/VSIX/inner manifests, README, CHANGELOG, docs metadata consistent; historical untouched.
+  Proof: 4 manifests bumped 0.5.5 → 0.6.0 (root, vscode, desktop,
+  local-tools; lockfile has no project version, untouched); root
+  CHANGELOG `## [Unreleased]` → `## [0.6.0]` + deletion-tools Added entry
+  (prior Unreleased body preserved verbatim); VS Code CHANGELOG new top
+  `## [0.6.0]` (coupling-only, truthful); VS Code README Version header +
+  source-build copy → 0.6.0. Install pins/docs stable claims stay 0.5.5
+  per contract (parity would fail otherwise). `check-version-parity.mjs`
+  PASS (source 0.6.0, stable 0.5.5, 14 files clean, extension coupled).
+  Rebuilt dist reports `0.6.0`; `smoke:cli` PASS.
 - [ ] AC-003 Release-gated publication prep only; no external writes; no tag/publish/release performed.
 - [ ] AC-004 Docs state real features/limits/install/permissions correctly.
 
