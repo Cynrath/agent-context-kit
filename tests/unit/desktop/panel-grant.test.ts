@@ -22,6 +22,7 @@ class FakeEl {
   attributes: Record<string, string> = {};
   parent: FakeEl | null = null;
   tag: string;
+  type = "";
   classList = { toggle: () => {}, add: () => {}, remove: () => {}, contains: () => false };
 
   constructor(tag = "div") {
@@ -59,19 +60,73 @@ class FakeEl {
     if (node.parent === this) node.parent = null;
   }
 
+  replaceChildren(...nodes: FakeEl[]): void {
+    for (const c of this.children) c.parent = null;
+    this.children = [];
+    this.append(...nodes);
+  }
+
   click(): void {
     for (const fn of this.listeners["click"] ?? []) fn();
   }
 }
 
-type PanelHook = {
-  statusView: (current: Record<string, unknown>) => void;
-};
+function baseState(): Record<string, unknown> {
+  return {
+    language: "en",
+    languageSetting: "en",
+    theme: "system",
+    timeFormat: "system",
+    ui: { strings: {}, languages: { en: "English" } },
+    productVersion: "0.5.5",
+    workspaces: ["/fixture/ws"],
+    startDir: "/fixture/ws",
+    startDirValid: true,
+    rules: [],
+    categories: { read: "ask", write: "ask", network: "ask", danger: "deny", other: "ask" },
+    unknownDecision: "ask",
+    externalApproval: true,
+    tunnelProfile: null,
+    tunnelProfileValid: false,
+    chatgpt: null,
+    running: true,
+    ready: true,
+    transport: "stopped",
+    pending: 0,
+    statusMessage: "",
+    credentialStored: false,
+    readGrantUntil: null,
+    readGrantSession: false,
+    fileGrantUntil: null,
+    fileGrantSession: false,
+    docGrantUntil: null,
+    docGrantSession: false,
+    searchGrantUntil: null,
+    searchGrantSession: false,
+    approvals: [],
+    productUpdate: null,
+  };
+}
 
-function loadPanelInSandbox(opts: {
+function basePolicy() {
+  return {
+    version: 1,
+    global: {
+      read: { decision: "ask" },
+      "file-write": { decision: "ask" },
+      "doc-write": { decision: "ask" },
+      search: { decision: "ask" },
+    },
+    overrides: {},
+  };
+}
+
+function loadPanel(opts: {
   confirm?: (message: string) => boolean;
   onRequest?: (body: Record<string, unknown>) => void;
-}): { hook: PanelHook; byId: Map<string, FakeEl>; confirms: string[] } {
+  policy?: unknown;
+  connected?: boolean;
+}) {
   const source = readPanel("panel.js");
   const byId = new Map<string, FakeEl>();
   const getOrCreate = (id: string): FakeEl => {
@@ -84,24 +139,7 @@ function loadPanelInSandbox(opts: {
   };
   const confirms: string[] = [];
   const bodies: Record<string, unknown>[] = [];
-  for (const id of [
-    "toast-region",
-    "connect",
-    "disconnect",
-    "read-grant",
-    "read-grant-status",
-    "session-grants",
-    "revoke-all-grants",
-    "runtime-credential",
-    "remember",
-    "profile",
-    "tunnel-root",
-    "tunnel-cwd",
-    "enable-write",
-    "enable-search",
-  ]) {
-    getOrCreate(id);
-  }
+  let serverPolicy = JSON.parse(JSON.stringify(opts.policy ?? basePolicy()));
   const sandbox: Record<string, unknown> = {
     document: {
       getElementById: (id: string) => getOrCreate(id),
@@ -109,191 +147,118 @@ function loadPanelInSandbox(opts: {
       querySelectorAll: () => [],
       addEventListener: () => {},
       hidden: false,
+      documentElement: { lang: "", dataset: {} as Record<string, string> },
+      body: { dataset: {} },
     },
     window: {
       confirm: (message: string) => {
-        confirms.push(message);
-        return opts.confirm?.(message) ?? true;
+        confirms.push(String(message));
+        return opts.confirm?.(String(message)) ?? true;
       },
     },
-    sessionStorage: { getItem: () => null, setItem: () => {} },
+    sessionStorage: {
+      getItem: (k: string) => (k === "ackit-panel-session" ? "test-session" : null),
+      setItem: () => {},
+    },
     location: { hash: "" },
     history: { replaceState: () => {} },
-    fetch: (_url: unknown, init: { body?: string }) => {
-      const body = JSON.parse(String(init.body ?? "{}")) as Record<string, unknown>;
-      bodies.push(body);
-      opts.onRequest?.(body);
-      return Promise.resolve({ ok: true, json: async () => ({ ok: true }) });
+    fetch: (url: unknown, init?: { body?: string; method?: string }) => {
+      const u = String(url);
+      if (u.includes("/api/action")) {
+        const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+        bodies.push(body);
+        if (body["op"] === "get-permission-policy") {
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({
+              ok: true,
+              policy: serverPolicy,
+              connected: opts.connected ?? false,
+              liveRoot: null,
+            }),
+          });
+        }
+        if (body["op"] === "set-permission-policy") {
+          serverPolicy = JSON.parse(JSON.stringify((body as Record<string, unknown>)["policy"]));
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({ ok: true, activated: 0, failed: 0 }),
+          });
+        }
+        opts.onRequest?.(body);
+        return Promise.resolve({ ok: true, json: async () => ({ ok: true }) });
+      }
+      if (u.includes("/api/session")) {
+        return Promise.resolve({ ok: true, json: async () => ({ session: "test-session" }) });
+      }
+      return Promise.resolve({ ok: true, json: async () => baseState() });
     },
-    setTimeout: ((_fn: () => void) => 0) as unknown as typeof setTimeout,
+    setTimeout: (() => 0) as unknown as typeof setTimeout,
     clearTimeout: (() => {}) as unknown as typeof clearTimeout,
     setInterval: (() => 0) as unknown as typeof setInterval,
     clearInterval: (() => {}) as unknown as typeof clearInterval,
     crypto: { randomUUID: () => "test-uuid" },
+    navigator: { language: "en-US" },
   };
   sandbox["globalThis"] = sandbox;
   const ctx = vm.createContext(sandbox);
   vm.runInContext(source, ctx, { filename: "panel.js" });
-  const toastHook = (sandbox as Record<string, unknown>)["__ackitPanelToast"] as {
-    statusView: PanelHook["statusView"];
+  const hook = (sandbox as Record<string, unknown>)["__ackitPanelToast"] as {
+    statusView: (current: Record<string, unknown>) => void;
   };
-  if (!toastHook?.statusView) throw new Error("panel status hook missing");
-  return {
-    hook: { statusView: toastHook.statusView },
-    byId,
-    confirms,
+  if (!hook?.statusView) throw new Error("panel status hook missing");
+  const policy = (sandbox as Record<string, unknown>)["__ackitPolicy"] as {
+    fetchPolicy: () => Promise<unknown>;
   };
+  if (!policy?.fetchPolicy) throw new Error("policy hook missing");
+  const flush = () => new Promise((r) => setImmediate(r));
+  return { hook, policy, byId, confirms, bodies, flush };
 }
 
-describe("connect read-grant duration (TASK-0135 Phase 2a)", () => {
-  it("offers off/30m/session/15m/1h/24h in the connect form", () => {
-    const html = readPanel("index.html");
-    expect(html).toContain('id="read-grant"');
-    for (const value of ["off", "30m", "session", "15m", "1h", "24h"]) {
-      expect(html).toContain(`value="${value}"`);
-    }
-    expect(html).not.toContain("auto-approve-read");
-    const js = readPanel("panel.js");
-    expect(js).toContain("readGrant,");
-    expect(js).not.toContain("autoApproveRead,");
-  });
-
-  it("shows the session grant distinctly from the timed grant", () => {
-    const { hook, byId } = loadPanelInSandbox({});
-    const base = {
-      transport: "running",
-      running: true,
-      ready: true,
-      pending: 0,
-      statusMessage: "",
-    };
-    // Session grant: no timestamp, visible with its own label.
-    hook.statusView({ ...base, readGrantUntil: null, readGrantSession: true });
-    const sessionEl = byId.get("read-grant-status") as FakeEl;
-    expect(sessionEl.hidden).toBe(false);
-    expect(sessionEl.textContent).toContain("Session grant active");
-    expect(sessionEl.textContent).toContain("Disconnect to revoke");
-    // Timed grant: countdown label.
-    hook.statusView({
-      ...base,
-      readGrantUntil: Date.now() + 60_000,
-      readGrantSession: false,
-    });
-    const timedEl = byId.get("read-grant-status") as FakeEl;
-    expect(timedEl.hidden).toBe(false);
-    expect(timedEl.textContent).toContain("Read grant active until");
-    // No grant: hidden and empty.
-    hook.statusView({ ...base, readGrantUntil: null, readGrantSession: false });
-    expect(timedEl.hidden).toBe(true);
-    expect(timedEl.textContent).toBe("");
-    // Expired timestamp counts as no grant.
-    hook.statusView({
-      ...base,
-      readGrantUntil: Date.now() - 1000,
-      readGrantSession: false,
-    });
-    expect(timedEl.hidden).toBe(true);
-  });
-
-  it("sends the selected duration with an explicit confirm and resets", async () => {
-    const seen: Record<string, unknown>[] = [];
-    const { byId, confirms } = loadPanelInSandbox({
-      onRequest: (body) => {
-        seen.push(body);
+describe("connect without grant drafts (TASK-0152)", () => {
+  it("connects with no grant payload and no re-confirmation", async () => {
+    const confirms: string[] = [];
+    const bodies: Record<string, unknown>[] = [];
+    const { byId, flush } = loadPanel({
+      confirm: (m) => {
+        confirms.push(m);
+        return true;
+      },
+      onRequest: (b) => {
+        bodies.push(b);
       },
     });
-    (byId.get("read-grant") as FakeEl).value = "1h";
+    await flush();
     (byId.get("connect") as FakeEl).click();
-    await new Promise((r) => setImmediate(r));
-    const connect = seen.find((b) => b["op"] === "connect") as Record<string, unknown> | undefined;
-    expect(connect?.["readGrant"]).toBe("1h");
-    expect(confirms.length).toBeGreaterThan(0);
-    expect((byId.get("read-grant") as FakeEl).value).toBe("off");
-    // "off" sends no confirm.
-    confirms.length = 0;
-    (byId.get("read-grant") as FakeEl).value = "off";
-    (byId.get("connect") as FakeEl).click();
-    await new Promise((r) => setImmediate(r));
-    const offs = seen.filter((b) => b["op"] === "connect");
-    expect(offs.at(-1)?.["readGrant"]).toBe("off");
+    await flush();
+    await flush();
+    const connects = bodies.filter((b) => b["op"] === "connect");
+    expect(connects).toHaveLength(1);
+    expect(connects[0]).not.toHaveProperty("readGrant");
+    // No grant confirm was shown for the connect itself.
     expect(confirms).toHaveLength(0);
   });
 
-  it("cancels the connect when the confirm is declined", async () => {
-    const fresh: Record<string, unknown>[] = [];
-    const { byId } = loadPanelInSandbox({
-      confirm: () => false,
-      onRequest: (body) => {
-        fresh.push(body);
-      },
-    });
-    (byId.get("read-grant") as FakeEl).value = "session";
-    (byId.get("connect") as FakeEl).click();
-    await new Promise((r) => setImmediate(r));
-    expect(fresh.filter((b) => b["op"] === "connect")).toHaveLength(0);
-    // The declined choice is kept so the user can adjust it.
-    expect((byId.get("read-grant") as FakeEl).value).toBe("session");
+  it("overview shows the read-only summary instead of editable selects", () => {
+    const html = readPanel("index.html");
+    expect(html).toContain('id="ov-permissions"');
+    expect(html).toContain('id="manage-permissions"');
+    for (const id of ["read-grant", "file-grant", "doc-grant", "search-grant"]) {
+      expect(html).not.toContain(`id="${id}"`);
+    }
   });
 
-  it("renders per-category live grants with remaining time and per-category revoke", async () => {
-    const seen: Record<string, unknown>[] = [];
-    const { hook, byId } = loadPanelInSandbox({
-      onRequest: (body) => {
-        seen.push(body);
-      },
-    });
-    const base = {
+  it("renders the effective summary with live and pending states", async () => {
+    const { hook, policy, byId, flush } = loadPanel({});
+    await flush();
+    await policy.fetchPolicy();
+    hook.statusView({
+      ...baseState(),
       transport: "running",
-      running: true,
-      ready: true,
-      pending: 0,
-      statusMessage: "",
-    };
-    const now = Date.now();
-    hook.statusView({
-      ...base,
-      readGrantUntil: null,
-      readGrantSession: false,
-      fileGrantUntil: now + 60_000,
-      fileGrantSession: false,
-      docGrantUntil: null,
-      docGrantSession: true,
-      searchGrantUntil: null,
-      searchGrantSession: false,
-    });
-    const box = byId.get("session-grants") as FakeEl;
-    // File timed + doc session visible; read/search hidden.
-    expect(box.children.length).toBe(2);
-    const labels = box.children.map((c) => (c.children[0]?.textContent ?? "").toLowerCase());
-    expect(labels.some((t) => t.includes("write") || t.includes("dosya"))).toBe(true);
-    expect(
-      labels.some((t) => t.includes("document") || t.includes("belge") || t.includes("dokumen")),
-    ).toBe(true);
-    // Per-category revoke posts the canonical category.
-    const fileRow = box.children.find((c) =>
-      ((c.children[0]?.textContent ?? "") as string).toLowerCase().includes("write"),
-    ) as FakeEl;
-    (fileRow.children[1] as FakeEl).click();
-    await new Promise((r) => setImmediate(r));
-    expect(seen.some((b) => b["op"] === "revoke-grant" && b["category"] === "file-write")).toBe(
-      true,
-    );
-    // Revoke-all posts the multi-revoke op.
-    (byId.get("revoke-all-grants") as FakeEl).click();
-    await new Promise((r) => setImmediate(r));
-    expect(seen.some((b) => b["op"] === "revoke-all-grants")).toBe(true);
-    // No grants: empty rows.
-    hook.statusView({
-      ...base,
-      readGrantUntil: null,
-      readGrantSession: false,
-      fileGrantUntil: null,
-      fileGrantSession: false,
-      docGrantUntil: null,
-      docGrantSession: false,
-      searchGrantUntil: null,
-      searchGrantSession: false,
-    });
-    expect((byId.get("session-grants") as FakeEl).children.length).toBe(0);
+      fileGrantSession: true,
+    } as unknown as Record<string, unknown>);
+    const summary = (byId.get("ov-permissions") as FakeEl).textContent;
+    expect(summary).toContain("Write file");
+    expect(summary).toContain("Session grant active");
   });
 });

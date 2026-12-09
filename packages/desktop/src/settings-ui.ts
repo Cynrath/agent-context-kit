@@ -14,6 +14,7 @@
 import { realpath } from "node:fs/promises";
 import {
   type Access,
+  clearSessionGrants,
   type Decision,
   loadAccess,
   loadCategories,
@@ -21,6 +22,7 @@ import {
   loadRules,
   normalizeCategories,
   normalizeRules,
+  prunePermissionPolicyRoots,
   type ReadConsentRecord,
   saveAccess,
   saveCategories,
@@ -411,6 +413,18 @@ export async function applySettingsResult(
         // never need confirmation; stale expectedWorkspaces above already
         // guards the read-modify-write race.
         workspaces = dedupeOrdered(canonical);
+        // TASK-0152: a removed root loses its per-root permission overrides
+        // now, before the workspace list is saved — pruned overrides never
+        // auto-return, and re-adding the root starts from global defaults.
+        // Prune failure aborts the removal (fail closed, retryable).
+        const gone = current.workspaces.filter((w) => {
+          const key = process.platform === "win32" ? String(w).toLowerCase() : String(w);
+          return !workspaces.some((k) => {
+            const have = process.platform === "win32" ? String(k).toLowerCase() : String(k);
+            return have === key;
+          });
+        });
+        await prunePermissionPolicyRoots(env, gone);
       }
       await saveAccess(env, {
         version: 1,
@@ -418,6 +432,31 @@ export async function applySettingsResult(
         workspaces,
         external_approval: externalApproval,
       });
+      // Best-effort: drop live transient grants for removed roots. Without a
+      // live approval dir this is a no-op; the workspace-membership check in
+      // the authorizer already denies removed roots regardless.
+      if (result.workspaces !== undefined) {
+        const before: string[] = Array.isArray(result.expectedWorkspaces)
+          ? (result.expectedWorkspaces as string[])
+          : [];
+        const after: string[] = Array.isArray(result.workspaces)
+          ? (result.workspaces as string[])
+          : workspaces;
+        const goneAfter = before.filter((w) => {
+          const key = process.platform === "win32" ? String(w).toLowerCase() : String(w);
+          return !after.some((k) => {
+            const have = process.platform === "win32" ? String(k).toLowerCase() : String(k);
+            return have === key;
+          });
+        });
+        for (const root of goneAfter) {
+          try {
+            await clearSessionGrants(env, { root });
+          } catch {
+            // Transient state dies with disconnect anyway; nothing to roll back.
+          }
+        }
+      }
     }
   } catch (error) {
     return [`workspaces: ${(error as Error).message}`.slice(0, 180)];

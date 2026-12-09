@@ -349,6 +349,9 @@ const extra = {
   allow: ["Allow", "Erlauben"],
   ask: ["Ask", "Nachfragen"],
   deny: ["Deny", "Ablehnen"],
+  Sor: ["Ask", "Fragen"],
+  "İzin ver": ["Allow", "Erlauben"],
+  Reddet: ["Deny", "Ablehnen"],
   // Phase-2 logs/audit (task-5): Turkish keys with EN/DE fallbacks. Catalog
   // keys (Şiddet/Kaynak/Kayıtları temizle/Arama/Yenile/Vazgeç/Sil) resolve via
   // state.ui.strings first; T() falls back here, then to the key itself.
@@ -810,6 +813,16 @@ function go(next) {
     clearToasts();
     lastPollError = "";
   }
+  if (changed && (next === "permissions" || next === "workspaces") && session) {
+    void fetchPolicy()
+      .then((ok) => {
+        if (ok) {
+          renderPolicyRows();
+          renderWorkspaces();
+        }
+      })
+      .catch(() => {});
+  }
   for (const section of all(".page")) section.hidden = section !== target;
   for (const b of all(".nav")) {
     const selected = b.dataset.page === next;
@@ -855,133 +868,381 @@ function on(id, event, fn) {
   const el = $(id);
   if (el) el.addEventListener(event, fn);
 }
-function grantLabel(category, until, sessionGrant) {
-  const name =
-    category === "read"
-      ? T("Dosya okuma")
-      : category === "file-write"
-        ? T("Dosya yazma")
-        : category === "doc-write"
-          ? T("Belge yazma")
-          : T("Arama");
-  if (sessionGrant) return `${name} · ${T("Oturum boyunca etkin")}`;
-  if (!until || until <= Date.now()) return "";
-  const labelKey = category === "read" ? "Okuma izni etkin, bitiş" : "Etkin, bitiş";
-  return `${name} · ${T(labelKey)}: ${fmtTime(new Date(until).toISOString())}`;
+// TASK-0152 connection-independent permission policy (panel side).
+// Single authority: the Permissions screen edits a draft of the full policy
+// document; one explicit Apply confirms old/new/scope/duration and writes it
+// atomically. The snapshot and polls never overwrite drafts (same contract
+// the former live-grant selects had); effective-state lines are refreshed
+// from live data without touching the selects.
+const POLICY_CATS = ["read", "file-write", "doc-write", "search"];
+const POLICY_DECISIONS = ["ask", "deny", "allow"];
+const POLICY_DURATIONS = ["session", "15m", "30m", "1h", "24h", "persistent"];
+let policyDoc = null;
+let policyDraft = null;
+let policyBaseJson = "";
+let policyDirty = false;
+let policyConnected = false;
+let policyLiveRoot = null;
+let policyStale = false;
+let policyEditorRoot = null;
+function policyCatName(category) {
+  return category === "read"
+    ? T("Dosya okuma")
+    : category === "file-write"
+      ? T("Dosya yazma")
+      : category === "doc-write"
+        ? T("Belge yazma")
+        : T("Arama");
 }
-function liveDraftValue(id) {
-  const el = $(id);
-  const value = el && typeof el.value === "string" ? el.value : "off";
-  return ["off", "session", "15m", "30m", "1h", "24h"].includes(value) ? value : "off";
+function policyDecisionLabel(d) {
+  return d === "ask" ? T("Sor") : d === "deny" ? T("Reddet") : T("İzin ver");
 }
-function statusView(current) {
-  const grant = $("read-grant-status");
-  const until = current.readGrantUntil;
-  const sessionGrant = current.readGrantSession === true;
-  if (grant) {
-    if (sessionGrant) {
-      grant.hidden = false;
-      grant.textContent = `${T("Oturum boyunca etkin")} · ${T("İptal etmek için bağlantıyı kesin")}`;
+function policyDurationLabel(dur) {
+  if (dur === "session") return T("Oturum boyunca");
+  if (dur === "15m") return T("15 dakika");
+  if (dur === "30m") return T("30 dakika");
+  if (dur === "1h") return T("1 saat");
+  if (dur === "24h") return T("24 saat");
+  return T("Süresiz");
+}
+function policyShortEntry(entry) {
+  if (!entry || entry.decision === "ask") return T("Sor");
+  if (entry.decision === "deny") return T("Reddet");
+  return `${T("İzin ver")} · ${policyDurationLabel(entry.duration)}`;
+}
+function policyLiveOf(category, snap) {
+  const s = snap ?? (typeof state !== "undefined" ? state : null);
+  if (!s) return { session: false, until: null };
+  const map = {
+    read: ["readGrantUntil", "readGrantSession"],
+    "file-write": ["fileGrantUntil", "fileGrantSession"],
+    "doc-write": ["docGrantUntil", "docGrantSession"],
+    search: ["searchGrantUntil", "searchGrantSession"],
+  };
+  const keys = map[category] ?? [];
+  return { until: s[keys[0]] ?? null, session: s[keys[1]] === true };
+}
+function policyEntryState(entry, live) {
+  if (live && (live.session || (live.until && live.until > Date.now()))) {
+    return live.session
+      ? T("Oturum boyunca etkin")
+      : `${T("Etkin, bitiş")}: ${fmtTime(new Date(live.until).toISOString())}`;
+  }
+  if (!entry || entry.decision === "ask") return "";
+  if (entry.decision === "deny") return "";
+  if (entry.duration === "persistent") return T("Süresiz etkin");
+  if (entry.duration === "session")
+    return entry.awaitingSession ? T("Sonraki oturumda etkinleşecek") : "";
+  const exp = entry.expiresAt ?? 0;
+  if (exp && exp > Date.now())
+    return `${T("Etkin, bitiş")}: ${fmtTime(new Date(exp).toISOString())}`;
+  return T("Süresi doldu");
+}
+function policyEntryFor(scope, category) {
+  if (!policyDraft) return null;
+  if (scope === "global") return policyDraft.global[category] ?? null;
+  const ov = policyDraft.overrides[scope];
+  if (!ov) return "inherit";
+  return Object.hasOwn(ov, category) ? ov[category] : "inherit";
+}
+function setPolicyDraft(scope, category, entry) {
+  if (!policyDraft) return;
+  if (scope === "global") {
+    policyDraft.global[category] = entry;
+  } else {
+    const ov = policyDraft.overrides[scope] ?? {};
+    if (entry === "inherit") delete ov[category];
+    else ov[category] = entry;
+    if (Object.keys(ov).length === 0) delete policyDraft.overrides[scope];
+    else policyDraft.overrides[scope] = ov;
+  }
+  markPolicyDirty();
+}
+function allowDraftEntry(duration) {
+  const now = Date.now();
+  const ms =
+    duration === "15m"
+      ? 15 * 60_000
+      : duration === "30m"
+        ? 30 * 60_000
+        : duration === "1h"
+          ? 60 * 60_000
+          : duration === "24h"
+            ? 24 * 60 * 60_000
+            : 0;
+  if (duration === "session")
+    return { decision: "allow", duration, grantedAt: now, awaitingSession: true };
+  if (duration === "persistent") return { decision: "allow", duration, grantedAt: now };
+  return { decision: "allow", duration, grantedAt: now, expiresAt: now + ms };
+}
+function newPolicyDraft(doc) {
+  return JSON.parse(JSON.stringify(doc));
+}
+function policyDraftDoc() {
+  const doc = { version: 1, global: {}, overrides: {} };
+  for (const cat of POLICY_CATS) {
+    const e = policyDraft.global[cat];
+    if (e && e.decision === "allow") {
+      const o = { decision: "allow", duration: e.duration, grantedAt: e.grantedAt };
+      if (e.expiresAt !== undefined) o.expiresAt = e.expiresAt;
+      if (e.awaitingSession !== undefined) o.awaitingSession = e.awaitingSession;
+      doc.global[cat] = o;
     } else {
-      grant.hidden = !until || until <= Date.now();
-      grant.textContent = grant.hidden
-        ? ""
-        : `${T("Okuma izni etkin, bitiş")}: ${fmtTime(new Date(until).toISOString())} · ${T("İptal etmek için bağlantıyı kesin")}`;
+      doc.global[cat] = { decision: e ? e.decision : "ask" };
     }
   }
-  // TASK-0149 per-category live grants (same canonical store as the popup).
-  // Effective rows show the authoritative store; drafts stay in the selects
-  // and are never overwritten here (snapshot never touches select values).
-  const box = $("session-grants");
-  if (box) {
-    while (box.firstChild) box.removeChild(box.firstChild);
-    const rows = [
-      ["read", current.readGrantUntil, current.readGrantSession === true],
-      ["file-write", current.fileGrantUntil, current.fileGrantSession === true],
-      ["doc-write", current.docGrantUntil, current.docGrantSession === true],
-      ["search", current.searchGrantUntil, current.searchGrantSession === true],
-    ];
-    for (const [category, catUntil, catSession] of rows) {
-      const text = grantLabel(category, catUntil, catSession);
-      if (!text) continue;
-      const row = document.createElement("div");
-      row.className = "row";
-      const label = document.createElement("span");
-      label.textContent = text;
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "secondary";
-      btn.textContent = T("İptal");
-      btn.dataset.category = category;
-      btn.addEventListener("click", () => {
-        void action({ op: "revoke-grant", category }).catch(() => {});
-      });
-      row.append(label, btn);
-      box.append(row);
-    }
-  }
-  // TASK-0149 slice 5: draft vs effective. Selects are drafts; rows above are
-  // effective. This line never writes select values, only reads them.
-  const liveStatus = $("live-grant-status");
-  if (liveStatus) {
-    const transportNow = current.transport ?? "stopped";
-    const liveActive = ["running", "starting"].includes(transportNow);
-    if (!liveActive) {
-      liveStatus.hidden = false;
-      liveStatus.textContent = T("Bağlı değil: canlı izin yok");
-    } else {
-      const drafts = {
-        read: liveDraftValue("read-grant"),
-        "file-write": liveDraftValue("file-grant"),
-        "doc-write": liveDraftValue("doc-grant"),
-        search: liveDraftValue("search-grant"),
-      };
-      const effective = {
-        read:
-          current.readGrantSession === true
-            ? "session"
-            : current.readGrantUntil && current.readGrantUntil > Date.now()
-              ? "timed"
-              : "off",
-        "file-write":
-          current.fileGrantSession === true
-            ? "session"
-            : current.fileGrantUntil && current.fileGrantUntil > Date.now()
-              ? "timed"
-              : "off",
-        "doc-write":
-          current.docGrantSession === true
-            ? "session"
-            : current.docGrantUntil && current.docGrantUntil > Date.now()
-              ? "timed"
-              : "off",
-        search:
-          current.searchGrantSession === true
-            ? "session"
-            : current.searchGrantUntil && current.searchGrantUntil > Date.now()
-              ? "timed"
-              : "off",
-      };
-      const diff = Object.keys(drafts).filter((k) => {
-        const d = drafts[k];
-        const e = effective[k];
-        // A timed draft over a timed effective still needs Apply to shorten
-        // or renew (expiry differs); treat any non-off draft as a draft when
-        // it does not exactly match a session or when effective is off.
-        if (d === "off") return e !== "off";
-        if (e === "off") return true;
-        if (d === "session") return e !== "session";
-        return true;
-      });
-      if (diff.length === 0) {
-        liveStatus.hidden = true;
-        liveStatus.textContent = "";
+  for (const root of Object.keys(policyDraft.overrides)) {
+    const out = {};
+    for (const cat of POLICY_CATS) {
+      const e = policyDraft.overrides[root][cat];
+      if (!e || e.decision === "inherit") continue;
+      if (e.decision === "allow") {
+        const o = { decision: "allow", duration: e.duration, grantedAt: e.grantedAt };
+        if (e.expiresAt !== undefined) o.expiresAt = e.expiresAt;
+        if (e.awaitingSession !== undefined) o.awaitingSession = e.awaitingSession;
+        out[cat] = o;
       } else {
-        liveStatus.hidden = false;
-        liveStatus.textContent = `${T("Taslak")}: ${diff.join(", ")} · ${T("Canlı izinleri uygula")}`;
+        out[cat] = { decision: e.decision };
+      }
+    }
+    if (Object.keys(out).length > 0) doc.overrides[root] = out;
+  }
+  return doc;
+}
+function markPolicyDirty() {
+  policyDirty = true;
+  updatePolicyChrome();
+}
+async function fetchPolicy() {
+  let result = null;
+  try {
+    result = await action({ op: "get-permission-policy" });
+  } catch {
+    policyDoc = null;
+    return false;
+  }
+  const next = result?.policy ? result.policy : null;
+  if (!next) {
+    policyDoc = null;
+    return false;
+  }
+  policyConnected = result.connected === true;
+  policyLiveRoot = typeof result.liveRoot === "string" ? result.liveRoot : null;
+  const nextJson = JSON.stringify(next);
+  if (!policyDirty) {
+    policyDoc = next;
+    policyDraft = newPolicyDraft(next);
+    policyBaseJson = nextJson;
+    policyStale = false;
+  } else if (nextJson !== policyBaseJson) {
+    policyStale = true;
+  }
+  return true;
+}
+function policyRowEditor(scope, category, entry, onPick) {
+  const wrap = node("div", undefined, "row");
+  wrap.append(node("span", policyCatName(category)));
+  const dec = node("select");
+  dec.setAttribute("aria-label", policyCatName(category));
+  const decs = scope === "global" ? POLICY_DECISIONS : ["inherit", ...POLICY_DECISIONS];
+  choices(
+    dec,
+    decs.map((v) => [v, v === "inherit" ? T("Devral") : policyDecisionLabel(v)]),
+    entry === "inherit" ? "inherit" : entry?.decision || "ask",
+  );
+  const dur = node("select");
+  dur.setAttribute("aria-label", policyCatName(category));
+  choices(
+    dur,
+    POLICY_DURATIONS.map((v) => [v, policyDurationLabel(v)]),
+    entry !== "inherit" && entry && entry.decision === "allow" ? entry.duration : "session",
+  );
+  const showDur = () => {
+    dur.hidden = dec.value !== "allow";
+  };
+  showDur();
+  dec.addEventListener("change", () => {
+    if (dec.value === "inherit") onPick("inherit");
+    else if (dec.value === "allow") onPick(allowDraftEntry(dur.value));
+    else onPick({ decision: dec.value });
+    showDur();
+  });
+  dur.addEventListener("change", () => {
+    if (dec.value === "allow") onPick(allowDraftEntry(dur.value));
+  });
+  wrap.append(dec, dur);
+  return { wrap, dec, dur };
+}
+function renderPolicyRows() {
+  const box = $("policy-rows");
+  if (!box) return;
+  box.replaceChildren();
+  if (!policyDraft) {
+    box.append(node("p", T("İzin politikası kullanılamıyor"), "muted"));
+    return;
+  }
+  for (const cat of POLICY_CATS) {
+    const entry = policyEntryFor("global", cat);
+    const row = node("div", undefined, "row");
+    const { wrap } = policyRowEditor("global", cat, entry, (next) => {
+      setPolicyDraft("global", cat, next);
+      refreshPolicyRowStates();
+    });
+    const stateEl = node("span", "", "muted");
+    stateEl.dataset.policyState = `global:${cat}`;
+    const revoke = button(T("İptal"), () => void revokePolicyRow("global", cat), "secondary");
+    row.append(wrap, stateEl, revoke);
+    box.append(row);
+  }
+  updatePolicyChrome();
+  refreshPolicyRowStates();
+}
+function refreshPolicyRowStates() {
+  updatePolicyStates(typeof state !== "undefined" ? state : null);
+}
+function updatePolicyStates(current) {
+  if (!policyDraft) return;
+  for (const el of all("[data-policy-state]")) {
+    const key = el.dataset.policyState ?? "";
+    const [scope, category] = key.split(":");
+    if (scope !== "global") continue;
+    const live = current ? policyLiveOf(category, current) : policyLiveOf(category);
+    const entry = policyEntryFor("global", category);
+    el.textContent = policyEntryState(entry, live.until || live.session ? live : null);
+  }
+  const pill = $("policy-pill");
+  if (pill && policyDoc) {
+    pill.textContent = policyDirty ? T("Taslak") : policyConnected ? T("Bağlı") : T("Bağlı değil");
+  }
+}
+function updatePolicyChrome() {
+  const apply = $("policy-apply");
+  if (apply) apply.disabled = busy || !policyDirty;
+  const discard = $("policy-discard");
+  if (discard) discard.disabled = busy || !policyDirty;
+  const stale = $("policy-stale");
+  if (stale) {
+    stale.hidden = !policyStale;
+    if (policyStale) stale.textContent = T("Başka bir yerden değiştirildi; sayfayı yenileyin.");
+  }
+  const stateEl = $("policy-state");
+  if (stateEl) {
+    if (!policyDoc) {
+      stateEl.hidden = false;
+      stateEl.textContent = T("İzin politikası kullanılamıyor");
+    } else if (policyDirty) {
+      stateEl.hidden = false;
+      stateEl.textContent = T(
+        "Kaydedilmemiş değişiklikler var; Uygula ile kaydet, Vazgeç ile bırak.",
+      );
+    } else {
+      stateEl.hidden = true;
+      stateEl.textContent = "";
+    }
+  }
+}
+function describePolicyChange(oldDoc, newDoc) {
+  const lines = [];
+  for (const cat of POLICY_CATS) {
+    const o = oldDoc.global[cat];
+    const n = newDoc.global[cat];
+    if (JSON.stringify(o) !== JSON.stringify(n)) {
+      lines.push(
+        `${policyCatName(cat)} [${T("Tüm yetkili kökler")}]: ${policyShortEntry(o)} → ${policyShortEntry(n)}`,
+      );
+    }
+  }
+  const roots = new Set([...Object.keys(oldDoc.overrides), ...Object.keys(newDoc.overrides)]);
+  for (const root of roots) {
+    for (const cat of POLICY_CATS) {
+      const o = oldDoc.overrides[root]?.[cat];
+      const n = newDoc.overrides[root]?.[cat];
+      if (JSON.stringify(o ?? null) !== JSON.stringify(n ?? null)) {
+        const fmt = (e) => (!e ? T("Devral") : policyShortEntry(e));
+        lines.push(`${policyCatName(cat)} [${root}]: ${fmt(o)} → ${fmt(n)}`);
       }
     }
   }
+  return lines;
+}
+async function applyPolicy() {
+  if (busy || !policyDirty || !policyDraft || !policyDoc) return;
+  const doc = policyDraftDoc();
+  const lines = describePolicyChange(policyDoc, doc);
+  if (lines.length === 0) {
+    policyDirty = false;
+    updatePolicyChrome();
+    return;
+  }
+  const scopeNote = T("Kapsam: yalnızca yetkili kökler; yeni kök yetkisi verilmez.");
+  if (!window.confirm(`${T("İzin politikasını uygula")}?\n\n${lines.join("\n")}\n\n${scopeNote}`))
+    return;
+  setBusy(true);
+  try {
+    const result = await action({ op: "set-permission-policy", policy: doc, expected: policyDoc });
+    state = await requestState();
+    // The write succeeded: the draft is clean against what we just saved.
+    // A concurrent external change between save and refetch still raises
+    // the stale flag via fetchPolicy instead of being silently adopted.
+    policyDirty = false;
+    policyBaseJson = JSON.stringify(doc);
+    await fetchPolicy();
+    render();
+    if (result && result.failed > 0) toast(T("Bazı oturum izinleri etkinleşmedi"), "warning");
+    else toast(T("İzin politikası güncellendi"), "success");
+  } catch (error) {
+    toast(error.message, "error");
+  } finally {
+    setBusy(false);
+  }
+}
+async function discardPolicy() {
+  if (busy || !policyDraft || !policyDoc) return;
+  policyDraft = newPolicyDraft(policyDoc);
+  policyDirty = false;
+  policyStale = false;
+  renderPolicyRows();
+  renderWorkspaces();
+}
+async function revokePolicyRow(scope, category) {
+  if (busy || !policyDraft) return;
+  setPolicyDraft(scope, category, scope === "global" ? { decision: "ask" } : "inherit");
+  renderPolicyRows();
+  renderWorkspaces();
+  try {
+    if (policyConnected && (scope === "global" || scope === policyLiveRoot)) {
+      await action({ op: "revoke-grant", category });
+    }
+    state = await requestState();
+    render();
+    toast(T("İzin iptal edildi"), "success");
+  } catch (error) {
+    toast(error.message, "error");
+  }
+}
+function renderOvPermissions(current) {
+  const el = $("ov-permissions");
+  if (!el) return;
+  if (!policyDoc) {
+    el.textContent = "—";
+    return;
+  }
+  const parts = POLICY_CATS.map((cat) => {
+    const live = current ? policyLiveOf(cat, current) : policyLiveOf(cat);
+    const ov = policyLiveRoot && policyDoc.overrides[policyLiveRoot]?.[cat];
+    const entry = ov ?? policyDoc.global[cat] ?? null;
+    const st = policyEntryState(entry, live.until || live.session ? live : null);
+    return `${policyCatName(cat)}: ${st || policyShortEntry(entry)}`;
+  });
+  el.textContent = parts.join(" · ");
+}
+function statusView(current) {
+  // TASK-0152: the overview shows the read-only effective permission
+  // summary; editing lives only in the Permissions screen (single
+  // authority). Effective-state lines refresh from live data; drafts are
+  // never written here.
+  renderOvPermissions(current);
+  updatePolicyStates(current);
   const transport = current.transport ?? "stopped";
   const text =
     transport === "running"
@@ -1051,18 +1312,11 @@ function statusView(current) {
   // Missing client/profile blocks Connect with a setup deeplink instead.
   $("connect").disabled = busy || !current.ready || active || !ready.ok;
   $("disconnect").disabled = busy || !active;
-  for (const id of ["enable-write", "enable-search"]) {
-    $(id).disabled = busy || active;
-  }
-  // TASK-0149 slice 5: open-connection drafts. `read-grant` stays enabled
-  // both as the connect-time draft (inactive) and the live read draft
-  // (active); the other three selects plus Apply are live-only.
-  if ($("read-grant")) $("read-grant").disabled = busy;
-  for (const id of ["file-grant", "doc-grant", "search-grant", "apply-live-grants"]) {
-    const el = $(id);
-    if (el) el.disabled = busy || !active;
-  }
-  if ($("revoke-all-grants")) $("revoke-all-grants").disabled = busy || !active;
+  // TASK-0152: permission editing lives only in the Permissions screen.
+  // The overview keeps the read-only summary (renderOvPermissions); the
+  // Apply/Discard buttons enable only with unsaved drafts (updatePolicyChrome).
+  const manage = $("manage-permissions");
+  if (manage) manage.disabled = busy;
   for (const id of [
     "cg-profile",
     "cg-tunnel-id",
@@ -1240,6 +1494,21 @@ function renderWorkspaces() {
     const down = button("↓", () => void moveWorkspace(index, 1), "secondary");
     down.setAttribute("aria-label", `${T("Aşağı taşı")}: ${root}`);
     down.disabled = index === state.workspaces.length - 1;
+    const hasOverride =
+      !!policyDraft &&
+      !!policyDraft.overrides[root] &&
+      Object.keys(policyDraft.overrides[root]).length > 0;
+    if (hasOverride) {
+      const badge = node("span", T("Özel"), "pill");
+      badge.setAttribute("aria-label", T("Özel izin ayarı"));
+      row.append(badge);
+    }
+    const editBtn = button(
+      policyEditorRoot === root ? T("Kapat") : T("İzinleri düzenle"),
+      () => void togglePolicyEditor(root),
+      "secondary",
+    );
+    editBtn.setAttribute("aria-label", `${T("İzinleri düzenle")}: ${root}`);
     row.append(
       up,
       down,
@@ -1252,7 +1521,11 @@ function renderWorkspaces() {
           if (live && (root === tunnelRoot || root === state.workspaces[0])) {
             message += `\n\n${T("Etkin bağlantı kesilecek.")}`;
           }
+          if (hasOverride) {
+            message += `\n\n${T("Özel izin ayarları da silinecek.")}`;
+          }
           if (!window.confirm(message)) return;
+          if (policyEditorRoot === root) policyEditorRoot = null;
           void patch({
             workspaces: state.workspaces.filter((w) => w !== root),
             expectedWorkspaces: state.workspaces,
@@ -1260,12 +1533,87 @@ function renderWorkspaces() {
         },
         "danger",
       ),
+      editBtn,
     );
     list.append(row);
+    if (policyEditorRoot === root && policyDraft) list.append(buildOverrideEditor(root));
   });
   // Tunnel-root choices follow workspace changes. The datalist offers the
   // ordered roots only; there is no second default-CWD selector.
   $("recent-paths").replaceChildren(...state.workspaces.map((v) => option(v)));
+}
+async function togglePolicyEditor(root) {
+  if (busy) return;
+  if (policyEditorRoot === root) {
+    policyEditorRoot = null;
+    renderWorkspaces();
+    return;
+  }
+  if (!policyDraft) {
+    setBusy(true);
+    try {
+      if (!(await fetchPolicy())) {
+        toast(T("İzin politikası kullanılamıyor"), "error");
+        return;
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+  policyEditorRoot = root;
+  renderWorkspaces();
+}
+function buildOverrideEditor(root) {
+  const box = node("div", undefined, "card");
+  const head = node("p", `${T("Özel izin ayarı")}: ${root}`, "muted");
+  box.append(head);
+  for (const cat of POLICY_CATS) {
+    const current = policyDraft.overrides[root]?.[cat];
+    const row = node("div", undefined, "row");
+    row.append(node("span", policyCatName(cat)));
+    const dec = node("select");
+    dec.setAttribute("aria-label", `${policyCatName(cat)}: ${root}`);
+    choices(
+      dec,
+      ["inherit", ...POLICY_DECISIONS].map((v) => [
+        v,
+        v === "inherit" ? T("Devral") : policyDecisionLabel(v),
+      ]),
+      current ? current.decision : "inherit",
+    );
+    const dur = node("select");
+    dur.setAttribute("aria-label", `${policyCatName(cat)}: ${root}`);
+    choices(
+      dur,
+      POLICY_DURATIONS.map((v) => [v, policyDurationLabel(v)]),
+      current && current.decision === "allow" ? current.duration : "session",
+    );
+    const showDur = () => {
+      dur.hidden = dec.value !== "allow";
+    };
+    showDur();
+    dec.addEventListener("change", () => {
+      if (dec.value === "inherit") setPolicyDraft(root, cat, "inherit");
+      else if (dec.value === "allow") setPolicyDraft(root, cat, allowDraftEntry(dur.value));
+      else setPolicyDraft(root, cat, { decision: dec.value });
+      showDur();
+      renderPolicyRows();
+      renderWorkspaces();
+    });
+    dur.addEventListener("change", () => {
+      if (dec.value === "allow") {
+        setPolicyDraft(root, cat, allowDraftEntry(dur.value));
+        renderPolicyRows();
+      }
+    });
+    row.append(dec, dur);
+    const live = root === policyLiveRoot && policyConnected ? policyLiveOf(cat) : null;
+    const entry = current && current !== "inherit" ? current : null;
+    row.append(node("span", policyEntryState(entry, live), "muted"));
+    box.append(row);
+  }
+  box.append(node("p", T("Devral: genel ayarı kullanır."), "muted"));
+  return box;
 }
 function moveWorkspace(index, delta) {
   const next = index + delta;
@@ -1284,9 +1632,9 @@ function moveWorkspace(index, delta) {
 // rendered by renderChatgpt from statusView); the overview keeps session
 // toggles only, synced here.
 function renderProfile() {
-  const stored = state.chatgpt?.profile ?? state.tunnelProfile;
-  $("enable-write").checked = stored?.enableWrite === true;
-  $("enable-search").checked = stored?.enableSearch === true;
+  // TASK-0152: no editable capability checkboxes remain in the UI. Stored
+  // enableWrite/enableSearch ride along untouched via chatgptProfileValue
+  // (pass-through); permission authority is the Permissions screen policy.
 }
 function matchingWorkspace(selected, roots, platform) {
   const normalize = (value) => {
@@ -1303,13 +1651,19 @@ function matchingWorkspace(selected, roots, platform) {
 function chatgptProfileValue() {
   const root = $("cg-root").value || null;
   const tunnelId = $("cg-tunnel-id").value.trim();
+  // TASK-0152: capability flags are stored, never edited in the UI. Pass
+  // the stored values through unchanged so saving the tunnel form cannot
+  // widen or narrow tool capability as a side effect. `state` may be
+  // unset in bare unit harnesses; stored flags then default to absent.
+  const snapshot = typeof state !== "undefined" ? state : null;
+  const stored = snapshot?.chatgpt?.profile ?? snapshot?.tunnelProfile ?? {};
   return {
     profile: $("cg-profile").value.trim() || "local-readonly",
     root,
     cwd: root ? $("cg-cwd").value.trim() || root : null,
     ...(tunnelId ? { tunnelId } : { tunnelId: null }),
-    enableWrite: $("enable-write").checked,
-    enableSearch: $("enable-search").checked,
+    ...(stored.enableWrite === true ? { enableWrite: true } : {}),
+    ...(stored.enableSearch === true ? { enableSearch: true } : {}),
   };
 }
 function renderRules() {
@@ -1608,6 +1962,7 @@ function render() {
   renderSidebarToggle();
   renderWorkspaces();
   renderProfile();
+  renderPolicyRows();
   renderRules();
   renderPreferences();
   renderProduct(state.productUpdate);
@@ -1623,6 +1978,15 @@ async function run(input, after) {
   try {
     const result = await action(input);
     if (after) after(result);
+    // Keep the policy base fresh after every local action so the
+    // draft-vs-server stale check sees external changes promptly.
+    // Drafts are never overwritten here (fetchPolicy adopts only when
+    // clean). fetchPolicy never rejects; unavailability is reported by
+    // the policy screen itself.
+    void fetchPolicy().then(
+      () => {},
+      () => {},
+    );
     if (input.op === "quit") {
       toast(T("Kapalı"), "success");
       $("content").hidden = true;
@@ -1705,6 +2069,7 @@ async function refresh() {
   if (busy) return;
   try {
     state = await requestState();
+    await fetchPolicy().catch(() => false);
     render();
     clearToasts();
     lastPollError = "";
@@ -1804,72 +2169,18 @@ $("quit").addEventListener("click", () => {
   if (window.confirm(T("ACKit tamamen kapatılsın mı?"))) void run({ op: "quit" });
 });
 $("disconnect").addEventListener("click", () => void run({ op: "disconnect" }));
-on("revoke-all-grants", "click", () => void run({ op: "revoke-all-grants" }));
-// TASK-0149 slice 5: open-connection live grants. One explicit local action
-// fans out to isolated per-category `set-grant` ops (no restart). Drafts live
-// only in the selects; the snapshot never overwrites them (see statusView).
-on("apply-live-grants", "click", () => {
-  const drafts = [
-    ["read", liveDraftValue("read-grant")],
-    ["file-write", liveDraftValue("file-grant")],
-    ["doc-write", liveDraftValue("doc-grant")],
-    ["search", liveDraftValue("search-grant")],
-  ];
-  const changes = drafts.filter(([, duration]) => duration !== "off");
-  const revokes = drafts.filter(([, duration]) => duration === "off");
-  // Explicit local confirmation for any new or extended grant. Pure revokes
-  // (`off`) need no confirm: they only narrow authority.
-  if (changes.length > 0) {
-    if (!window.confirm(T("Seçilen kategoride canlı izni seçilen süre boyunca veriyor musunuz?")))
-      return;
-  } else if (revokes.length === 0) {
-    return;
-  }
-  void (async () => {
-    if (busy) return;
-    setBusy(true);
-    try {
-      for (const [category, duration] of drafts) {
-        await action({ op: "set-grant", category, duration });
-      }
-      state = await requestState();
-      render();
-      toast(T("Canlı izin güncellendi"), "success");
-    } catch (error) {
-      toast(error.message, "error");
-    } finally {
-      setBusy(false);
-    }
-  })();
-});
-// Overview Connect uses the stored vault credential or a keyless deployment:
-// persistent key entry lives in Settings → ChatGPT (cg-credential).
-function connectOptions() {
-  const grantSelect = $("read-grant");
-  const readGrant =
-    grantSelect && typeof grantSelect.value === "string" ? grantSelect.value : "off";
-  return { grantSelect, readGrant };
-}
-function confirmReadGrant(readGrant) {
-  return (
-    readGrant === "off" ||
-    window.confirm(
-      T(
-        "Seçilen proje kökündeki izinli dosya içerikleri bağlı MCP istemcisine onay penceresi olmadan iletilebilir. Seçilen süre boyunca bu izni veriyor musunuz?",
-      ),
-    )
-  );
-}
+on("manage-permissions", "click", () => go("permissions"));
+on("policy-apply", "click", () => void applyPolicy());
+on("policy-discard", "click", () => void discardPolicy());
+// TASK-0152: Connect carries no grant draft. Permission policy is
+// connection-independent: previously approved policy applies without
+// re-confirmation, armed one-time session preferences activate on connect,
+// and nothing here re-prompts.
 $("connect").addEventListener("click", () => {
-  const { grantSelect, readGrant } = connectOptions();
-  if (!confirmReadGrant(readGrant)) return;
-  void run({ op: "connect", readGrant });
-  if (grantSelect) grantSelect.value = "off";
+  void run({ op: "connect" });
 });
 on("open-chatgpt", "click", () => go("chatgpt"));
 on("cg-connect", "click", () => {
-  const { grantSelect, readGrant } = connectOptions();
-  if (!confirmReadGrant(readGrant)) return;
   const input = $("cg-credential");
   const secret = input ? input.value : "";
   if (input) input.value = "";
@@ -1881,9 +2192,7 @@ on("cg-connect", "click", () => {
     profile: chatgptProfileValue(),
     credential: secret || undefined,
     remember: rememberEl ? rememberEl.checked === true : false,
-    readGrant,
   });
-  if (grantSelect) grantSelect.value = "off";
 });
 // Settings → ChatGPT: client lifecycle (explicit only, never automatic).
 on("cg-check", "click", () =>
@@ -2095,7 +2404,7 @@ on("cg-root", "change", () => {
   if (rootEl && cwdEl) cwdEl.value = rootEl.value;
   void patch({ tunnelProfile: chatgptProfileValue() });
 });
-for (const id of ["cg-profile", "cg-tunnel-id", "cg-cwd", "enable-write", "enable-search"])
+for (const id of ["cg-profile", "cg-tunnel-id", "cg-cwd"])
   on(id, "change", () => void patch({ tunnelProfile: chatgptProfileValue() }));
 $("add-workspace").addEventListener("click", () => void saveWorkspace($("workspace-path").value));
 $("browse-workspace").addEventListener("click", async () => {
@@ -2750,6 +3059,53 @@ try {
       },
       get lastPoll() {
         return lastPollError;
+      },
+    };
+    // TASK-0152 policy contract for unit coverage without a real browser:
+    // pure helpers plus draft/apply plumbing driven through the stubbed
+    // action/status surface.
+    globalThis.__ackitPolicy = {
+      POLICY_CATS,
+      POLICY_DECISIONS,
+      POLICY_DURATIONS,
+      pick: setPolicyDraft,
+      policyCatName,
+      policyDecisionLabel,
+      policyDurationLabel,
+      policyShortEntry,
+      policyLiveOf,
+      policyEntryState,
+      policyDraftDoc,
+      allowDraftEntry,
+      describePolicyChange,
+      get draft() {
+        return policyDraft;
+      },
+      setDraft(doc) {
+        policyDraft = newPolicyDraft(doc);
+        policyDoc = JSON.parse(JSON.stringify(doc));
+        policyBaseJson = JSON.stringify(doc);
+        policyDirty = false;
+        policyStale = false;
+      },
+      markDirty: markPolicyDirty,
+      apply: applyPolicy,
+      discard: discardPolicy,
+      revoke: revokePolicyRow,
+      fetchPolicy,
+      renderRows: renderPolicyRows,
+      updateStates: updatePolicyStates,
+      renderOv: renderOvPermissions,
+      toggleEditor: togglePolicyEditor,
+      buildEditor: buildOverrideEditor,
+      get dirty() {
+        return policyDirty;
+      },
+      get stale() {
+        return policyStale;
+      },
+      get connected() {
+        return policyConnected;
       },
     };
     // Live-UI-only coverage for the guarded delete (modal open/close +

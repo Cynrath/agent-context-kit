@@ -1,4 +1,5 @@
 # Kaspersky detection review note — 2026-12-09 (day precision only)
+# Status: RESOLVED (vendor-confirmed false positive, see "Vendor verdict")
 
 Scope note (repo rules): the AV detection concerns the published install
 artifact's reputation, not the TASK-0147/0148/0149 grant/popup scopes, so
@@ -91,13 +92,36 @@ Official channel: `https://opentip.kaspersky.com/`; reanalysis doc:
 Do NOT upload files/logs/samples or send tunnel IDs, vault content,
 configs, customer data, or private archives; user reviews and submits.
 
-## Open release blockers (unchanged + new)
+## Vendor verdict — RESOLVED as false positive
+
+- Support record: `KL-3167199`; response dated 2026-12-09 13:49 TRT from
+  Kaspersky AntiVirus Lab (relayed by the user; no personal mailbox or
+  private links are recorded here).
+- Official decision: "This is a false positive of the PDM module.
+  Detection will disappear within 24 hours."
+- Scope: `PDM:Trojan.Win32.Generic` on
+  `dist/vendor/ackit-desktop/dist/cli.js`
+  (MD5 `BD753DD2A06E29C555DC5EF8F92A4B3C`,
+  SHA256 `A20C1229E3929B22F762A9EF23FACE38177C70C0655E9779539BEBCF6B33AB51`).
+- Standing: the expert-response blocker is lifted. No AV exception was
+  created, no protection was changed, and no evasion-motivated code
+  change was made at any point.
+- Remaining separate verification (not a release blocker on the code):
+  confirm on the affected host that the detection no longer fires once
+  the AV definition update arrives (vendor window: 24 hours). Until then,
+  an AV re-detection is handled by stopping, not by bypassing.
+- Note: current development sources (`lifecycle.ts`, `settings-ui.ts`)
+  changed after the flagged build, so newer candidate tarballs no longer
+  contain the exact flagged bytes; the verdict above covers the flagged
+  file/record as identified by its hashes.
+
+## Open release blockers (updated)
 
 - Exact-head GitHub CI green (required) — not evidenced on this branch.
 - Real-user acceptance: live grant apply/revoke, popup/chime/hotkey/
   auto-hide, 18/18 doc matrix visuals, monitor centering, ChatGPT live
   calls, updater/rollback — all user-gated, none claimed.
-- Kaspersky verdict (false-positive confirmation or true-positive
-  details) pending vendor response.
+- AV definition-update arrival check on the affected host (post-verdict
+  confirmation, separate from the code).
 - Provenance/attestation/SBOM for any future release: capability
   exists in workflow, artifacts missing — do not claim.

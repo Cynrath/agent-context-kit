@@ -107,6 +107,7 @@ function loadPanelInSandbox(): {
   region: FakeEl;
   renderProduct: (pu: Record<string, unknown>) => void;
   renderProfile: (snapshot: Record<string, unknown>) => void;
+  profileValue: (snapshot: Record<string, unknown>) => Record<string, unknown>;
   setBranches: (branches: string[], current: string) => void;
 } {
   const source = readPanel("panel.js");
@@ -153,8 +154,6 @@ function loadPanelInSandbox(): {
     "tunnel-cwd",
     "runtime-credential",
     "remember",
-    "enable-write",
-    "enable-search",
     "browse-tunnel",
     "browse-workspace",
     "browse-default",
@@ -241,12 +240,26 @@ function loadPanelInSandbox(): {
     "(snapshot) => { state = snapshot; renderProfile(); }",
     ctx,
   ) as (snapshot: Record<string, unknown>) => void;
-  return { hook, byId, keyHandlers, timers, region, renderProduct, setBranches, renderProfile };
+  const profileValue = vm.runInContext(
+    "(snapshot) => { state = snapshot; return chatgptProfileValue(); }",
+    ctx,
+  ) as (snapshot: Record<string, unknown>) => Record<string, unknown>;
+  return {
+    hook,
+    byId,
+    keyHandlers,
+    timers,
+    region,
+    renderProduct,
+    setBranches,
+    renderProfile,
+    profileValue,
+  };
 }
 
 describe("Phase-1 panel simplification: transient toast + single-connect", () => {
   it("uses the first validated workspace when the saved profile has no root", () => {
-    const { byId, renderProfile, hook } = loadPanelInSandbox();
+    const { byId, renderProfile, profileValue, hook } = loadPanelInSandbox();
     const root = "/workspace/first";
     const other = "/workspace/second";
     const setup = (profile: unknown, valid: boolean) => ({
@@ -275,7 +288,17 @@ describe("Phase-1 panel simplification: transient toast + single-connect", () =>
     hook.statusView({ ...snapshot, running: true, ready: true, transport: "stopped", pending: 0 });
     expect(byId.get("cg-root")?.value).toBe(root);
     expect(byId.get("cg-cwd")?.value).toBe(root);
-    expect(byId.get("enable-write")?.checked).toBe(true);
+    // TASK-0152: no editable capability checkboxes remain; the stored flags
+    // ride through untouched so saving the form cannot widen or narrow them.
+    expect(byId.get("enable-write")).toBeUndefined();
+    expect(profileValue(snapshot)).toMatchObject({ enableWrite: true });
+    expect(
+      profileValue({
+        ...snapshot,
+        tunnelProfile: { profile: "x" },
+        chatgpt: { profile: { profile: "x" }, profileValid: true },
+      }),
+    ).not.toHaveProperty("enableWrite");
     expect(byId.get("connect")?.disabled).toBe(false);
     renderProfile(setup({ profile: "local-readonly", root: other, cwd: `${other}/src` }, true));
     hook.statusView({

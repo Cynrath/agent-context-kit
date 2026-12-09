@@ -1,10 +1,26 @@
-# LOCAL DRAFT — Kaspersky OpenTip reanalysis request (NOT SENT)
+# Kaspersky OpenTip reanalysis request — SUBMITTED and ANSWERED
 
-> User must review and submit. Nothing here was uploaded anywhere.
-> No secrets, keys, IDs, configs, or private data are included.
+> Submitted by the user through the official portal; answered
+> 2026-12-09 13:49 TRT (support record `KL-3167199`).
+> Nothing here was uploaded by an agent. No secrets, keys, IDs,
+> configs, or private data are included.
 > Official portal: `https://opentip.kaspersky.com/`
-> Reanalysis help:
-> `https://opentip.kaspersky.com/Help/Doc_data/en-US/all-in-one.htm?sectionUrl=FileReport.htm`
+
+## Outcome (vendor decision, quoted)
+
+"This is a false positive of the PDM module. Detection will disappear
+within 24 hours."
+
+Detection `PDM:Trojan.Win32.Generic` on
+`dist/vendor/ackit-desktop/dist/cli.js`
+(MD5 `BD753DD2A06E29C555DC5EF8F92A4B3C`,
+SHA256 `A20C1229E3929B22F762A9EF23FACE38177C70C0655E9779539BEBCF6B33AB51`)
+is therefore closed as a vendor-confirmed false positive. The remaining
+step is host-side confirmation that the detection no longer fires after
+the definition update arrives — tracked in
+`docs/evidence/kaspersky-20261209-review-note.md`.
+
+## Submitted request (preserved verbatim below)
 
 ---
 

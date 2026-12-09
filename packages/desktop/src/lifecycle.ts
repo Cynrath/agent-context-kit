@@ -31,17 +31,23 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   type Access,
+  activateArmedSessionPolicies,
   addSessionGrantDir,
   auditEvent,
   clearPersistentReadGrants,
   clearSessionGrantsDir,
   findActiveGrant,
   loadAccess,
+  loadPermissionPolicy,
   loadReadConsents,
   loadSessionGrantsDir,
+  migratePermissionPolicy,
+  normalizePermissionPolicy,
+  type PermissionPolicy,
   persistentReadGrant,
   removePersistentReadGrant,
   removeReadBlock,
+  savePermissionPolicy,
   stateBase,
 } from "@cynrath/ackit-local-tools";
 import {
@@ -724,6 +730,20 @@ export type DesktopController = {
     | { ok: true; revoked: boolean; cleared: number }
     | { ok: true; category: string; kind: "session" | "timed"; expiresAt?: number }
   >;
+  /**
+   * TASK-0152 connection-independent permission policy. Explicit local
+   * panel/tests only; MCP arguments can never reach these helpers (same
+   * authority boundary as `setLiveGrant`).
+   */
+  getPermissionPolicy: () => Promise<{
+    policy: PermissionPolicy;
+    connected: boolean;
+    liveRoot: string | null;
+  }>;
+  applyPermissionPolicy: (
+    policy: unknown,
+    expected: unknown,
+  ) => Promise<{ activated: number; failed: number }>;
 };
 
 /** Launch the resident approval producer with heartbeat, tray and session IPC. */
@@ -1769,6 +1789,32 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
           );
         }
       }
+      // --- TASK-0152 connection-independent permission policy. Explicit
+      // --- local panel action only (never MCP/remote/UI-state). The panel
+      // --- sends the complete intended document; the op validates roots
+      // --- against authorized workspaces, saves atomically, and activates
+      // --- armed session entries when connected (no reconnect needed).
+      case "get-permission-policy": {
+        try {
+          return { ok: true, ...(await doGetPermissionPolicy()) };
+        } catch (error) {
+          throw new PanelFault(
+            error instanceof Error ? error.message.slice(0, 300) : "Permission policy unavailable",
+          );
+        }
+      }
+      case "set-permission-policy": {
+        try {
+          const result = await doApplyPermissionPolicy(input["policy"], input["expected"]);
+          return { ok: true, ...result };
+        } catch (error) {
+          throw new PanelFault(
+            error instanceof Error
+              ? error.message.slice(0, 300)
+              : "Permission policy update failed",
+          );
+        }
+      }
       // --- Phase-2 guarded credential delete (task-4 owned; task-5: keep log
       // --- clear actions separate). Challenge + typed-phrase confirm only;
       // --- direct deletes are rejected. Tokens are never logged.
@@ -1997,6 +2043,101 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
     webPanel.open(tab);
   };
 
+  // TASK-0152 helpers: shared by the panel permission-policy ops and the
+  // controller methods (tests). Throw plain Errors; the panel ops map them
+  // to PanelFault. Never invent authority: MCP args cannot reach here, only
+  // the explicit local panel action / controller caller.
+  const doGetPermissionPolicy = async (): Promise<{
+    policy: PermissionPolicy;
+    connected: boolean;
+    liveRoot: string | null;
+  }> => {
+    try {
+      await migratePermissionPolicy(env);
+    } catch {
+      throw new Error("Permission policy unreadable; open Permissions to review or reset it");
+    }
+    const policy = await loadPermissionPolicy(env);
+    if (policy === null) throw new Error("Permission policy unavailable");
+    return {
+      policy,
+      connected: tunnelHandle !== null && !tunnelConnecting,
+      liveRoot: tunnelRoot,
+    };
+  };
+  const doApplyPermissionPolicy = async (
+    raw: unknown,
+    expected: unknown,
+  ): Promise<{ activated: number; failed: number }> => {
+    if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+      throw new Error("Invalid permission policy");
+    }
+    const access = await loadAccess(env);
+    const allowed = new Set(
+      access.workspaces.map((w) =>
+        process.platform === "win32" ? String(w).toLowerCase() : String(w),
+      ),
+    );
+    const submitted = (raw as { overrides?: Record<string, unknown> }).overrides ?? {};
+    for (const root of Object.keys(submitted)) {
+      const key = process.platform === "win32" ? root.toLowerCase() : root;
+      if (!allowed.has(key)) throw new Error("Unauthorized workspace scope");
+    }
+    const prev = await loadPermissionPolicy(env).catch(() => null);
+    if (prev !== null && expected !== undefined) {
+      let baseline: PermissionPolicy;
+      try {
+        baseline = normalizePermissionPolicy(expected);
+      } catch {
+        throw new Error("Permission policy changed elsewhere; refresh before applying");
+      }
+      if (JSON.stringify(baseline) !== JSON.stringify(prev)) {
+        throw new Error("Permission policy changed elsewhere; refresh before applying");
+      }
+    }
+    const saved = await savePermissionPolicy(env, raw);
+    const changed: string[] = [];
+    const cats = ["read", "file-write", "doc-write", "search"] as const;
+    for (const cat of cats) {
+      const o = prev?.global[cat];
+      const n = saved.global[cat];
+      const fmt = (e: typeof n | undefined) =>
+        !e ? "—" : e.decision === "allow" ? `allow/${e.duration}` : e.decision;
+      if (JSON.stringify(o ?? null) !== JSON.stringify(n)) {
+        changed.push(`${cat}: ${fmt(o)}→${fmt(n)}`);
+      }
+    }
+    const prevRoots = prev ? Object.keys(prev.overrides).length : 0;
+    const nextRoots = Object.keys(saved.overrides).length;
+    if (prevRoots !== nextRoots) changed.push(`workspace overrides: ${prevRoots}→${nextRoots}`);
+    await auditEvent(
+      env,
+      "PERMISSION POLICY",
+      tunnelRoot ?? "desktop",
+      "approved",
+      changed.length > 0
+        ? `permission policy applied (${changed.join("; ").slice(0, 280)})`
+        : "permission policy applied (no changes)",
+    );
+    let activated = 0;
+    let failed = 0;
+    if (
+      tunnelHandle !== null &&
+      !tunnelConnecting &&
+      tunnelRoot !== null &&
+      tunnelSession !== null
+    ) {
+      try {
+        const result = await activateArmedSessionPolicies(env, tunnelRoot, tunnelSession.dir);
+        activated = result.activated;
+        failed = result.failed;
+      } catch {
+        failed += 1;
+      }
+    }
+    await flushTunnelUi();
+    return { activated, failed };
+  };
   // TASK-0149 slice 5 helper: shared by the panel `set-grant` op and the
   // controller `setLiveGrant` (tests). Throws plain Errors; the panel op
   // maps them to PanelFault. Never invents authority: MCP args cannot reach
@@ -2481,6 +2622,35 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
             appliedPersistentRoot = null;
           }
         }
+        // TASK-0152: connection-independent policy. Ensure the policy file
+        // exists and is readable (a corrupt file aborts the connect with an
+        // actionable error — the panel can still review/reset it while
+        // disconnected), then activate armed one-time session preferences
+        // for this root. Activation is best-effort: a failed write keeps
+        // the arm so a later connect retries, and missing grants fail
+        // closed in the authorizer.
+        if (ownedSession !== null && typeof root === "string") {
+          try {
+            await migratePermissionPolicy(env);
+          } catch {
+            clearGrantMemory();
+            throw new Error("Permission policy unreadable; open Permissions to review or reset it");
+          }
+          try {
+            const { activated } = await activateArmedSessionPolicies(env, root, ownedSession.dir);
+            if (activated > 0) {
+              await auditEvent(
+                env,
+                "PERMISSION POLICY",
+                root,
+                "approved",
+                `session preferences activated on connect (${activated})`,
+              );
+            }
+          } catch {
+            // Armed entries stay armed; absence of grants fails closed.
+          }
+        }
         const tunnelOpts = {
           cwd,
           profile: opts.profile,
@@ -2710,6 +2880,8 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
       return { revoked };
     },
     setLiveGrant: async (category, duration) => doSetLiveGrant(category, duration),
+    getPermissionPolicy: async () => doGetPermissionPolicy(),
+    applyPermissionPolicy: async (policy, expected) => doApplyPermissionPolicy(policy, expected),
     stop: async () => {
       if (closed) return;
       closed = true;

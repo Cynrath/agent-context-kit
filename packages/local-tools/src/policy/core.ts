@@ -737,7 +737,7 @@ export class LocalCore {
   private async sessionGrantKind(
     action: string,
     p: string,
-  ): Promise<{ category: string; kind: "session" | "timed" } | null> {
+  ): Promise<{ category: string; kind: "session" | "timed" | "persistent" } | null> {
     if (this.env["ACKIT_LOCAL_MANAGED"] !== "1" || this.env["ACKIT_LOCAL_TUNNEL_SESSION"] !== "1") {
       return null;
     }
@@ -745,6 +745,46 @@ export class LocalCore {
     const category = grants.categoryForAction(action);
     if (category === null) return null;
     const now = Date.now();
+    // TASK-0152 connection-independent policy: an explicit deny in the
+    // persistent policy wins over everything below, including live
+    // transient grants (revocation applies without delay). Absent file =
+    // no policy (legacy behavior); corrupt file = fail closed.
+    try {
+      const { loadPermissionPolicy, resolveEffectiveCategory, effectiveAllows } = await import(
+        "./permission-policy.js"
+      );
+      const policy = await loadPermissionPolicy(this.env);
+      if (policy !== null) {
+        const effective = resolveEffectiveCategory(policy, this.root, category, now);
+        if (effective.effective === "deny") {
+          await this.audit(action, rel(this.root, p), "denied", "explicit permission-policy deny");
+          throw new PolicyFault("APPROVAL_DENIED");
+        }
+        if (effective.effective === "allow" && effectiveAllows(effective)) {
+          await this.revalidateGrant(action, p, category);
+          const kind = effective.kind === "persistent" ? "persistent" : "timed";
+          await this.audit(
+            action,
+            rel(this.root, p),
+            "approved",
+            `explicit ${kind} permission-policy grant`,
+          );
+          // Liveness recheck without recursion: reload and re-resolve; a
+          // changed or vanished policy fails closed instead of serving.
+          const fresh = await loadPermissionPolicy(this.env);
+          if (fresh === null) {
+            denied();
+          } else {
+            const again = resolveEffectiveCategory(fresh, this.root, category, Date.now());
+            if (again.effective !== "allow" || !effectiveAllows(again)) denied();
+          }
+          return { category, kind };
+        }
+      }
+    } catch (error) {
+      if (error instanceof PolicyFault && error.code === "APPROVAL_DENIED") throw error;
+      denied();
+    }
     // Authoritative store first: survives per-call env copies and is shared
     // between the MCP child and the resident revoker.
     try {
@@ -773,18 +813,20 @@ export class LocalCore {
     const access = await loadAccess(this.env);
     if (!access?.workspaces.some((root) => equal(root, this.root))) denied();
     const cats = (await loadCategories(this.env)).categories;
+    // TASK-0152: connect-time env capability flags (ACKIT_LOCAL_ENABLE_WRITE
+    // / _SEARCH) are intentionally NOT rechecked here. They are immutable for
+    // the life of the child process and every grant-creation path already
+    // gates on them (popup modal gate, set-grant capability gate, explicit
+    // tunnel-connect opts, policy activation from an explicit user choice),
+    // so a request-time recheck adds no security — it only vetoes legitimate
+    // live policy (e.g. session preferences activated after a flag-less
+    // connect) and forces reconnects. Deny paths (categories deny, workspace
+    // membership, path identity, session liveness) are all preserved below.
     if (category === "read") {
       if (cats.read === "deny") denied();
     } else if (category === "file-write" || category === "doc-write") {
       if (cats.write === "deny") denied();
-      const flag = this.env["ACKIT_LOCAL_ENABLE_WRITE"];
-      const legacy = this.env["LOCAL_MCP_ENABLE_WRITE"];
-      if (flag !== "1" && legacy !== "1") denied();
-    } else if (category === "search") {
-      const flag = this.env["ACKIT_LOCAL_ENABLE_SEARCH"];
-      const legacy = this.env["LOCAL_MCP_ENABLE_SEARCH"];
-      if (flag !== "1" && legacy !== "1") denied();
-    } else {
+    } else if (category !== "search") {
       denied();
     }
     await this.requireSession();
@@ -902,18 +944,28 @@ export class LocalCore {
       const grantCategory = category as import("./session-grants.js").GrantCategory;
       await this.requireSession();
       // Capability gates: a grant never enables what policy forbids.
-      if (grantCategory === "file-write" || grantCategory === "doc-write") {
-        const flag = this.env["ACKIT_LOCAL_ENABLE_WRITE"] ?? this.env["LOCAL_MCP_ENABLE_WRITE"];
-        if (flag !== "1") {
+      // TASK-0152: the live permission policy is the authority — an explicit
+      // deny here refuses creation (the request path would deny it anyway).
+      // Connect-time env capability flags no longer veto an explicit per-call
+      // popup approval; they remain only as the legacy connect-time seed.
+      // Categories deny and every other revalidation still apply per request.
+      {
+        const { loadPermissionPolicy, resolveEffectiveCategory } = await import(
+          "./permission-policy.js"
+        );
+        let policy: Awaited<ReturnType<typeof loadPermissionPolicy>> = null;
+        try {
+          policy = await loadPermissionPolicy(this.env);
+        } catch {
           await this.audit(action, target, "denied");
           denied();
         }
-      }
-      if (grantCategory === "search") {
-        const flag = this.env["ACKIT_LOCAL_ENABLE_SEARCH"] ?? this.env["LOCAL_MCP_ENABLE_SEARCH"];
-        if (flag !== "1") {
-          await this.audit(action, target, "denied");
-          denied();
+        if (policy !== null) {
+          const effective = resolveEffectiveCategory(policy, this.root, grantCategory, Date.now());
+          if (effective.effective === "deny") {
+            await this.audit(action, target, "denied", "explicit permission-policy deny");
+            throw new PolicyFault("APPROVAL_DENIED");
+          }
         }
       }
       const kind = choice === "session" ? "session" : "timed";

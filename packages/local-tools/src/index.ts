@@ -43,6 +43,28 @@ export {
 } from "./policy/core.js";
 export { filePolicy, handlesFilePolicy } from "./policy/files.js";
 export type {
+  ActivationResult,
+  CategoryPolicy,
+  EffectivePolicy,
+  PermissionPolicy,
+  PolicyCategory,
+  PolicyDecision,
+  PolicyDuration,
+} from "./policy/permission-policy.js";
+export {
+  activateArmedSessionPolicies,
+  defaultPermissionPolicy,
+  effectiveAllows,
+  loadPermissionPolicy,
+  migratePermissionPolicy,
+  normalizePermissionPolicy,
+  PERMISSION_POLICY_FILE,
+  POLICY_CATEGORIES,
+  prunePermissionPolicyRoots,
+  resolveEffectiveCategory,
+  savePermissionPolicy,
+} from "./policy/permission-policy.js";
+export type {
   GrantCategory,
   GrantKind,
   SessionGrantRecord,
