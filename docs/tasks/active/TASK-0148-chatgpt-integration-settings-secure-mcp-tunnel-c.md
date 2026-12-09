@@ -260,3 +260,11 @@ user client/profile/vault/state auto-delete or overwrite.
   no force-enable path; updater literals fully covered in TR/EN/DE panel map.
   Focused updater suites 45/45 PASS on this branch.
   Evidence: `docs/evidence/TASK-0148-apply-button-reason-analysis.md`.
+- Round 11 (v0.6.0 branch): §6/§8 reconciliation finding — panel.js
+  unconditionally disables Apply on the development channel
+  (`syncProductControls`), while the dispatch layer serves development
+  applies via re-verified `stageDevelopmentCandidate`; TASK-0133 Round-08
+  "guard removed by mechanism" refers to dispatch only, leaving the UI path
+  unreachable from the panel while the live checklist describes pressing
+  Apply. Guard owned by pending TASK-0133: NOT changed here.
+  Evidence: `docs/evidence/TASK-0148-development-apply-inconsistency.md`.
