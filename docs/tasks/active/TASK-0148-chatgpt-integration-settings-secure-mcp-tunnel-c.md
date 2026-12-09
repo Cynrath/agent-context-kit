@@ -1,7 +1,7 @@
 ---
 id: "TASK-0148"
 title: "ChatGPT integration settings Secure MCP Tunnel client setup and profile management"
-status: active
+status: blocked
 schemaVersion: 2
 dependencies:
   - "TASK-0147"
@@ -268,3 +268,11 @@ user client/profile/vault/state auto-delete or overwrite.
   unreachable from the panel while the live checklist describes pressing
   Apply. Guard owned by pending TASK-0133: NOT changed here.
   Evidence: `docs/evidence/TASK-0148-development-apply-inconsistency.md`.
+- Round 12 (v0.6.0 branch): status transition active → blocked.
+  Implementation slices (rounds 2-8 pre-merge + rounds 9-11 verification on
+  this branch) are recorded with evidence. Remaining items are all
+  externally gated: live user acceptance (clean-install, real GUI
+  hide/re-show, ChatGPT live calls) and final exact-head CI at PR time;
+  dependency TASK-0147 is likewise blocked on user-gated GUI acceptance.
+  No code gate weakened; resume here for the acceptance pass. This frees
+  the single-active-task slot for the goal-ordered next work (TASK-0153).
