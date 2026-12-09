@@ -241,3 +241,9 @@ user client/profile/vault/state auto-delete or overwrite.
   upstream file; profile-init compares managed vs upstream tunnel ID first.
   Existing client never re-downloaded; settings + vault untouched. Gates
   green; single `smoke:package` PASS; new kept candidate + SHA256 below.
+- Round 8 continued (same session): +metadata versions narrowed
+  (prerelease/dirty rejected), multi-home upstream lookup (Roaming antes Local
+  AppData, XDG/home), comment-tolerant tunnel_id scan with absent vs
+  unreadable split, key-by-env verify + mismatch guard; panel import armed
+  only on success path. Final: `tunnel-client` 33/33, panel-chatgpt 6/6,
+  gates green, smoke PASS.
