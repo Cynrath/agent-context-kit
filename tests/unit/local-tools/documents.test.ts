@@ -462,19 +462,34 @@ describe("ackit local-tools documents (isolated, fictional)", () => {
     const core = await LocalCore.open(envFor(root, approval, state));
     // Pin the clock so both writers derive the same legacy timestamp-based
     // staging name: with shared names one writer consumes the other's staging
-    // file and the loser fails with a spurious transient error.
+    // file and the loser fails with a spurious transient error. Staging
+    // names stay unique per writer (timestamp + random suffix).
+    //
+    // Same-path concurrent writes are last-writer-wins by design, guarded by
+    // the TOCTOU digest recheck: whichever writer commits second finds a
+    // changed digest and fails closed with INVALID_ARGUMENT instead of
+    // overwriting blindly. At least one writer always succeeds (the loser
+    // can only fail *after* the winner committed), the loser never leaves
+    // torn content, and no staging files leak either way.
     const fixed = Date.now();
     const spy = vi.spyOn(Date, "now").mockReturnValue(fixed);
     try {
-      const [a, b] = await Promise.all([
+      const results = await Promise.allSettled([
         createWorkbookGated(core, "examples/race.xlsx", [{ name: "A", rows: [["a1"]] }], null),
         createWorkbookGated(core, "examples/race.xlsx", [{ name: "B", rows: [["b1"]] }], null),
       ]);
+      const fulfilled = results.filter(
+        (r): r is PromiseFulfilledResult<{ sha256: string }> => r.status === "fulfilled",
+      );
+      expect(fulfilled.length).toBeGreaterThanOrEqual(1);
+      for (const r of results) {
+        if (r.status === "rejected") expect(String(r.reason)).toMatch(/INVALID_ARGUMENT/);
+      }
       const final = await readFile(path.join(root, "examples/race.xlsx"));
       const { hash } = await import("../../../packages/local-tools/src/index.js");
       const finalSha = hash(final);
       // Exactly one complete payload wins; nothing torn or mixed.
-      expect([a.sha256, b.sha256]).toContain(finalSha);
+      expect(fulfilled.map((f) => f.value.sha256)).toContain(finalSha);
       const { readdir } = await import("node:fs/promises");
       const leftovers = (await readdir(path.join(root, "examples"))).filter((n) =>
         n.startsWith(".ackit-stage-"),

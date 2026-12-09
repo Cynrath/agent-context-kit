@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { packIsolatedProject } from "../../../scripts/isolated-package.mjs";
-import { runPnpm } from "../../../scripts/pnpm-launcher.mjs";
 import { renderMarkdownReport } from "../../../src/core/reporting/index.js";
 import { getPackageIdentity } from "../../../src/shared/version.js";
 
@@ -84,19 +83,11 @@ describe("version identity triple-check (REQ-ARCH-009)", () => {
     expect(markdown).toContain(`ackit ${pkgVersion}`);
   });
 
-  it("real tarball installs into a temp consumer and the installed CLI passes smoke", () => {
-    const work = mkdtempSync(path.join(tmpdir(), "ackit-tar-e2e-"));
-    const before = checkoutBuildStamps();
-    try {
-      // Verified launcher (native-exe direct vs JS-via-Node, exact argv,
-      // no shell:true) — replaces the legacy `pnpm.cmd` + shell shim that
-      // routed the native binary through Node and emitted DEP0190.
-      runPnpm(["run", "smoke:package"], { cwd: REPO_ROOT, repoRoot: REPO_ROOT });
-      expect(checkoutBuildStamps(), "package smoke must preserve the shared CLI build").toEqual(
-        before,
-      );
-    } finally {
-      rmSync(work, { recursive: true, force: true });
-    }
-  }, 360000);
+  // NOTE (TASK-0152 follow-up, CI 48307865191): the in-suite duplicate of
+  // `pnpm run smoke:package` (full pack + isolated install + CLI smoke, up
+  // to 360s) was removed after it hit ETIMEDOUT on loaded Windows runners.
+  // No coverage is lost: the exact same script runs as three dedicated
+  // `package-smoke` CI jobs (ubuntu/windows/macos), which own the
+  // install-consumer proof. The tarball-contents test above keeps the fast
+  // in-suite check (pack output allowlist + no build-tree mutation).
 });
