@@ -19,10 +19,22 @@ async function collectFiles(dir: string): Promise<string[]> {
 describe("offline-egress contract — static", () => {
   it("no outbound primitives in shipped src runtime except allowlisted node:http", async () => {
     const srcFiles = await collectFiles(path.join(repoRoot, "src"));
-    const allowlisted = new Set(["src/core/dashboard/server.ts", "src/core/reporting/serve.ts"]);
+    const localToolsFiles = await collectFiles(path.join(repoRoot, "packages/local-tools")).catch(
+      () => [],
+    );
+    const desktopFiles = await collectFiles(path.join(repoRoot, "packages/desktop")).catch(
+      () => [],
+    );
+    const allFiles = [...srcFiles, ...localToolsFiles, ...desktopFiles];
+    const allowlisted = new Set([
+      "src/core/dashboard/server.ts",
+      "src/core/reporting/serve.ts",
+      "packages/desktop/src/web-panel.ts",
+      "packages/desktop/dist/web-panel.js",
+    ]);
     let violations: string[] = [];
 
-    for (const full of srcFiles) {
+    for (const full of allFiles) {
       const rel = path.relative(repoRoot, full).split(path.sep).join("/");
       if (rel.endsWith(".d.ts")) continue;
       const content = await fsp.readFile(full, "utf8");
@@ -47,6 +59,27 @@ describe("offline-egress contract — static", () => {
       ];
 
       for (const [re, msg] of checks) {
+        if (
+          [
+            "packages/desktop/src/approval-sound.ts",
+            "packages/desktop/dist/approval-sound.js",
+          ].includes(rel) &&
+          msg === "node:https import"
+        )
+          continue;
+        // ADR-0039: the shared product updater's single narrow network
+        // exception — explicit user-initiated update checks/downloads only
+        // (canonical GitHub API/release hosts + trusted npm registry,
+        // redirect/host allowlist, no credentials). Source and compiled
+        // counterparts are allowlisted separately by exact path.
+        if (
+          [
+            "packages/desktop/src/product-update/sources.ts",
+            "packages/desktop/dist/product-update/sources.js",
+          ].includes(rel) &&
+          msg === "node:https import"
+        )
+          continue;
         // Skip if content contains only comment? We flag anyway.
         // But filter out $schema https:// lines for https check? Our regex for http.request already filters, not for axios.
         // For axios we need to ensure it's not just comment
@@ -74,7 +107,9 @@ describe("offline-egress contract — static", () => {
         }
       }
 
-      // fetch checks: only relative /api/... allowed
+      // fetch checks: only relative /api/... allowed, plus the narrow
+      // ADR-0042 explicit-install exception (exact tunnel-client paths with
+      // manual-redirect + allowlist guards; source and compiled parity).
       const fetchRe = /fetch\s*\(/g;
       for (const m of content.matchAll(fetchRe)) {
         const snippet = content.slice(m.index ?? 0, (m.index ?? 0) + 150);
@@ -90,8 +125,26 @@ describe("offline-egress contract — static", () => {
             violations.push(`${rel}: fetch remote URL ${url}`);
           }
         } else {
-          // dynamic fetch — check if in src/core/dashboard — only allowlisted is literal
-          // If any dynamic fetch in src, flag
+          // ADR-0042 narrow exception: exact tunnel-client paths only, exact
+          // `fetch(current,` with manual redirect, all guards present.
+          // Anything else (general dynamic fetch, missing guards) still fails.
+          const tunnelClientPaths = new Set([
+            "packages/desktop/src/tunnel-client.ts",
+            "packages/desktop/dist/tunnel-client.js",
+          ]);
+          if (
+            tunnelClientPaths.has(rel) &&
+            snippet.includes("fetch(current,") &&
+            [
+              "assertAllowlisted",
+              "isAllowedDownloadResult",
+              'redirect: "manual"',
+              "allowlistedBaseUrl",
+              "maxArchiveBytes",
+            ].every((g) => content.includes(g))
+          ) {
+            continue;
+          }
           violations.push(`${rel}: fetch dynamic variable ${snippet.slice(0, 40)}`);
         }
       }
@@ -125,6 +178,46 @@ describe("offline-egress contract — static", () => {
       console.error("violations:", violations);
     }
     expect(violations).toEqual([]);
+  });
+
+  it("ADR-0042 explicit-install fetch stays narrowly allowlisted with guards", async () => {
+    const guards = [
+      "assertAllowlisted",
+      "isAllowedDownloadResult",
+      'redirect: "manual"',
+      "allowlistedBaseUrl",
+      "maxArchiveBytes",
+    ];
+    for (const rel of [
+      "packages/desktop/src/tunnel-client.ts",
+      "packages/desktop/dist/tunnel-client.js",
+    ]) {
+      const content = await fsp.readFile(path.join(repoRoot, rel), "utf8");
+      // Exact explicit-install shape only; no general dynamic fetch.
+      expect(content).toMatch(/fetch\(current,\s*\{\s*redirect:\s*"manual"/);
+      for (const guard of guards) {
+        expect(content).toContain(guard);
+      }
+      // Runtime key never flows into the downloader; downloads stay opt-in.
+      // The managed run path may pass CONTROL_PLANE_API_KEY to the child via
+      // env, but fetchReleaseAsset itself takes only (url, manifest, asset).
+      const fetchFn = content.slice(content.indexOf("export async function fetchReleaseAsset"));
+      expect(fetchFn).not.toContain("apiKey");
+      expect(fetchFn).not.toContain("CONTROL_PLANE_API_KEY");
+      // Pinned manifest base only; no latest-tracking or off-host hosts.
+      expect(content).toContain("allowlistedBaseUrl");
+    }
+    // Negative: exactly one dynamic fetch per file (the explicit-install
+    // hop). Any additional dynamic fetch would be a desktop-wide allow and
+    // must fail the gate above.
+    for (const rel of [
+      "packages/desktop/src/tunnel-client.ts",
+      "packages/desktop/dist/tunnel-client.js",
+    ]) {
+      const content = await fsp.readFile(path.join(repoRoot, rel), "utf8");
+      const dynamicFetches = [...content.matchAll(/fetch\s*\(\s*[^'"`/]/g)];
+      expect(dynamicFetches.length).toBe(1);
+    }
   });
 
   it("extensions/vscode has no network client", async () => {

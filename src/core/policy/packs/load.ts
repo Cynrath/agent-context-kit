@@ -149,11 +149,15 @@ async function resolveLocalPath(
   return { kind: "local", abs: resolved };
 }
 
-function resolvePackagePath(
+async function resolvePackagePath(
   repoRoot: string,
   entry: string,
-): { kind: "pkg"; abs: string } | { kind: "error"; diagnostic: ScanDiagnostic } {
+): Promise<{ kind: "pkg"; abs: string } | { kind: "error"; diagnostic: ScanDiagnostic }> {
   // entry forms: npm:pkg/subpath or node_modules/pkg/... or pkg:...
+  // subPath is attacker-controlled repo content, so it must stay inside the
+  // resolved pre-installed package directory (lexical + realpath, mirroring
+  // the local branch). A `..` escape would otherwise read an arbitrary local
+  // file as a trusted rule pack.
   let spec = entry;
   if (spec.startsWith("npm:")) spec = spec.slice(4);
   else if (spec.startsWith("pkg:")) spec = spec.slice(4);
@@ -174,10 +178,9 @@ function resolvePackagePath(
   const pkg = slash === -1 ? spec : spec.slice(0, slash);
   const subPath = slash === -1 ? "" : spec.slice(slash + 1);
   const req = createRequire(path.join(repoRoot, "package.json"));
+  let pkgDir: string;
   try {
-    const pkgJson = req.resolve(`${pkg}/package.json`);
-    const pkgDir = path.dirname(pkgJson);
-    return { kind: "pkg", abs: path.join(pkgDir, subPath) };
+    pkgDir = path.dirname(req.resolve(`${pkg}/package.json`));
   } catch {
     return {
       kind: "error",
@@ -187,6 +190,35 @@ function resolvePackagePath(
       },
     };
   }
+  const joined = path.join(pkgDir, subPath);
+  if (
+    path.relative(pkgDir, joined).startsWith("..") ||
+    path.isAbsolute(path.relative(pkgDir, joined))
+  ) {
+    return {
+      kind: "error",
+      diagnostic: { code: "POL-ROOT-ESCAPE", message: `pack path escapes package: ${entry}` },
+    };
+  }
+  try {
+    const [realPkg, real] = await Promise.all([fsp.realpath(pkgDir), fsp.realpath(joined)]);
+    const rel = path.relative(realPkg, real);
+    if (rel.startsWith("..") || path.isAbsolute(rel)) {
+      return {
+        kind: "error",
+        diagnostic: {
+          code: "POL-ROOT-ESCAPE",
+          message: `pack path escapes package via link: ${entry}`,
+        },
+      };
+    }
+  } catch {
+    return {
+      kind: "error",
+      diagnostic: { code: "POL-PACK-NOT-FOUND", message: `pack file not found: ${entry}` },
+    };
+  }
+  return { kind: "pkg", abs: joined };
 }
 
 function isPackageEntry(entry: string): boolean {
@@ -308,7 +340,7 @@ export async function loadRulePacks(
     }
     let abs: string;
     if (isPackageEntry(entry)) {
-      const res = resolvePackagePath(root.canonicalPath, entry);
+      const res = await resolvePackagePath(root.canonicalPath, entry);
       if (res.kind === "error") {
         diagnostics.push(res.diagnostic);
         return;

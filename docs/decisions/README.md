@@ -51,3 +51,9 @@ Distribution correction (Accepted 2026-11-17):
 - [ADR-0034 source-built Action distribution](ADR-0034-source-built-action-distribution.md)
   amends ADR-0020's entrypoint/bootstrap while preserving offline runtime and
   avoiding committed generated output.
+
+Local toolkit integration decisions:
+
+- [ADR-0035 — Scanner and Readiness evidence](ADR-0035-evidence-based-scan-and-readiness.md)
+- [ADR-0036 — Local MCP workspace and permissions](ADR-0036-local-mcp-workspace-and-permission-boundary.md)
+- [ADR-0037 — Project MCP client setup](ADR-0037-project-mcp-client-setup.md)

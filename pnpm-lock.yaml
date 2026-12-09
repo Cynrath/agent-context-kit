@@ -8,18 +8,48 @@ importers:
 
   .:
     dependencies:
+      '@audio/decode-mp3':
+        specifier: 1.3.1
+        version: 1.3.1
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.2
         version: 1.32.2(supports-color@8.1.1)(zod@4.6.7)
+      '@pdf-lib/fontkit':
+        specifier: 1.1.1
+        version: 1.1.1
+      '@webviewjs/webview':
+        specifier: 0.6.0
+        version: 0.6.0
       commander:
         specifier: ^15.0.0
         version: 15.0.0
+      docx:
+        specifier: 9.16.2
+        version: 9.16.2
       ignore:
         specifier: ^7.0.6
         version: 7.0.6
+      js-tokens:
+        specifier: 10.0.0
+        version: 10.0.0
+      jsonc-parser:
+        specifier: 3.3.1
+        version: 3.3.1
+      pdf-lib:
+        specifier: ^1.17.1
+        version: 1.17.1
       picomatch:
         specifier: ^4.0.5
         version: 4.0.5
+      pizzip:
+        specifier: ^3.2.0
+        version: 3.3.0
+      smol-toml:
+        specifier: 1.9.1
+        version: 1.9.1
+      unpdf:
+        specifier: ~1.8.1
+        version: 1.8.1
       yaml:
         specifier: ^2.9.0
         version: 2.9.0
@@ -30,6 +60,12 @@ importers:
       '@biomejs/biome':
         specifier: ^2.5.10
         version: 2.5.10
+      '@cynrath/ackit-desktop':
+        specifier: workspace:*
+        version: link:packages/desktop
+      '@cynrath/ackit-local-tools':
+        specifier: workspace:*
+        version: link:packages/local-tools
       '@types/node':
         specifier: ^24.10.9
         version: 24.13.3
@@ -77,7 +113,45 @@ importers:
         specifier: ^5.5.0
         version: 5.9.3
 
+  packages/desktop:
+    dependencies:
+      '@audio/decode-mp3':
+        specifier: 1.3.1
+        version: 1.3.1
+      '@cynrath/ackit-local-tools':
+        specifier: workspace:*
+        version: link:../local-tools
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    optionalDependencies:
+      '@webviewjs/webview':
+        specifier: 0.6.0
+        version: 0.6.0
+
+  packages/local-tools:
+    dependencies:
+      '@pdf-lib/fontkit':
+        specifier: 1.1.1
+        version: 1.1.1
+      docx:
+        specifier: 9.16.2
+        version: 9.16.2
+      pdf-lib:
+        specifier: ^1.17.1
+        version: 1.17.1
+      pizzip:
+        specifier: ^3.2.0
+        version: 3.3.0
+      unpdf:
+        specifier: ~1.8.1
+        version: 1.8.1
+
 packages:
+
+  '@audio/decode-mp3@1.3.1':
+    resolution: {integrity: sha512-GhGm6C2hwngU+t5uEpUc94jZGCrCIXrgfneDURfK9/2tgFAWHVeckFNsSRmL4+Vd7u32uv8wQamjTnBSlrkVGA==}
+    engines: {node: '>=18'}
 
   '@babel/helper-string-parser@7.29.7':
     resolution: {integrity: sha512-Pb5ijPrZ89GDH8223L4UP8i6QApWxs04RbPQJTeWDV0/keR2E36MeKnyr6LYmUUvqRRI+Iv87SuF1W6ErINzYw==}
@@ -301,6 +375,9 @@ packages:
     cpu: [x64]
     os: [win32]
 
+  '@eshaz/web-worker@1.2.2':
+    resolution: {integrity: sha512-WxXiHFmD9u/owrzempiDlBB1ZYqiLnm9s6aPc8AlFQalq2tKmqdmMr9GXOupDgzXtqnBipj8Un0gkIm7Sjf8mw==}
+
   '@hono/node-server@2.1.8':
     resolution: {integrity: sha512-jdf7FHh6A1lzjpHHQUgxsg2GeER2vMetnAOfeActzcoli6jamlK+NAwL6Dsr5Fl3BS3tYUQzCdtZjU8Qxv7bEA==}
     engines: {node: '>=20'}
@@ -333,6 +410,15 @@ packages:
 
   '@oxc-project/types@0.146.0':
     resolution: {integrity: sha512-XC0QsnnhVe7sLIWmYmdPw7x5P0h4W8vUU3Nv1ySgWXtvCz8NizoAEpGXA0sOYoJQV2Rl13LgURAHQ5cI5ILCSA==}
+
+  '@pdf-lib/fontkit@1.1.1':
+    resolution: {integrity: sha512-KjMd7grNapIWS/Dm0gvfHEilSyAmeLvrEGVcqLGi0VYebuqqzTbgF29efCx7tvx+IEbG3zQciRSWl3GkUSvjZg==}
+
+  '@pdf-lib/standard-fonts@1.0.0':
+    resolution: {integrity: sha512-hU30BK9IUN/su0Mn9VdlVKsWBS6GyhVfqjwl1FjZN4TxP6cCw0jP2w7V3Hf5uX7M0AZJ16vey9yE0ny7Sa59ZA==}
+
+  '@pdf-lib/upng@1.0.1':
+    resolution: {integrity: sha512-dQK2FUMQtowVP00mtIksrlZhdFXQZPC+taih1q4CvPZ5vqdxR/LKBaFg0oAfzd1GlHZXXSPdQfzQnt+ViGvEIQ==}
 
   '@pkgjs/parseargs@0.11.0':
     resolution: {integrity: sha512-+1VkjdD0QBLPodGrJUeqarH8VAIvQODIbwh9XpP5Syisf7YoQgsJKPNFoqqLQlu+VQ/tVSshMR6loPMn8U+dPg==}
@@ -457,6 +543,9 @@ packages:
 
   '@types/node@24.13.3':
     resolution: {integrity: sha512-Dh8vAsV36ig5wa9OX4pXvMc9D3Veibfw2wix0CUwYODLD8nkj9UsLjASr49nPg+2eKzxhBV+v7L8pXvT4e639Q==}
+
+  '@types/node@26.6.11':
+    resolution: {integrity: sha512-uUyQ2XLEz+EXh34lmS3GhKrkqn/8FU7KUiKRpk347At2bmnMVWss45yz8b4FG/tUtmV1tV/+TVkITItPROyeeQ==}
 
   '@types/picomatch@4.0.3':
     resolution: {integrity: sha512-iG0T6+nYJ9FAPmx9SsUlnwcq1ZVRuCXcVEvWnntoPlrOpwtSTKNDC9uVAxTsC3PUvJ+99n4RpAcNgBbHX3JSnQ==}
@@ -625,6 +714,89 @@ packages:
   '@vscode/test-electron@2.5.2':
     resolution: {integrity: sha512-8ukpxv4wYe0iWMRQU18jhzJOHkeGKbnw7xWRX3Zw1WJA4cEKbHcmmLPdPrPtL6rhDcrlCZN+xKRpv09n4gRHYg==}
     engines: {node: '>=16'}
+
+  '@wasm-audio-decoders/common@9.0.7':
+    resolution: {integrity: sha512-WRaUuWSKV7pkttBygml/a6dIEpatq2nnZGFIoPTc5yPLkxL6Wk4YaslPM98OPQvWacvNZ+Py9xROGDtrFBDzag==}
+
+  '@webviewjs/webview-android-arm-eabi@0.6.0':
+    resolution: {integrity: sha512-woP0b8Ol4u2lxgPrmihvDbOfVEJtL2wW92zSOcOAWnwiQg+FYhsnfeIIkrgMnfpMYh+eOsrf/0XXtuVThzkfog==}
+    engines: {node: '>= 24'}
+    cpu: [arm]
+    os: [android]
+
+  '@webviewjs/webview-android-arm64@0.6.0':
+    resolution: {integrity: sha512-s1h75PLT1v0LeOdOVqLBVMFgpxhxGd+7dMHjk1EtrK0yWINFONDGAz/aS3p3nST1caG2Wh40Osn219bjELWCaw==}
+    engines: {node: '>= 24'}
+    cpu: [arm64]
+    os: [android]
+
+  '@webviewjs/webview-darwin-arm64@0.6.0':
+    resolution: {integrity: sha512-rIzW/ie38uLGPCVbdY6I7VDE8dr00EB6lqEcGRHeSc1mOl92tABGJTkcSyqNb+yW3OuvBwvH/eWRJwjDrg4zFw==}
+    engines: {node: '>= 24'}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@webviewjs/webview-darwin-x64@0.6.0':
+    resolution: {integrity: sha512-4Bh3aKQfik7AZhK8TKGNkMQTpCUvVTKVqWGKkq9vQyl6HQP0q5+iW+LJT1Wlehpad9MNvaW/9VfXwyWDlq9HvQ==}
+    engines: {node: '>= 24'}
+    cpu: [x64]
+    os: [darwin]
+
+  '@webviewjs/webview-freebsd-x64@0.6.0':
+    resolution: {integrity: sha512-ehTXfKsVSV7FjsM8I3kLqYfIiZ8AOvzJh1ozmDo8TWUPPe1qivUAgTAQXoQxG1oCs4rYwBIUAJ+YbsL8/KqRGQ==}
+    engines: {node: '>= 24'}
+    cpu: [x64]
+    os: [freebsd]
+
+  '@webviewjs/webview-linux-arm-gnueabihf@0.6.0':
+    resolution: {integrity: sha512-M1TgXTTRzqcsFf6G/c1lrJ1ZalFSOAjUegHpVZNqaoWSx3daLEdjwsn8ULHtjJbIbr2dGWH2mrQsA689ViyVEQ==}
+    engines: {node: '>= 24'}
+    cpu: [arm]
+    os: [linux]
+
+  '@webviewjs/webview-linux-arm64-gnu@0.6.0':
+    resolution: {integrity: sha512-iFNqgjyexw32/ayc8vrE98BrBi2Iml+dpkvcPXcGlWVhCOr+p007BlWH9eyiNzPtwFxGPBh3u0LCmKxUStHBtw==}
+    engines: {node: '>= 24'}
+    cpu: [arm64]
+    os: [linux]
+    libc: [glibc]
+
+  '@webviewjs/webview-linux-ia32-gnu@0.6.0':
+    resolution: {integrity: sha512-U0LFmUrSBj5LUpeYKZ/UxILEHlVH9Fwvs9TYw9GfLL1fDlp9towO99JwqmNcePDew+JyQRzrB7WISYA2kw0A0Q==}
+    engines: {node: '>= 24'}
+    cpu: [ia32]
+    os: [linux]
+    libc: [glibc]
+
+  '@webviewjs/webview-linux-x64-gnu@0.6.0':
+    resolution: {integrity: sha512-ZDBjIpE1nJcrGQFrRos1WchqNsFsuuOOToagFGNpj0iBbLlPSiEDICUBTkHbLN/05568dutbaGvGT1bGmbn3Tg==}
+    engines: {node: '>= 24'}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+
+  '@webviewjs/webview-win32-arm64-msvc@0.6.0':
+    resolution: {integrity: sha512-Yw1sTMkxn/zD0VZ/FGEzSjzGHyXPJK/FtlPb4+20tMVH24uzScyu3Pkl1YmiSALS2BU9d6Fyy4SvVdgopBvyfA==}
+    engines: {node: '>= 24'}
+    cpu: [arm64]
+    os: [win32]
+
+  '@webviewjs/webview-win32-ia32-msvc@0.6.0':
+    resolution: {integrity: sha512-eyV+pGIys62KhLM9xuqutGITSd2c/fzK0k4sA6E67jKSYuAoayqlNBgFJi0PxFe211Lvg1ue64/y666JbtZx5w==}
+    engines: {node: '>= 24'}
+    cpu: [ia32]
+    os: [win32]
+
+  '@webviewjs/webview-win32-x64-msvc@0.6.0':
+    resolution: {integrity: sha512-dXfAgWU1h3JQ3hRccYRfFal3X3k1JmYXorqojYBs9dw9hsUfIHCIdpDAeSBJce9gIFdHwliJuxrEJSHLS2WoCw==}
+    engines: {node: '>= 24'}
+    cpu: [x64]
+    os: [win32]
+
+  '@webviewjs/webview@0.6.0':
+    resolution: {integrity: sha512-W3FAOz5UP8tuvPG5N58JcqX9NB3rcAGHpS9g3+qxpzvLFlueypu+XfLhBB9hXEgzRR8D6zMVier1TDuPWs6oZg==}
+    engines: {node: '>= 24'}
+    hasBin: true
 
   accepts@2.0.0:
     resolution: {integrity: sha512-5cvg6CtKwfgdmVqY1WIiXKc3Q1bkRqGLi+2W/6ao+6Y7gu/RCwRuAhGEzh5B4KlszSuTLgZYuqFqo5bImjNKng==}
@@ -813,6 +985,10 @@ packages:
     resolution: {integrity: sha512-vtcDfH3TOjP8UekytvnHH1o1P4FcUdt4eQ1Y+Abap1tk/OB2MWQvcwS2ClCd1zuIhc3JKOx6p3kod8Vfys3E+A==}
     engines: {node: '>=0.3.1'}
 
+  docx@9.16.2:
+    resolution: {integrity: sha512-fAfSwHxuZMad4f3c8A58mATZIv9SV4bm2rDBoFHvUaGdeT06SvJpLY0Q+eJAvCNCnIISQr1Hmu740y83WJa77w==}
+    engines: {node: '>=16'}
+
   dunder-proto@1.0.1:
     resolution: {integrity: sha512-KIN/nDJBQRcXw0MLVhZE9iQHmG68qAVIBg9CqmUYjmQIhgij9U5MFvrqkUL5FbtyyzZuOeOt0zdeRe4UY7ct+A==}
     engines: {node: '>= 0.4'}
@@ -910,6 +1086,9 @@ packages:
     peerDependenciesMeta:
       picomatch:
         optional: true
+
+  fflate@0.8.3:
+    resolution: {integrity: sha512-tbZNuJrLwGUp3zshBtdy4W+ORxZuIh8a5ilyIEQDC5rY1f3U20JMry0Ll3WBzU58EZKsEuJFXhb5gwv8CsPvgA==}
 
   fill-range@7.1.1:
     resolution: {integrity: sha512-YsGpe3WHLK8ZYi4tWDg2Jy3ebRz2rXowDxnld4bkQB00cc/1Zw9AWnC0i9ztDJitivtQvaI9KaLyKrc+hBW0yg==}
@@ -1125,6 +1304,9 @@ packages:
   json-schema-typed@8.0.2:
     resolution: {integrity: sha512-fQhoXdcvc3V28x7C7BMs4P5+kNlgUURe2jmUT1T//oBRMDrqy1QPelJimwZGo7Hg9VPV3EQV5Bnq4hbFy2vetA==}
 
+  jsonc-parser@3.3.1:
+    resolution: {integrity: sha512-HUgH65KyejrUFPvHFPbqOY0rsFip3Bo5wb4ngvdi1EpCYWUQDC5V+Y7mZws+DLkr4M//zQJoanu1SP+87Dv1oQ==}
+
   jszip@3.10.1:
     resolution: {integrity: sha512-xXDvecyTpGLrqFrvkrUSoxxfJI5AH7U8zxxtVclpsUtMCq4JQ290LY8AW5c7Ggnr/Y/oK+bQMbqK2qmtk3pN4g==}
 
@@ -1271,12 +1453,20 @@ packages:
     engines: {node: '>= 14.0.0'}
     hasBin: true
 
+  mpg123-decoder@1.0.3:
+    resolution: {integrity: sha512-+fjxnWigodWJm3+4pndi+KUg9TBojgn31DPk85zEsim7C6s0X5Ztc/hQYdytXkwuGXH+aB0/aEkG40Emukv6oQ==}
+
   ms@2.1.3:
     resolution: {integrity: sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==}
 
   nanoid@3.3.18:
     resolution: {integrity: sha512-DTg4MJbGMWkfi6VZFdNt2/caMbQy4Ou+Op/hJQvGEWcnVfoA1QA+xzRKAzw9jD6+GVOOeYr/mIcuDSdug6F6+w==}
     engines: {node: ^10 || ^12 || ^13.7 || ^14 || >=15.0.1}
+    hasBin: true
+
+  nanoid@6.0.2:
+    resolution: {integrity: sha512-hIvVOb9Qr1p/9CNNLOe0OlWvgx/ziTsVwKN/GDSsuArN2K0wDiafP3s0SWmsm7o2BdnyS8Z9Z64NFBUbn6ziBg==}
+    engines: {node: ^22 || ^24 || >=26}
     hasBin: true
 
   negotiator@1.1.0:
@@ -1328,6 +1518,9 @@ packages:
   pako@1.0.11:
     resolution: {integrity: sha512-4hLB8Py4zZce5s4yd9XzopqwVv/yGNhV1Bl8NTmCq1763HeK2+EwVTv+leGeL13Dnh2wfbqowVPXCIO0z4taYw==}
 
+  pako@2.2.0:
+    resolution: {integrity: sha512-zJq6RP/5q+TO2OpFV3FHzlPnFjmkb7Nc99a5SNjJE+uu/PkpChs+NIZSSzbBoD+6kjiISXjfYdwj1ZRQ81dz/w==}
+
   parseurl@1.3.3:
     resolution: {integrity: sha512-CiyeOxFT/JZyN5m0z9PfXw4SCBJ6Sygz1Dpl0wqjlhDEGGBP1GnsUVEL0p63hoG1fcj3fHynXi9NYO4nWOL+qQ==}
     engines: {node: '>= 0.8'}
@@ -1350,6 +1543,9 @@ packages:
   pathe@2.0.3:
     resolution: {integrity: sha512-WUjGcAqP1gQacoQe+OBJsFA7Ld4DyXuUIjZ5cc75cLHvJ7dtNsTugphxIADwspS+AraAUePCKrSVtPLFj/F88w==}
 
+  pdf-lib@1.17.1:
+    resolution: {integrity: sha512-V/mpyJAoTsN4cnP31vc0wfNA1+p20evqqnap0KLoRUN0Yk/p3wN52DOEsL4oBFcLdb76hlpKPtzJIgo67j/XLw==}
+
   picocolors@1.1.1:
     resolution: {integrity: sha512-xceH2snhtb5M9liqDsmEw56le376mTZkEX/jEb/RxNFyegNul7eNslCXP9FDj/Lcu0X8KEyMceP2ntpaHrDEVA==}
 
@@ -1360,6 +1556,9 @@ packages:
   picomatch@4.0.5:
     resolution: {integrity: sha512-RvwwcruNjI1ncT5xRakeyS9Lf8lcItv34KD+aif+VH9kduAyfYBipGh12274xtenIPZ119/R9BdTBa8gAwSh0A==}
     engines: {node: '>=12'}
+
+  pizzip@3.3.0:
+    resolution: {integrity: sha512-seR2ALUYS4Z0GCs0sVwXWImhBsoCImXpHr+ExNfIZ9G0czvHqpUxlJgwHCl1BBHFyU3nUFmZJPFEEWbpY8cKRg==}
 
   pkce-challenge@5.0.1:
     resolution: {integrity: sha512-wQ0b/W4Fr01qtpHlqSqspcj3EhBvimsdh0KlHhH8HRZnMsEa0ea2fTULOXOS9ccQr3om+GcGRk4e+isrZWV8qQ==}
@@ -1481,6 +1680,13 @@ packages:
     resolution: {integrity: sha512-bzyZ1e88w9O1iNJbKnOlvYTrWPDl46O1bG0D3XInv+9tkPrxrN8jUUTiFlDkkmKWgn1M6CfIA13SuGqOa9Korw==}
     engines: {node: '>=14'}
 
+  simple-yenc@1.0.4:
+    resolution: {integrity: sha512-5gvxpSd79e9a3V4QDYUqnqxeD4HGlhCakVpb6gMnDD7lexJggSBJRBO5h52y/iJrdXRilX9UCuDaIJhSWm5OWw==}
+
+  smol-toml@1.9.1:
+    resolution: {integrity: sha512-j7WyPdf0CJoutMzMoPLF/bVXHtKZIT9Rb4eGeEbWw8X2t5oirjPgpL+OpaENZrILYaXqYwnVH+qgUwVbl+pUJQ==}
+    engines: {node: '>= 18'}
+
   source-map-js@1.2.1:
     resolution: {integrity: sha512-UXWMKhLOwVKb728IUtQPXxfYU+usdybtUrK/8uGE8CQMvrhOpwvzDBwj0QhSL7MQc7vIsISBG8VQ8+IDQxpfQA==}
     engines: {node: '>=0.10.0'}
@@ -1557,6 +1763,9 @@ packages:
     resolution: {integrity: sha512-o5sSPKEkg/DIQNmH43V0/uerLrpzVedkUh8tGNvaeXpfpuwjKenlSox/2O/BTlZUtEe+JG7s5YhEz608PlAHRA==}
     engines: {node: '>=0.6'}
 
+  tslib@1.14.1:
+    resolution: {integrity: sha512-Xni35NKzjgMrwevysHTCArtLDpPvye8zV/0E4EyYn43P7/7qvQwPh9BGkHewbMulVntbigmcT7rdX3BNo9wRJg==}
+
   type-is@2.1.0:
     resolution: {integrity: sha512-faYHw0anBbc/kWF3zFTEnxSFOAGUX9GFbOBthvDdLsIlEoWOFOtS0zgCiQYwIskL9iGXZL3kAXD8OoZ4GmMATA==}
     engines: {node: '>= 18'}
@@ -1576,6 +1785,18 @@ packages:
 
   undici-types@7.18.2:
     resolution: {integrity: sha512-AsuCzffGHJybSaRrmr5eHr81mwJU3kjw6M+uprWvCXiNeN9SOGwQ3Jn8jb8m3Z6izVgknn1R0FTCEAP2QrLY/w==}
+
+  undici-types@8.9.0:
+    resolution: {integrity: sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg==}
+
+  unpdf@1.8.1:
+    resolution: {integrity: sha512-xkURhy2SoGpOIH0a1gLHNkASPIQYonadDJs2AQwPEfUakafeD9EA1WTWWsaR++gfTCXJpV27W7tU1nXuk82UKQ==}
+    engines: {node: '>=22'}
+    peerDependencies:
+      '@napi-rs/canvas': ^0.1.69 || ^1.0.0
+    peerDependenciesMeta:
+      '@napi-rs/canvas':
+        optional: true
 
   unpipe@1.0.0:
     resolution: {integrity: sha512-pjy2bYhSsufwWlKwPc+l3cN7+wuJlK6uz0YdJEOlQDbl6jo/YlPi4mb8agUkVC8BF7V8NuzeyPNqRksA3hztKQ==}
@@ -1731,6 +1952,10 @@ packages:
 
 snapshots:
 
+  '@audio/decode-mp3@1.3.1':
+    dependencies:
+      mpg123-decoder: 1.0.3
+
   '@babel/helper-string-parser@7.29.7': {}
 
   '@babel/helper-validator-identifier@7.29.7': {}
@@ -1853,6 +2078,8 @@ snapshots:
   '@esbuild/win32-x64@0.23.1':
     optional: true
 
+  '@eshaz/web-worker@1.2.2': {}
+
   '@hono/node-server@2.1.8(hono@4.13.18)':
     dependencies:
       hono: 4.13.18
@@ -1898,6 +2125,18 @@ snapshots:
       - supports-color
 
   '@oxc-project/types@0.146.0': {}
+
+  '@pdf-lib/fontkit@1.1.1':
+    dependencies:
+      pako: 1.0.11
+
+  '@pdf-lib/standard-fonts@1.0.0':
+    dependencies:
+      pako: 1.0.11
+
+  '@pdf-lib/upng@1.0.1':
+    dependencies:
+      pako: 1.0.11
 
   '@pkgjs/parseargs@0.11.0':
     optional: true
@@ -1969,6 +2208,10 @@ snapshots:
   '@types/node@24.13.3':
     dependencies:
       undici-types: 7.18.2
+
+  '@types/node@26.6.11':
+    dependencies:
+      undici-types: 8.9.0
 
   '@types/picomatch@4.0.3': {}
 
@@ -2098,6 +2341,62 @@ snapshots:
       semver: 7.8.5
     transitivePeerDependencies:
       - supports-color
+
+  '@wasm-audio-decoders/common@9.0.7':
+    dependencies:
+      '@eshaz/web-worker': 1.2.2
+      simple-yenc: 1.0.4
+
+  '@webviewjs/webview-android-arm-eabi@0.6.0':
+    optional: true
+
+  '@webviewjs/webview-android-arm64@0.6.0':
+    optional: true
+
+  '@webviewjs/webview-darwin-arm64@0.6.0':
+    optional: true
+
+  '@webviewjs/webview-darwin-x64@0.6.0':
+    optional: true
+
+  '@webviewjs/webview-freebsd-x64@0.6.0':
+    optional: true
+
+  '@webviewjs/webview-linux-arm-gnueabihf@0.6.0':
+    optional: true
+
+  '@webviewjs/webview-linux-arm64-gnu@0.6.0':
+    optional: true
+
+  '@webviewjs/webview-linux-ia32-gnu@0.6.0':
+    optional: true
+
+  '@webviewjs/webview-linux-x64-gnu@0.6.0':
+    optional: true
+
+  '@webviewjs/webview-win32-arm64-msvc@0.6.0':
+    optional: true
+
+  '@webviewjs/webview-win32-ia32-msvc@0.6.0':
+    optional: true
+
+  '@webviewjs/webview-win32-x64-msvc@0.6.0':
+    optional: true
+
+  '@webviewjs/webview@0.6.0':
+    optionalDependencies:
+      '@webviewjs/webview-android-arm-eabi': 0.6.0
+      '@webviewjs/webview-android-arm64': 0.6.0
+      '@webviewjs/webview-darwin-arm64': 0.6.0
+      '@webviewjs/webview-darwin-x64': 0.6.0
+      '@webviewjs/webview-freebsd-x64': 0.6.0
+      '@webviewjs/webview-linux-arm-gnueabihf': 0.6.0
+      '@webviewjs/webview-linux-arm64-gnu': 0.6.0
+      '@webviewjs/webview-linux-ia32-gnu': 0.6.0
+      '@webviewjs/webview-linux-x64-gnu': 0.6.0
+      '@webviewjs/webview-win32-arm64-msvc': 0.6.0
+      '@webviewjs/webview-win32-ia32-msvc': 0.6.0
+      '@webviewjs/webview-win32-x64-msvc': 0.6.0
 
   accepts@2.0.0:
     dependencies:
@@ -2266,6 +2565,12 @@ snapshots:
 
   diff@5.2.2: {}
 
+  docx@9.16.2:
+    dependencies:
+      '@types/node': 26.6.11
+      fflate: 0.8.3
+      nanoid: 6.0.2
+
   dunder-proto@1.0.1:
     dependencies:
       call-bind-apply-helpers: 1.0.2
@@ -2389,6 +2694,8 @@ snapshots:
   fdir@6.5.0(picomatch@4.0.5):
     optionalDependencies:
       picomatch: 4.0.5
+
+  fflate@0.8.3: {}
 
   fill-range@7.1.1:
     dependencies:
@@ -2589,6 +2896,8 @@ snapshots:
 
   json-schema-typed@8.0.2: {}
 
+  jsonc-parser@3.3.1: {}
+
   jszip@3.10.1:
     dependencies:
       lie: 3.3.0
@@ -2726,9 +3035,15 @@ snapshots:
       yargs-parser: 20.2.9
       yargs-unparser: 2.0.0
 
+  mpg123-decoder@1.0.3:
+    dependencies:
+      '@wasm-audio-decoders/common': 9.0.7
+
   ms@2.1.3: {}
 
   nanoid@3.3.18: {}
+
+  nanoid@6.0.2: {}
 
   negotiator@1.1.0:
     dependencies:
@@ -2778,6 +3093,8 @@ snapshots:
 
   pako@1.0.11: {}
 
+  pako@2.2.0: {}
+
   parseurl@1.3.3: {}
 
   path-exists@4.0.0: {}
@@ -2793,11 +3110,22 @@ snapshots:
 
   pathe@2.0.3: {}
 
+  pdf-lib@1.17.1:
+    dependencies:
+      '@pdf-lib/standard-fonts': 1.0.0
+      '@pdf-lib/upng': 1.0.1
+      pako: 1.0.11
+      tslib: 1.14.1
+
   picocolors@1.1.1: {}
 
   picomatch@2.3.2: {}
 
   picomatch@4.0.5: {}
+
+  pizzip@3.3.0:
+    dependencies:
+      pako: 2.2.0
 
   pkce-challenge@5.0.1: {}
 
@@ -2965,6 +3293,10 @@ snapshots:
 
   signal-exit@4.1.0: {}
 
+  simple-yenc@1.0.4: {}
+
+  smol-toml@1.9.1: {}
+
   source-map-js@1.2.1: {}
 
   stackback@0.0.2: {}
@@ -3032,6 +3364,8 @@ snapshots:
 
   toidentifier@1.0.1: {}
 
+  tslib@1.14.1: {}
+
   type-is@2.1.0:
     dependencies:
       content-type: 2.1.0
@@ -3066,6 +3400,10 @@ snapshots:
   undici-types@6.21.0: {}
 
   undici-types@7.18.2: {}
+
+  undici-types@8.9.0: {}
+
+  unpdf@1.8.1: {}
 
   unpipe@1.0.0: {}
 

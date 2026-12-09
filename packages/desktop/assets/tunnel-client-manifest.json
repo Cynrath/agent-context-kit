@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 1,
+  "client": "tunnel-client",
+  "pinnedVersion": "v0.0.22",
+  "releaseTag": "v0.0.22",
+  "releasePage": "https://github.com/openai/tunnel-client/releases/tag/v0.0.22",
+  "allowlistedBaseUrl": "https://github.com/openai/tunnel-client/releases/download/v0.0.22/",
+  "flavor": "full-client",
+  "flavorNote": "Full CLI exposes init/profiles/doctor/run. Runtime-only and runtime-cloudflared archives are intentionally not selected by the managed installer (init/profiles are required for first-use setup).",
+  "expectedBinary": {
+    "win32": "tunnel-client.exe",
+    "default": "tunnel-client"
+  },
+  "limits": {
+    "maxArchiveBytes": 33554432,
+    "maxExtractedBytes": 134217728,
+    "maxEntries": 32,
+    "maxEntryBytes": 67108864
+  },
+  "platforms": {
+    "win32-x64": {
+      "asset": "tunnel-client-v0.0.22-windows-amd64.zip",
+      "sha256": "20dc25781971fdb99e6fe60fcdd154f1f1b49f4159438f5f63bb0e5e685727b1",
+      "size": 29692343,
+      "url": "https://github.com/openai/tunnel-client/releases/download/v0.0.22/tunnel-client-v0.0.22-windows-amd64.zip",
+      "supported": true,
+      "installNote": "Supported. Extract the full CLI; keep the sibling license file from the archive next to the binary."
+    },
+    "win32-arm64": {
+      "asset": "tunnel-client-v0.0.22-windows-arm64.zip",
+      "sha256": "f49618f43b273cb58c8bb383ea739c1cf8b0095589091c08befeed51dd4d1ddf",
+      "size": 26892296,
+      "url": "https://github.com/openai/tunnel-client/releases/download/v0.0.22/tunnel-client-v0.0.22-windows-arm64.zip",
+      "supported": true,
+      "installNote": "Supported. Same layout as x64."
+    },
+    "linux-x64": {
+      "asset": "tunnel-client-v0.0.22-linux-amd64.zip",
+      "sha256": "6705617905a007c3985e97833d809d451777ad6288d64d5fcbc08295db644f60",
+      "size": 29583008,
+      "url": "https://github.com/openai/tunnel-client/releases/download/v0.0.22/tunnel-client-v0.0.22-linux-amd64.zip",
+      "supported": true,
+      "installNote": "Supported where the upstream release is available. No Gatekeeper equivalent; keep executable bit."
+    },
+    "linux-arm64": {
+      "asset": "tunnel-client-v0.0.22-linux-arm64.zip",
+      "sha256": "cc2a577822ff9496ceca7e4e1d414f6e217f4a3bbd3e2e0a10773b5656f21661",
+      "size": 26998549,
+      "url": "https://github.com/openai/tunnel-client/releases/download/v0.0.22/tunnel-client-v0.0.22-linux-arm64.zip",
+      "supported": true,
+      "installNote": "Supported where the upstream release is available."
+    },
+    "darwin-x64": {
+      "asset": "tunnel-client-v0.0.22-darwin-amd64.zip",
+      "sha256": "22a3988cf5f6dd51d122a677fadc95b628256ae176be508919685ca134930b02",
+      "size": 30449202,
+      "url": "https://github.com/openai/tunnel-client/releases/download/v0.0.22/tunnel-client-v0.0.22-darwin-amd64.zip",
+      "supported": "homebrew-preferred",
+      "installNote": "Upstream Homebrew tap is the supported macOS install path (brew install openai/tools/tunnel-client). Direct ZIPs are not notarized and may be blocked by Gatekeeper; never bypass with xattr/spctl/Open Anyway. Managed direct-ZIP install is not offered on macOS."
+    },
+    "darwin-arm64": {
+      "asset": "tunnel-client-v0.0.22-darwin-arm64.zip",
+      "sha256": "85541db39120f94203903ee81dffc941d26b1d26b3106c4c0721f1e1d44f2d6a",
+      "size": 28486027,
+      "url": "https://github.com/openai/tunnel-client/releases/download/v0.0.22/tunnel-client-v0.0.22-darwin-arm64.zip",
+      "supported": "homebrew-preferred",
+      "installNote": "Same Homebrew-first rule as darwin-x64."
+    }
+  },
+  "contract": {
+    "init": "tunnel-client init --sample <sample> --profile <name> --tunnel-id <tunnel_id> --mcp-command \"<node> <entry>\"",
+    "profilesList": "tunnel-client profiles list",
+    "doctor": "tunnel-client doctor --profile <name> [--explain]",
+    "run": "tunnel-client run --profile <name> --mcp.command=\"<node> <entry>\" --mcp.stdio-failure-policy=exit",
+    "profileDir": {
+      "win32": "%APPDATA%\\tunnel-client",
+      "posix": "$XDG_CONFIG_HOME/tunnel-client or ~/.config/tunnel-client (TUNNEL_CLIENT_PROFILE_DIR / --profile-dir override first)"
+    },
+    "tunnelIdPattern": "^tunnel_([a-z0-9]{32}|[a-z0-9]{4}_[a-z0-9]{32})$",
+    "keyEnv": "CONTROL_PLANE_API_KEY (never written to YAML)",
+    "keyReference": "control_plane.api_key: env:CONTROL_PLANE_API_KEY"
+  },
+  "verification": {
+    "hashSource": "GitHub release API asset digest (sha256) for v0.0.22, cross-checked 2026-12-08; SHA256SUMS.txt/provenance bundle verification is the user-side re-check path documented in docs/guides.",
+    "allowlist": "Only URLs starting with allowlistedBaseUrl are fetched; redirects off-host are rejected.",
+    "license": "Apache-2.0 source license covers the client source; bundled release archives carry their own license/attribution files which the installer preserves next to the binary and never strips."
+  }
+}

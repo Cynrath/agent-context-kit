@@ -25,6 +25,14 @@ suppressions:
     pathGlobs: ["docs/**", "tests/**"]
     reason: "sha/commit and fixture literals in historical evidence and tests trip advisory entropy"
     expiresAt: 2027-08-22
+  - ruleId: ACKIT005
+    pathGlobs: ["benchmarks/**"]
+    reason: "pinned public-repo commit SHAs used as benchmark inputs; advisory entropy only, not credentials"
+    expiresAt: 2027-12-31
+  - ruleId: ACKIT005
+    pathGlobs: ["examples/**"]
+    reason: "demo fixtures contain synthetic credential-shaped examples for documentation"
+    expiresAt: 2027-12-31
   - ruleId: ACKIT020
     pathGlobs: ["tests/**", "docs/**", "src/**"]
     reason: "TODO markers in test fixtures and documentation examples are intentional"

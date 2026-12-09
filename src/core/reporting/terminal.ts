@@ -1,3 +1,4 @@
+import { groupScanFindings } from "../scanner/classify-findings.js";
 import { type ScanResult, SEVERITY_ORDER } from "../scanner/types.js";
 
 /**
@@ -7,15 +8,27 @@ import { type ScanResult, SEVERITY_ORDER } from "../scanner/types.js";
  */
 export function renderScanTerminal(result: ScanResult): string {
   const lines: string[] = [];
+  const { active, suppressed, audit } = groupScanFindings(result.findings);
   lines.push(
-    `Scan complete: ${result.filesScanned} files scanned, ${result.findings.length} finding(s)`,
+    `Scan complete: ${result.filesScanned} files scanned, ${active.length} active, ${suppressed.length} suppressed, ${audit.length} suppression audit advisory(s)`,
   );
   if (result.aborted) {
     lines.push("Scan aborted before completion (results partial).");
   }
-  if (result.findings.length > 0) {
+  for (const [label, group] of [
+    ["Suppressed originals", suppressed],
+    ["Suppression audit", audit],
+  ] as const) {
+    if (group.length === 0) continue;
+    const counts = [...SEVERITY_ORDER].reverse().flatMap((severity) => {
+      const count = group.filter((finding) => finding.severity === severity).length;
+      return count ? [`${count} ${severity}`] : [];
+    });
+    lines.push(`${label}: ${counts.join(", ")}`);
+  }
+  if (active.length > 0) {
     for (const severity of [...SEVERITY_ORDER].reverse()) {
-      const group = result.findings.filter((finding) => finding.severity === severity);
+      const group = active.filter((finding) => finding.severity === severity);
       if (group.length === 0) continue;
       lines.push("");
       lines.push(`${severity.toUpperCase()} (${group.length})`);

@@ -30,7 +30,7 @@ export const ackit010AbsolutePathLeakage: ScanRule = {
             severity: this.severity,
             category: this.category,
             message: `${entry.label} leaked into tracked content`,
-            offset: offsetOfLine(content, view.lineNumber) + (match.index ?? 0),
+            offset: view.offset + (match.index ?? 0),
             rawEvidence: match[0],
             remediation: this.remediation,
             documentationKey: this.documentationKey,
@@ -61,7 +61,7 @@ export const ackit020TodoMarkers: ScanRule = {
           severity: this.severity,
           category: this.category,
           message: `unresolved ${match[1] ?? "work"} marker`,
-          offset: offsetOfLine(content, view.lineNumber) + (match.index ?? 0),
+          offset: view.offset + (match.index ?? 0),
           rawEvidence: view.text.trim().slice(0, 80),
           remediation: this.remediation,
           documentationKey: this.documentationKey,
@@ -125,7 +125,7 @@ export const ackit050ConfigSchemaProblem: ScanRule = {
       return [
         draft(
           this,
-          offsetOfLine(content, versionLine.lineNumber),
+          versionLine.offset,
           `unsupported schemaVersion ${value}`,
           versionLine.text.trim(),
         ),
@@ -160,7 +160,7 @@ export const ackit070UnpinnedAction: ScanRule = {
             severity: this.severity,
             category: this.category,
             message: `action '${match[1] ?? ""}' pinned to mutable ref '${ref}'`,
-            offset: offsetOfLine(content, view.lineNumber) + (match.index ?? 0),
+            offset: view.offset + (match.index ?? 0),
             rawEvidence: view.text.trim(),
             remediation: this.remediation,
             documentationKey: this.documentationKey,
@@ -205,7 +205,7 @@ export const ackit080FloatingDependency: ScanRule = {
           severity: this.severity,
           category: this.category,
           message: `floating dependency spec for '${floatMatch[1]}'`,
-          offset: offsetOfLine(content, view.lineNumber) + (floatMatch.index ?? 0),
+          offset: view.offset + (floatMatch.index ?? 0),
           rawEvidence: view.text.trim(),
           remediation: this.remediation,
           documentationKey: this.documentationKey,
@@ -232,13 +232,4 @@ function draft(
     remediation: rule.remediation,
     documentationKey: rule.documentationKey,
   };
-}
-
-function offsetOfLine(content: string, lineNumber: number): number {
-  let offset = 0;
-  const lines = content.split(/\r?\n/);
-  for (let index = 0; index < lineNumber - 1 && index < lines.length; index += 1) {
-    offset += (lines[index]?.length ?? 0) + 1;
-  }
-  return offset;
 }

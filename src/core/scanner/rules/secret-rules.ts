@@ -37,7 +37,7 @@ export const ackit001TokenFormats: ScanRule = {
             severity: this.severity,
             category: this.category,
             message: `possible ${token.label} detected`,
-            offset: offsetOfLine(content, view.lineNumber) + (match.index ?? 0),
+            offset: view.offset + (match.index ?? 0),
             rawEvidence: match[0],
             remediation: this.remediation,
             documentationKey: this.documentationKey,
@@ -83,7 +83,109 @@ export const ackit002PrivateKeyBlock: ScanRule = {
 };
 
 export const GENERIC_ASSIGNMENT =
-  /\b(pass(word|wd)?|secret|api[-_]?key|auth[-_]?token|client[-_]?secret|access[-_]?key)\b\s*[:=]\s*(?:"([^"\s]{6,})"|'([^'\s]{6,})'|([^\s"'#]{6,}))/i;
+  /(?<![A-Za-z0-9])(pass(word|wd)?|secret|api[-_]?key|auth[-_]?token|client[-_]?secret|access[-_]?key)(?![A-Za-z0-9])\s*[:=]\s*(?:"((?:[^"\\]|\\.){6,})"|'((?:[^'\\]|\\.){6,})'|([^\s"'#]{6,}))/i;
+
+const GENERIC_ASSIGNMENT_GLOBAL = new RegExp(GENERIC_ASSIGNMENT.source, "gi");
+
+// NOTE: the key alternation above intentionally excludes bare `user`/`username`
+// as a secret — `user = normalname` never reaches this rule. Underscore
+// compounds (`db_password`, `app_secret`) DO match: boundaries are
+// alnum-only, so `_` no longer hides a credential name. `username_password`
+// fires (it names a password); bare `username` still never reaches this rule.
+// Quoted right-hand sides (groups 3/4) allow spaces and backslash escapes
+// (e.g. a quoted value with a space, or an escaped quote inside).
+// Unquoted right-hand sides (group 5) fire unless they parse as code
+// (see isCodeReference): dotted data (`db.pass.2024x`), bracket/paren data
+// (`pa(ss)word-123`, `abc[123]def-99`), and `-`-joined literals stay
+// findings; only structured code expressions are excluded. Ambiguous stays
+// finding (fail closed).
+const SINGLETON_NONLITERAL =
+  /^(?:undefined|null|true|false|none|empty|nil|generated|random|guid|uuid)[;,]?$/i;
+
+const ACCESSOR_PREFIX =
+  /^(?:process\.env\b|env[$:.[]|config(?:uration)?[.?[]|secrets?[.?[]|vault[.?[]|store[.?[]|options[.?[])/i;
+
+const ACCESSOR_CALL = /(?:\.fromhexstring\s*\(|\.getsecret\s*\(|getenv\s*\(|\.get\s*\()/i;
+
+const KEYWORD_STATEMENT = /^(?:new|await|typeof|nameof)\s+/i;
+
+const INTERPOLATION = /(?:\$\{|\$\(|%[A-Za-z_]+%|\{\{|`|\$[A-Za-z_])/;
+
+const MEMBER_CHAIN = /^[A-Za-z_$][A-Za-z0-9_$]*(\.[A-Za-z_$][A-Za-z0-9_$]*)+[;,]?$/;
+
+const CALL_EXPR = /^[A-Za-z_$][\w$.]*\s*\([^;]*\)[;,]?$/;
+
+const INDEX_EXPR = /^[\w$.]+\[[^\s"'#]*\][;,]?$/;
+
+const BARE_CODE_WORD = /^[A-Za-z_$][\w$]*[;,]?$/;
+
+// TASK-0150: TypeScript type annotations are declarations, not secret
+// assignments. `let apiKey: string | undefined = ...` must not fire on the
+// `: string` fragment, while `apiKey: "..."` and
+// `const apiKey: string = "..."` must still fire on the quoted literal.
+// The set stays narrow (type keywords only); general `apiKey`, `string`,
+// lifecycle/test ignores are forbidden.
+const TS_TYPE_KEYWORDS = new Set([
+  "string",
+  "number",
+  "boolean",
+  "bigint",
+  "symbol",
+  "object",
+  "unknown",
+  "any",
+  "void",
+  "undefined",
+  "null",
+  "never",
+  "integer",
+  "float",
+  "double",
+  "decimal",
+  "date",
+  "buffer",
+  "record",
+  "array",
+]);
+
+function stripTrailing(value: string): string {
+  return value.replace(/[;,)]+$/, "");
+}
+
+function isTypeAnnotationValue(rawValue: string): boolean {
+  const cleaned = stripTrailing(rawValue.trim())
+    .replace(/\?$/, "")
+    .replace(/\[\]$/, "")
+    .toLowerCase();
+  return TS_TYPE_KEYWORDS.has(cleaned);
+}
+
+function separatorOf(matchText: string): string {
+  const found = /[:=]/.exec(matchText);
+  return found?.[0] ?? "";
+}
+
+const TYPED_TAIL_LITERAL = /=\s*("((?:[^"\\]|\\.){6,})"|'((?:[^'\\]|\\.){6,})'|([^\s"'#;]{6,}))/;
+
+function isCodeReference(rawValue: string, rawKey: string): boolean {
+  const value = stripTrailing(rawValue.trim());
+  if (value.length === 0) return true;
+  if (INTERPOLATION.test(value)) return true;
+  if (SINGLETON_NONLITERAL.test(value)) return true;
+  if (KEYWORD_STATEMENT.test(value)) return true;
+  if (ACCESSOR_PREFIX.test(value)) return true;
+  if (ACCESSOR_CALL.test(value)) return true;
+  if (MEMBER_CHAIN.test(value)) return true;
+  if (CALL_EXPR.test(value)) return true;
+  if (INDEX_EXPR.test(value)) return true;
+  if (value.includes("=>")) return true;
+  if (BARE_CODE_WORD.test(value)) {
+    const norm = (s: string): string => s.toLowerCase().replace(/[-_]/g, "");
+    if (norm(value) === norm(rawKey)) return true;
+    if (/[A-Z]/.test(value) && !/\d/.test(value)) return true;
+  }
+  return false;
+}
 
 export const ackit003GenericCredentialAssignment: ScanRule = {
   id: "ACKIT003",
@@ -96,15 +198,67 @@ export const ackit003GenericCredentialAssignment: ScanRule = {
   evaluate({ content }) {
     const drafts = [];
     for (const view of iterLines(content)) {
-      const match = GENERIC_ASSIGNMENT.exec(view.text);
-      if (match !== null) {
+      // Every credential assignment on the line is judged on its own merits,
+      // so an early nonliteral no longer masks a later true positive.
+      for (const match of view.text.matchAll(GENERIC_ASSIGNMENT_GLOBAL)) {
+        if (match.index === undefined) continue;
+        // TASK-0150: a `credential: Type` fragment is a TS declaration, not
+        // an assignment. Skip it, but still judge a `= <literal>` tail on the
+        // same line (e.g. a typed const with a quoted value stays a finding).
+        if (
+          match[3] === undefined &&
+          match[4] === undefined &&
+          separatorOf(match[0] ?? "") === ":" &&
+          isTypeAnnotationValue(match[5] ?? "")
+        ) {
+          const tailStart = (match.index ?? 0) + (match[0]?.length ?? 0);
+          const tail = view.text.slice(tailStart);
+          const tailMatch = TYPED_TAIL_LITERAL.exec(tail);
+          if (tailMatch !== null && tailMatch.index !== undefined) {
+            const quoted = tailMatch[2] ?? tailMatch[3] ?? tailMatch[4] ?? "";
+            if (tailMatch[2] !== undefined || tailMatch[3] !== undefined) {
+              drafts.push({
+                ruleId: this.id,
+                severity: this.severity,
+                category: this.category,
+                message: "credential-like assignment with literal value",
+                offset: view.offset + tailStart + tailMatch.index,
+                rawEvidence: `${match[1] ?? "key"}=${quoted}`,
+                remediation: this.remediation,
+                documentationKey: this.documentationKey,
+              });
+            } else if (!isCodeReference(quoted, match[1] ?? "")) {
+              drafts.push({
+                ruleId: this.id,
+                severity: this.severity,
+                category: this.category,
+                message: "credential-like assignment with literal value",
+                offset: view.offset + tailStart + tailMatch.index,
+                rawEvidence: `${match[1] ?? "key"}=${quoted}`,
+                remediation: this.remediation,
+                documentationKey: this.documentationKey,
+              });
+            }
+          }
+          continue;
+        }
+        // Quoted values (groups 3/4) are true literals and always fire,
+        // including spaces/escapes inside the quotes. Unquoted values
+        // (group 5) fire unless structurally code (see isCodeReference).
+        if (
+          match[3] === undefined &&
+          match[4] === undefined &&
+          isCodeReference(match[5] ?? "", match[1] ?? "")
+        ) {
+          continue;
+        }
         const valueGroup = match[3] ?? match[4] ?? match[5] ?? "";
         drafts.push({
           ruleId: this.id,
           severity: this.severity,
           category: this.category,
           message: "credential-like assignment with literal value",
-          offset: offsetOfLine(content, view.lineNumber) + (match.index ?? 0),
+          offset: view.offset + match.index,
           rawEvidence:
             valueGroup.length >= 6 ? `${match[1] ?? "key"}=${valueGroup}` : view.text.trim(),
           remediation: this.remediation,
@@ -137,7 +291,7 @@ export const ackit004ConnectionString: ScanRule = {
           severity: this.severity,
           category: this.category,
           message: "connection string with embedded credentials",
-          offset: offsetOfLine(content, view.lineNumber) + (match.index ?? 0),
+          offset: view.offset + (match.index ?? 0),
           rawEvidence: match[0],
           remediation: this.remediation,
           documentationKey: this.documentationKey,
@@ -148,7 +302,100 @@ export const ackit004ConnectionString: ScanRule = {
   },
 };
 
-const ENTROPY_VALUE = /(["']?)([A-Za-z0-9+/=_-]{32,})(\1)\s*;/;
+const ENTROPY_CANDIDATE = /[A-Za-z0-9+/=_-]{32,}/g;
+const ENTROPY_BOUNDARY = /[A-Za-z0-9]/;
+const ENTROPY_VALUE_PREFIX = /[=:"'([,]/;
+
+interface EntropyCandidate {
+  value: string;
+  index: number;
+}
+
+const PROSE_SEGMENT = /^(?:[A-Za-z]+|[0-9]+|[A-Za-z]+[0-9]+)$/;
+
+/**
+ * Slash/dash/underscore-joined dictionary words (`a/b/c`, `THIRD-PARTY-X`,
+ * `docs/...-v2`) and bare identifiers have word shape, not secret shape:
+ * every segment is letters-only, digits-only, or letters plus one trailing
+ * digit run (version-like `v2`). Real encoded secrets (base64, hex, alnum
+ * IDs) interleave digits and letters inside a segment (`K7MDENG`) or carry
+ * `+`/`=` padding, so they never match. Passphrase-style joins are left to
+ * ACKIT003, which still fires on credential assignments.
+ */
+function looksProseShaped(value: string): boolean {
+  if (/^[A-Za-z]+$/.test(value)) return true;
+  // `+`/`=` join words in prose (`a+b+shared`, trailing padding) but never
+  // split a real encoded secret into all-pure parts: base64/hex/alnum IDs
+  // interleave digits and letters inside a segment (`K7MDENG`).
+  const segments = value.split(/[/_+=.-]/);
+  if (segments.length < 2) return false;
+  return segments.every((segment) => segment.length === 0 || PROSE_SEGMENT.test(segment));
+}
+
+// Credential-slot boost (assignment-key proximity, <=40 chars back):
+// the same value in `password`/`api_key`/`token`/`secret` context still fires
+// even if GUID/SHA/path/markdown-shaped. Quoted JSON keys (`"token":`)
+// and suffixed names (`password_hash`, `SECRET_KEY`) count as credential
+// slots. Structured non-credential shapes below apply ONLY outside credential
+// slots — never as blanket hex/base64 allowlists, so
+// `wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY` still fires.
+const CREDENTIAL_SLOT =
+  /(?<![A-Za-z0-9])["']?(?:pass(?:word|wd)?|secret|api[-_]?key|auth[-_]?token|client[-_]?secret|access[-_]?key|token|pwd)[\w-]*["']?\s*[:=]\s*["']?$/i;
+
+const GUID_SHAPE =
+  /^(?:[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}|[0-9A-Fa-f]{32})$/;
+
+const SHA_SHAPE = /^(?:[0-9A-Fa-f]{40}|[0-9A-Fa-f]{64})$/;
+
+const DATA_KEY =
+  /(?:^|[^A-Za-z0-9])["']?(?:data|image|png|fixture|sample|example|expected|digest|checksum|commit|sha|guid|name|title|label|message|description|path|url|file|id)[\w-]*["']?\s*[:=]\s*["']?$/i;
+
+const GENERIC_PATH_DIR =
+  /(?:^|[^A-Za-z0-9])(?:var|usr|tmp|docs?|src|dist|assets?|images?|cache|logs?|AppData|ionic|node_modules)\b/i;
+
+/**
+ * Per-line global scan for long token-shaped runs. A candidate counts only
+ * when (a) it is boundary-clean (neighbors are not alphanumerics, so it is
+ * not embedded in a longer identifier), (b) it is value-positioned (quoted,
+ * or preceded within ~8 chars by `= : " '`, `(`, `[`, `,` — bare whitespace
+ * alone does not count, so prose words stay silent), (c) it is not a
+ * structured non-credential shape outside credential slots (prose joins,
+ * exact GUID/SHA, digest label + SHA, markdown link target, generic file
+ * path, data/test key proximity), and (d) it passes looksHighEntropy. This
+ * fires without a trailing `;` (Python/YAML/JSON/TOML/.env). Recall is a
+ * superset of the old `;`-anchored match for mixed/delimited secret shapes;
+ * pure word-shaped runs are the documented precision trade-off (identifiers,
+ * i18n keys, doc paths, and slash-joined prose stay silent here). The same
+ * value in a credential slot always stays a finding.
+ */
+function lineEntropyCandidates(line: string): EntropyCandidate[] {
+  const candidates: EntropyCandidate[] = [];
+  for (const match of line.matchAll(ENTROPY_CANDIDATE)) {
+    const value = match[0] ?? "";
+    const index = match.index ?? 0;
+    if (value.length === 0) continue;
+    const before = index === 0 ? "" : (line[index - 1] ?? "");
+    const after = line[index + value.length] ?? "";
+    if (ENTROPY_BOUNDARY.test(before) || ENTROPY_BOUNDARY.test(after)) continue;
+    const quoted = (before === '"' && after === '"') || (before === "'" && after === "'");
+    if (!quoted && !ENTROPY_VALUE_PREFIX.test(line.slice(Math.max(0, index - 8), index))) continue;
+    const window40 = line.slice(Math.max(0, index - 40), index);
+    const credential = CREDENTIAL_SLOT.test(window40);
+    if (!credential) {
+      if (looksProseShaped(value)) continue;
+      if (GUID_SHAPE.test(value)) continue;
+      if (SHA_SHAPE.test(value)) continue;
+      if (/sha(?:256|512)\s*:\s*["']?$/i.test(window40) && SHA_SHAPE.test(value)) continue;
+      if (/\]\([^()]*$/.test(window40)) continue;
+      if (value.includes("/") || value.includes("\\")) {
+        if (GENERIC_PATH_DIR.test(window40 + value)) continue;
+      }
+      if (DATA_KEY.test(window40)) continue;
+    }
+    candidates.push({ value, index });
+  }
+  return candidates;
+}
 
 export const ackit005EntropyAssisted: ScanRule = {
   id: "ACKIT005",
@@ -161,18 +408,19 @@ export const ackit005EntropyAssisted: ScanRule = {
   evaluate({ content }) {
     const drafts = [];
     for (const view of iterLines(content)) {
-      const match = ENTROPY_VALUE.exec(view.text);
-      if (match !== null && match[2] !== undefined && looksHighEntropy(match[2])) {
-        drafts.push({
-          ruleId: this.id,
-          severity: this.severity,
-          category: this.category,
-          message: "high-entropy quoted literal may be a secret (advisory confidence)",
-          offset: offsetOfLine(content, view.lineNumber) + (match.index ?? 0),
-          rawEvidence: match[2],
-          remediation: this.remediation,
-          documentationKey: this.documentationKey,
-        });
+      for (const candidate of lineEntropyCandidates(view.text)) {
+        if (candidate.value !== undefined && looksHighEntropy(candidate.value)) {
+          drafts.push({
+            ruleId: this.id,
+            severity: this.severity,
+            category: this.category,
+            message: "high-entropy quoted literal may be a secret (advisory confidence)",
+            offset: view.offset + candidate.index,
+            rawEvidence: candidate.value,
+            remediation: this.remediation,
+            documentationKey: this.documentationKey,
+          });
+        }
       }
     }
     return drafts;
@@ -185,13 +433,4 @@ function looksHighEntropy(value: string): boolean {
   const hasUpper = /[A-Z]/.test(value);
   const hasLower = /[a-z]/.test(value);
   return unique >= 16 && (hasDigit ? 1 : 0) + (hasUpper ? 1 : 0) + (hasLower ? 1 : 0) >= 2;
-}
-
-function offsetOfLine(content: string, lineNumber: number): number {
-  let offset = 0;
-  const lines = content.split(/\r?\n/);
-  for (let index = 0; index < lineNumber - 1 && index < lines.length; index += 1) {
-    offset += (lines[index]?.length ?? 0) + 1;
-  }
-  return offset;
 }

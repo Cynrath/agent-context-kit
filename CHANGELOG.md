@@ -6,6 +6,20 @@ This project follows Semantic Versioning.
 
 ## [Unreleased]
 
+### Changed
+- Desktop approval UI is now the cross-platform WebView window by default
+  (Windows/Linux/macOS, Node.js 24+ with a visible session); it stays
+  on top and comes to front on each new request, with an in-page
+  Ctrl+Alt+Enter shortcut while focused. Headless and Node 22 flows keep
+  working and fail closed without any GUI.
+
+### Removed
+- The compiled C# approval/settings helpers and their build chain
+  (`native/*`, `native-build`, `prepare-native`): `ackit-desktop
+  prepare/update/rollback` no longer exist. The Windows vault now uses an
+  owned PowerShell DPAPI call (same CurrentUser boundary, no compiled
+  helper). Folder picking is manual absolute-path entry on all platforms.
+
 ## [0.5.5] - 2026-11-17
 
 Compatible audit and reliability patch. Public CLI/SDK exports and offline

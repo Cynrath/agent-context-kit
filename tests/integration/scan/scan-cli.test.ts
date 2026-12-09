@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -103,12 +103,14 @@ describe("ackit scan command", () => {
         "ackit",
         "--root",
         repo.rootPath,
-        "--json",
         "scan",
+        "--format",
+        "json",
         "--ci",
       ]);
       const output = captured.out();
       expect(code).toBe(EXIT_CODES.thresholdExceeded);
+      expect(captured.err()).toContain("CI gate failed");
       expect(output).not.toContain("s3cr3t-value");
       const parsed = JSON.parse(output) as {
         findings?: { evidence?: unknown; relativePath?: unknown }[];
@@ -117,6 +119,36 @@ describe("ackit scan command", () => {
       expect(parsed.findings?.[0]?.relativePath).toBe(".env");
     } finally {
       vi.restoreAllMocks();
+    }
+  });
+
+  it("fails a required Readiness gate when an input cannot be collected", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "ackit-readiness-input-"));
+    await mkdir(path.join(root, "docs"));
+    await writeFile(path.join(root, "docs", "tasks"), "unsafe task layout");
+    const command = ["node", "ackit", "--root", root, "scan", "--format", "json"];
+    try {
+      for (const [extra, expected] of [
+        [[], EXIT_CODES.ok],
+        [["--ci"], EXIT_CODES.environment],
+        [["--strict"], EXIT_CODES.environment],
+        [["--fail-below", "0"], EXIT_CODES.environment],
+      ] as const) {
+        const captured = captureStd();
+        try {
+          expect(await runCli([...command, ...extra])).toBe(expected);
+          const report = JSON.parse(captured.out());
+          expect(report.readiness).toBeUndefined();
+          expect(report.diagnostics).toContainEqual(
+            expect.objectContaining({ code: "readiness-error" }),
+          );
+          expect(captured.err()).toContain("readiness-error");
+        } finally {
+          vi.restoreAllMocks();
+        }
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
     }
   });
 });

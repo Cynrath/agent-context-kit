@@ -31,6 +31,7 @@ const ALLOWLIST = [
   "detectWorkflowDrift",
   "evaluateRulePacks",
   "intentFingerprint",
+  "inspectRepository",
   "isBoundVerdict",
   "listRoles",
   "listWorkflowProfiles",

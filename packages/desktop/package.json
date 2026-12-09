@@ -1,0 +1,42 @@
+{
+  "name": "@cynrath/ackit-desktop",
+  "version": "0.5.5",
+  "description": "Optional desktop broker for ACKit managed profile: WebView approval, tray, shortcut, vault and update helpers (platform-isolated).",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "ackit-desktop": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "tray",
+    "assets",
+    "scripts",
+    "README.md",
+    "LICENSE",
+    "THIRD-PARTY-NOTICES.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@audio/decode-mp3": "1.3.1",
+    "@cynrath/ackit-local-tools": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "optionalDependencies": {
+    "@webviewjs/webview": "0.6.0"
+  }
+}

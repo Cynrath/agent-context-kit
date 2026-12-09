@@ -69,14 +69,16 @@
     "access": "public"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
-    "prepack": "pnpm build && pnpm gen:schemas",
+    "build": "tsc -p packages/local-tools/tsconfig.json && tsc -p packages/desktop/tsconfig.json && tsc -p tsconfig.build.json",
+    "prepack": "node scripts/clean-dist.mjs && pnpm build && pnpm gen:schemas && node scripts/vendor-workspaces.mjs",
     "gen:schemas": "node scripts/generate-schemas.mjs",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
-    "lint": "biome check src tests scripts schemas examples",
-    "format:check": "biome format src tests scripts schemas examples",
-    "format": "biome format --write src tests scripts schemas examples",
+    "typecheck": "tsc -p packages/local-tools/tsconfig.json && tsc -p packages/desktop/tsconfig.json && tsc -p tsconfig.json --noEmit",
+    "lint": "biome check src tests scripts schemas examples packages",
+    "format:check": "biome format src tests scripts schemas examples packages",
+    "format": "biome format --write src tests scripts schemas examples packages",
     "test": "vitest run",
+    "test:unit": "vitest run tests/unit tests/contract tests/security tests/e2e --exclude tests/unit/desktop --exclude tests/unit/local-tools/documents.test.ts --exclude tests/security/offline-runtime.test.ts --exclude tests/e2e --exclude tests/unit/checkpoint --exclude tests/unit/verification --exclude tests/unit/tasks/completion-gate.test.ts --exclude tests/unit/status/projection.test.ts --exclude tests/security/adversarial-paths.test.ts --exclude tests/unit/pnpm-launcher.test.ts --exclude tests/contract/readme-parity.test.ts",
+    "test:heavy": "vitest run tests/unit/desktop tests/unit/local-tools/documents.test.ts tests/integration tests/security/offline-runtime.test.ts tests/e2e tests/unit/checkpoint tests/unit/verification tests/unit/tasks/completion-gate.test.ts tests/unit/status/projection.test.ts tests/security/adversarial-paths.test.ts tests/unit/pnpm-launcher.test.ts tests/contract/readme-parity.test.ts",
     "check:text-hygiene": "node scripts/check-text-hygiene.mjs --repo",
     "smoke:cli": "node tests/e2e/cli-scaffold.smoke.mjs",
     "smoke:action": "node scripts/action-consumer-smoke.mjs",
@@ -86,16 +88,28 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "commander": "^15.0.0",
     "ignore": "^7.0.6",
+    "js-tokens": "10.0.0",
+    "jsonc-parser": "3.3.1",
     "picomatch": "^4.0.5",
+    "smol-toml": "1.9.1",
     "yaml": "^2.9.0",
-    "zod": "^4.6.7"
+    "zod": "^4.6.7",
+    "@audio/decode-mp3": "1.3.1",
+    "@pdf-lib/fontkit": "1.1.1",
+    "@webviewjs/webview": "0.6.0",
+    "docx": "9.16.2",
+    "pdf-lib": "^1.17.1",
+    "pizzip": "^3.2.0",
+    "unpdf": "~1.8.1"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.10",
+    "@cynrath/ackit-local-tools": "workspace:*",
     "@types/node": "^24.10.9",
     "@types/picomatch": "^4.0.3",
     "@vitest/coverage-v8": "^4.1.11",
     "typescript": "^7.0.2",
-    "vitest": "^4.1.11"
+    "vitest": "^4.1.11",
+    "@cynrath/ackit-desktop": "workspace:*"
   }
 }

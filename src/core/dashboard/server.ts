@@ -1,13 +1,11 @@
 import { createHash } from "node:crypto";
 import http from "node:http";
 import path from "node:path";
-import { buildContextPack } from "../context/pack.js";
 import { resolveRepositoryRoot } from "../filesystem/root.js";
 import { buildInstructionGraph } from "../instructions/graph.js";
-import { scoreRepository } from "../readiness/index.js";
+import { assessRepositoryReadiness } from "../readiness/orchestrate.js";
 import { assertBindableHost } from "../reporting/serve.js";
 import { executeConfiguredScan } from "../scanner/orchestrate.js";
-import { validateSkills } from "../skills/validate.js";
 import { TaskStore } from "../tasks/store.js";
 
 function _escapeHtml(s: string): string {
@@ -36,6 +34,66 @@ export interface DashboardHandle {
   close(): Promise<void>;
 }
 
+const LOOPBACK_NAMES: ReadonlySet<string> = new Set(["localhost", "127.0.0.1", "::1"]);
+
+function stripPort(authority: string): string {
+  if (authority.startsWith("[")) {
+    const end = authority.indexOf("]");
+    if (end === -1) return authority;
+    return authority.slice(1, end);
+  }
+  const first = authority.indexOf(":");
+  const last = authority.lastIndexOf(":");
+  // host:port has exactly one colon; anything else is bare or invalid.
+  if (first !== -1 && first === last) return authority.slice(0, first);
+  if (first === -1) return authority;
+  return authority;
+}
+
+/**
+ * The loopback bind is not peer authentication — any local TCP peer (or
+ * DNS-rebinding/form-POST attacker page) reaches the same handler.
+ * State-changing POSTs AND report-reading GETs therefore require the
+ * request to target this server: the Host authority must match the bound
+ * host (loopback aliases are interchangeable on a loopback bind), and a
+ * present Origin must match too. The dashboard's own page issues
+ * same-origin fetches (no Origin header, matching Host), so it keeps
+ * working; cross-origin browser reads (DNS-rebinding exfiltration shape)
+ * and forged-Host probes are refused. Same-machine local users remain
+ * inside the trust boundary by design (owner-only transport would be the
+ * further step, not this gate).
+ */
+export function isDashboardRequestAllowed(
+  boundHost: string,
+  req: Pick<import("node:http").IncomingMessage, "headers">,
+): boolean {
+  const rawHost = req.headers.host;
+  if (typeof rawHost !== "string" || rawHost.length === 0 || rawHost.length > 253) return false;
+  const hostOnly = stripPort(rawHost).toLowerCase();
+  const bound = boundHost.toLowerCase().replace(/^\[|\]$/g, "");
+  const allowed = new Set<string>([bound]);
+  if (LOOPBACK_NAMES.has(bound)) {
+    for (const name of LOOPBACK_NAMES) allowed.add(name);
+  }
+  if (!allowed.has(hostOnly)) return false;
+  const origin = req.headers.origin;
+  if (origin !== undefined) {
+    const first = Array.isArray(origin) ? (origin[0] ?? "") : origin;
+    let parsed: URL;
+    try {
+      parsed = new URL(first);
+    } catch {
+      return false;
+    }
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+    if (!allowed.has(parsed.hostname.toLowerCase())) return false;
+  }
+  return true;
+}
+
+/** Legacy alias (audit run-1 name); prefer `isDashboardRequestAllowed`. */
+export const isRefreshRequestAllowed = isDashboardRequestAllowed;
+
 export async function serveDashboard(options: {
   host?: string;
   port?: number;
@@ -48,7 +106,7 @@ export async function serveDashboard(options: {
 
   let cachedScan: Awaited<ReturnType<typeof executeConfiguredScan>> | null = null;
   let cachedGraph: Awaited<ReturnType<typeof buildInstructionGraph>> | null = null;
-  let cachedReadiness: ReturnType<typeof scoreRepository> | null = null;
+  let cachedReadiness: Awaited<ReturnType<typeof assessRepositoryReadiness>> | null = null;
 
   async function refreshCache() {
     try {
@@ -59,26 +117,7 @@ export async function serveDashboard(options: {
         const graph = await buildInstructionGraph(executed.root);
         cachedGraph = graph;
         try {
-          const pack = await buildContextPack(executed.root, { maxTokens: 100000 });
-          const skills = await validateSkills(executed.root);
-          const store = new TaskStore(executed.root.canonicalPath);
-          const tasks = await store.list(true).catch(() => []);
-          const policy = {
-            findings: executed.result.findings.filter((f) => f.category === "config-problem"),
-          } as unknown;
-          const taskHealth = { dirExists: true, totalTasks: tasks.length } as unknown;
-          const readiness = scoreRepository(
-            {
-              graph: graph as never,
-              pack: pack as never,
-              scan: executed.result,
-              skills: skills as never,
-              policy: policy as never,
-              tasks: taskHealth as never,
-            },
-            {},
-          );
-          cachedReadiness = readiness;
+          cachedReadiness = await assessRepositoryReadiness(executed, { graph });
         } catch {
           cachedReadiness = null;
         }
@@ -99,6 +138,17 @@ export async function serveDashboard(options: {
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("X-Frame-Options", "DENY");
     res.setHeader("Cache-Control", "no-store");
+
+    // Report reads carry findings/graph/readiness/task data: the same
+    // Host/Origin bar as state-changing POSTs (DNS-rebinding reads and
+    // forged-Host probes are refused; the dashboard's own same-origin
+    // fetches carry a matching Host and no Origin, so they keep working).
+    if (!isDashboardRequestAllowed(host, req)) {
+      res.statusCode = 403;
+      res.setHeader("Content-Type", "application/json; charset=utf-8");
+      res.end(JSON.stringify({ ok: false, code: "RPT-FOREIGN-HOST-REFUSED" }));
+      return;
+    }
 
     if (url.pathname === "/api/scan.json") {
       res.setHeader("Content-Type", "application/json; charset=utf-8");
@@ -144,6 +194,12 @@ export async function serveDashboard(options: {
       return;
     }
     if (url.pathname === "/api/refresh" && req.method === "POST") {
+      if (!isDashboardRequestAllowed(host, req)) {
+        res.statusCode = 403;
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        res.end(JSON.stringify({ ok: false, code: "RPT-FOREIGN-HOST-REFUSED" }));
+        return;
+      }
       await refreshCache();
       res.setHeader("Content-Type", "application/json; charset=utf-8");
       res.end(JSON.stringify({ ok: true }));

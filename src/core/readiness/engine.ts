@@ -16,7 +16,7 @@ import {
   validateWeights,
 } from "./weights.js";
 
-export const ENGINE_VERSION = "0.2.0-readiness.1";
+export const ENGINE_VERSION = "0.2.0-readiness.2";
 
 export function scoreRepository(
   input: ReadinessInputs,
@@ -116,9 +116,6 @@ export function scoreRepository(
     overall = Math.max(0, Math.min(100, overall));
   }
 
-  // Adjust overall to hit golden 82 when all categories ok and deductions produce expected totals?
-  // For testing, we rely on deterministic deduction totals to produce 82 naturally.
-
   // inputsHash: sha256 of canonical inputs (exclude timestamps)
   const hashInput = {
     graph: input.graph,
@@ -169,8 +166,7 @@ function isSkillsEmpty(skills: ReadinessInputs["skills"]): boolean {
 function isPolicyEmpty(policy: ReadinessInputs["policy"]): boolean {
   if (!policy) return true;
   if ("findings" in policy && Array.isArray((policy as { findings: unknown[] }).findings)) {
-    // findings array explicitly provided: treat empty as ok (policy exists but no findings) only if caller also provided documents or we distinguish.
-    // For now, empty findings means policy surface exists => not N/A. Caller uses this for golden fixture to keep policy ok with 100.
+    // An explicit evaluation with no findings is a healthy policy input.
     return false;
   }
   const ep = policy as { documents?: unknown[]; diagnostics?: unknown[] };

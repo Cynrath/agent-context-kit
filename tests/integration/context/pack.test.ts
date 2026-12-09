@@ -109,4 +109,14 @@ describe("context pack engine (REQ-CTX-001..004)", () => {
     );
     expect(dupes.length).toBeGreaterThanOrEqual(1);
   });
+
+  it("honors traversal limits during discovery (audit run-1 fix 3)", async () => {
+    const unlimited = await pack({ format: "json", maxTokens: 100_000 });
+    const unlimitedIncluded = unlimited.manifest.filter((item) => item.action === "included");
+    expect(unlimitedIncluded.length).toBeGreaterThan(2);
+    const limited = await pack({ format: "json", maxTokens: 100_000, limits: { maxFiles: 2 } });
+    const limitedIncluded = limited.manifest.filter((item) => item.action === "included");
+    expect(limitedIncluded.length).toBeLessThanOrEqual(2);
+    expect(limitedIncluded.length).toBeLessThan(unlimitedIncluded.length);
+  });
 });

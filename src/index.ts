@@ -8,6 +8,7 @@
  */
 export type { AckitErrorCode } from "./api/errors.js";
 export { AckitError } from "./api/errors.js";
+export { inspectRepository, type RepositoryInspection } from "./api/inspect-repository.js";
 export { scanRepository } from "./api/scan-repository.js";
 export type { BuiltHandoff, HandoffV2, ValidatedHandoff } from "./core/checkpoint/index.js";
 export {

@@ -16,12 +16,22 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..");
 
-// Files to audit: shipped runtime
-const AUDIT_GLOBS = ["src", "extensions/vscode/src", "templates", "dist/action"];
+// Files to audit: shipped runtime (TASK-0112: local-tools/desktop included)
+const AUDIT_GLOBS = [
+  "src",
+  "packages/local-tools",
+  "packages/desktop",
+  "extensions/vscode/src",
+  "templates",
+  "dist/action",
+];
 
 const ALLOWED_HTTP_MODULES = new Set([
   "src/core/dashboard/server.ts",
   "src/core/reporting/serve.ts",
+  // ADR-0036: authenticated management server only, no outbound client.
+  "packages/desktop/src/web-panel.ts",
+  "packages/desktop/dist/web-panel.js",
 ]);
 
 const FORBIDDEN = [
@@ -237,6 +247,28 @@ async function main() {
       scanned += 1;
 
       for (const rule of FORBIDDEN) {
+        // ADR-0036: explicit public HTTPS sound import only, no general client.
+        if (
+          [
+            "packages/desktop/src/approval-sound.ts",
+            "packages/desktop/dist/approval-sound.js",
+          ].includes(rel) &&
+          ["node-https-import", "dns-resolve"].includes(rule.id)
+        )
+          continue;
+        // ADR-0039: the shared product updater's single narrow network
+        // exception — explicit user-initiated update checks/downloads only
+        // (canonical GitHub API/release hosts + trusted npm registry,
+        // redirect/host allowlist, no credentials). Source and compiled
+        // counterparts are allowlisted separately by exact path.
+        if (
+          [
+            "packages/desktop/src/product-update/sources.ts",
+            "packages/desktop/dist/product-update/sources.js",
+          ].includes(rel) &&
+          ["node-https-import"].includes(rule.id)
+        )
+          continue;
         const re = new RegExp(rule.pattern.source, rule.pattern.flags);
         for (const m of content.matchAll(re)) {
           const pos = m.index ?? 0;
@@ -286,6 +318,27 @@ async function main() {
 
       const fetchV = getFetchViolations(content);
       for (const v of fetchV) {
+        // ADR-0042: explicit user-initiated tunnel-client install only.
+        // Narrow exception by exact path (source + compiled parity), exact
+        // `fetch(current,` shape with manual redirect, and required guard
+        // presence. General dynamic fetch stays refused; missing guards fail.
+        if (
+          (rel === "packages/desktop/src/tunnel-client.ts" ||
+            rel === "packages/desktop/dist/tunnel-client.js") &&
+          v.message.startsWith("fetch dynamic variable refused") &&
+          v.snippet.includes("fetch(current,")
+        ) {
+          const guards = [
+            "assertAllowlisted",
+            "isAllowedDownloadResult",
+            'redirect: "manual"',
+            "allowlistedBaseUrl",
+            "maxArchiveBytes",
+          ];
+          if (guards.every((g) => content.includes(g))) {
+            continue;
+          }
+        }
         overallViolations.push({
           file: rel,
           line: v.line,
@@ -296,7 +349,7 @@ async function main() {
         });
       }
 
-      if (rel.startsWith("src/") || rel.startsWith("extensions/")) {
+      if (rel.startsWith("src/") || rel.startsWith("packages/") || rel.startsWith("extensions/")) {
         for (const re of GIT_NETWORK) {
           const gRe = new RegExp(re.source, re.flags);
           for (const gm of content.matchAll(gRe)) {

@@ -9,6 +9,11 @@ Activate for any repository work session so tasks stay auditable.
 
 See [task lifecycle](references/task-lifecycle.md) for statuses, gates, and archive rules.
 
+Prefer `ackit_status`, `ackit_list_tasks` and `ackit_evidence_status`
+when the project MCP server exposes them. Use the repository-built CLI for
+workflow transitions or when MCP is unavailable. Apply the same verification
+and evidence requirements through either interface.
+
 ## Steps
 
 1. Discover work with `ackit task list` / `ackit task show <id>`; active work lives in `docs/tasks/active/` (completed work lives in `docs/tasks/archive/` and is resolved by ID, never treated as open). If none matches, create one with `ackit task create "<title>" [--intent INTENT-####] [--spec <path>] [--decision <path>] [--plan <path>]` (never invent IDs).

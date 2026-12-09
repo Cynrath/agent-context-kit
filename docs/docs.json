@@ -60,7 +60,9 @@
         "pages": [
           "architecture/overview",
           "security/SECURITY_MODEL",
-          "security/THREAT_MODEL"
+          "security/THREAT_MODEL",
+          "security/managed-tool-mapping",
+          "security/corrective-inventory"
         ]
       },
       {

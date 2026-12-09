@@ -10,6 +10,8 @@ import {
   renderSarif,
   type SarifFinding,
 } from "../core/reporting/sarif.js";
+import { isActionableFinding } from "../core/scanner/classify-findings.js";
+import { SUPPRESSION_ADVISORY_ID } from "../core/scanner/rules/catalog.js";
 import { FindingSchema, SEVERITY_ORDER } from "../core/scanner/types.js";
 
 const SuggestionSchema = z.object({
@@ -156,7 +158,7 @@ export function runAction(options: ActionOptions = {}): number {
     if (requiredField !== undefined && payload[requiredField] === undefined)
       throw new Error("Missing command report findings");
     const findings = projectFindings(payload);
-    const activeFindings = findings.filter((finding) => !finding.suppressed);
+    const activeFindings = findings.filter(isActionableFinding);
     const runnerTemp = env["RUNNER_TEMP"] || tmpdir();
     mkdirSync(runnerTemp, { recursive: true });
     const jsonPath = path.join(runnerTemp, "ackit-findings.json");
@@ -192,6 +194,7 @@ export function runAction(options: ActionOptions = {}): number {
       appendFileSync(
         summaryPath,
         `## ACKit — ${activeFindings.length} active finding(s)\n\n` +
+          `Suppressed originals: ${findings.filter((finding) => finding.suppressed).length}. Suppression audit: ${findings.filter((finding) => finding.ruleId === SUPPRESSION_ADVISORY_ID).length}.\n\n` +
           `| Severity | Count |\n|---|---|\n${rows.join("\n")}\n`,
         "utf8",
       );

@@ -1,0 +1,46 @@
+{
+  "name": "@cynrath/ackit-local-tools",
+  "version": "0.5.5",
+  "description": "Optional permission-gated local filesystem, process, search and document tools for ACKit (offline-first managed MCP profile).",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./policy": {
+      "types": "./dist/policy/index.d.ts",
+      "import": "./dist/policy/index.js"
+    },
+    "./documents": {
+      "types": "./dist/documents/index.d.ts",
+      "import": "./dist/documents/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "assets/fonts/NotoSans-Regular.ttf",
+    "assets/fonts/NotoSans-Bold.ttf",
+    "assets/fonts/OFL.txt",
+    "README.md",
+    "LICENSE",
+    "THIRD-PARTY-NOTICES.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@pdf-lib/fontkit": "1.1.1",
+    "docx": "9.16.2",
+    "pdf-lib": "^1.17.1",
+    "pizzip": "^3.2.0",
+    "unpdf": "~1.8.1"
+  }
+}
