@@ -95,8 +95,8 @@ describe("managed MCP protocol over real SDK transport (isolated)", () => {
     try {
       const list = await client.listTools();
       const names = list.tools.map((t) => t.name).sort();
-      // 22 project + 3 workflow/task + 9 document/text + 5 file/search + 6 process.
-      expect(names).toHaveLength(45);
+      // 22 project + 3 workflow/task + 9 document/text + 6 file/search + 6 process.
+      expect(names).toHaveLength(46);
       expect(names).toContain("ackit_workflow_advance");
       expect(names).toContain("ackit_workflow_verify");
       expect(names).toContain("ackit_doc_write_xlsx");

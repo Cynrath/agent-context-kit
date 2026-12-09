@@ -130,7 +130,7 @@ describe("managed document tools over real SDK transport (isolated, fictional)",
     await rm(approval, { recursive: true, force: true }).catch(() => undefined);
   });
 
-  it("advertises 45 tools and round-trips fictional XLSX/DOCX/PDF/PPTX/TXT", async () => {
+  it("advertises 46 tools and round-trips fictional XLSX/DOCX/PDF/PPTX/TXT", async () => {
     const { server } = await createAckitMcpServer(repo);
     const [clientT, serverT] = InMemoryTransport.createLinkedPair();
     const client = new Client({ name: "t", version: "0" }, { capabilities: {} });
@@ -138,8 +138,8 @@ describe("managed document tools over real SDK transport (isolated, fictional)",
     try {
       const list = await client.listTools();
       const names = list.tools.map((t) => t.name).sort();
-      // 22 project + 3 workflow/task + 9 document/text + 5 file/search + 6 process.
-      expect(names).toHaveLength(45);
+      // 22 project + 3 workflow/task + 9 document/text + 6 file/search + 6 process.
+      expect(names).toHaveLength(46);
       for (const name of [
         "ackit_text_read",
         "ackit_text_write",

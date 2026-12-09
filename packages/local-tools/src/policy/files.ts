@@ -14,6 +14,7 @@ import {
   type Args,
   denied,
   equal,
+  hash,
   integer,
   invalid,
   isObject,
@@ -278,6 +279,7 @@ export async function filePolicy(core: LocalCore, request: Args): Promise<unknow
       return { path: rel(core.root, dst) };
     }
     if (name === "start_search") return search(core, a);
+    if (name === "delete_path") return removePath(core, a, target);
     return denied();
   }
   if (request["op"] === "authorize-document") {
@@ -406,6 +408,174 @@ export async function filePolicy(core: LocalCore, request: Args): Promise<unknow
     return true;
   }
   return denied();
+}
+
+/**
+ * Typed deletion (TASK-0153): single file or empty directory by default;
+ * non-empty directories only with explicit `recursive: true`. Every case
+ * needs a dangerous-operation approval under a dedicated action name
+ * (`DELETE FILE` / `DELETE DIRECTORY`) that has no grant category, so
+ * timed/session file-write grants never authorize deletion. Links are never
+ * followed or removed; root, protected, outside, special-file, oversize and
+ * raced targets fail closed. Recursive partial failures are reported
+ * honestly with no rollback claim; deletion is irreversible.
+ */
+async function removePath(
+  core: LocalCore,
+  a: Args,
+  target: (v: unknown, write?: boolean, allowRoot?: boolean) => Promise<string>,
+): Promise<unknown> {
+  keys(a, ["path", "recursive"]);
+  const recursive = a["recursive"] === undefined ? false : a["recursive"];
+  if (typeof recursive !== "boolean") return invalid();
+  const p = await target(a["path"], true);
+  // Helpers that fail closed: mid-walk lstat/readdir misses deny instead
+  // of returning null (avoids used-before-assigned holes and TOCTOU gaps).
+  // A missing top-level target is a bad precondition (invalid), matching
+  // move_file's missing-source contract.
+  const lstatOrDeny = async (abs: string): Promise<import("node:fs").Stats> => {
+    const result = await fs.lstat(abs).catch(() => null);
+    if (result === null) throw new PolicyFault("POLICY_DENIED");
+    return result;
+  };
+  const readdirOrDeny = async (dir: string): Promise<import("node:fs").Dirent[]> => {
+    const result = await fs.readdir(dir, { withFileTypes: true }).catch(() => null);
+    if (result === null) throw new PolicyFault("POLICY_DENIED");
+    return result;
+  };
+  const st = await fs.lstat(p).catch(() => null);
+  if (st === null) return invalid();
+  // Never follow or remove links: the target itself must be a real file or
+  // directory. Link components and realpath mismatches (junctions/reparse
+  // points) were already rejected by safePath; re-check the leaf.
+  if (st.isSymbolicLink()) denied();
+  if (!equal(await fs.realpath(p).catch(() => ""), p)) invalid();
+  const isDir = st.isDirectory();
+  if (!st.isFile() && !isDir) return invalid();
+  if (!isDir && recursive) return invalid();
+  // Bounded pre-scan: identity snapshot + impact summary. Any link, escape,
+  // special file, or bound breach fails the whole operation before approval
+  // or deletion (nothing is removed partially at this stage).
+  const MAX_DELETE_ENTRIES = 500;
+  const collect = async (): Promise<Array<{ abs: string; isDir: boolean }>> => {
+    const found: Array<{ abs: string; isDir: boolean }> = [];
+    const stack: string[] = [p];
+    const seen = new Set([p]);
+    while (stack.length > 0) {
+      const dir = stack.pop() as string;
+      const entries = await readdirOrDeny(dir);
+      for (const entry of entries) {
+        const abs = path.join(dir, entry.name);
+        const lst = await lstatOrDeny(abs);
+        if (lst.isSymbolicLink()) denied();
+        const resolved = await core.safePath(abs, { absolute: true });
+        if (!equal(resolved, abs)) denied();
+        if (lst.isDirectory()) {
+          if (seen.has(abs)) denied();
+          seen.add(abs);
+          stack.push(abs);
+          found.push({ abs, isDir: true });
+        } else if (lst.isFile()) {
+          found.push({ abs, isDir: false });
+        } else {
+          denied();
+        }
+        if (found.length > MAX_DELETE_ENTRIES) return invalid();
+      }
+    }
+    return found;
+  };
+  const digestOrFault = async (abs: string): Promise<string> => {
+    // Identity reads must never leak absolute paths: map OS errors to
+    // their bare code (EBUSY/EPERM/...) and fail closed.
+    let digest: string | null;
+    try {
+      digest = await core.digest(abs);
+    } catch (error) {
+      throw new PolicyFault((error as NodeJS.ErrnoException)?.code ?? "DELETE_FAILED");
+    }
+    if (digest === null) return invalid();
+    return digest;
+  };
+  const snapshot = async (): Promise<string> => {
+    if (!isDir) return digestOrFault(p);
+    const collected = await collect();
+    const rels = collected.map((e) => rel(core.root, e.abs)).sort();
+    return hash(Buffer.from(rels.join("\n"), "utf8"));
+  };
+  // Single pre-approval collection drives the count gate, the identity
+  // snapshot, and the impact summary (one walk, no inter-walk drift).
+  // snapshot() below re-verifies identity after approval.
+  let preCount = 0;
+  let before: string;
+  if (!isDir) {
+    before = await digestOrFault(p);
+  } else {
+    const found = await collect();
+    preCount = found.length;
+    if (!recursive && preCount > 0) return invalid();
+    before = hash(
+      Buffer.from(
+        found
+          .map((e) => rel(core.root, e.abs))
+          .sort()
+          .join("\n"),
+        "utf8",
+      ),
+    );
+  }
+  const action = isDir ? "DELETE DIRECTORY" : "DELETE FILE";
+  const preview = isDir
+    ? `DELETE DIRECTORY\n${rel(core.root, p)}\nEntries: ${preCount} (recursive: ${recursive ? "yes" : "no-empty-only"}).\nThis cannot be undone.`
+    : `DELETE FILE\n${rel(core.root, p)}\nSize: ${st.size} bytes.\nThis cannot be undone.`;
+  await core.authorize(action, p, preview);
+  // Re-verify identity after approval (TOCTOU): same canonical path, same
+  // kind, same content snapshot. Any drift denies before touching disk.
+  const again = await target(a["path"], true);
+  if (!equal(again, p)) denied();
+  const st2 = await lstatOrDeny(p);
+  if (st2.isSymbolicLink() || st2.isDirectory() !== isDir) denied();
+  if ((await snapshot()) !== before) denied();
+  // Perform with honest partial accounting: every entry reports success or
+  // its OS error code; no rollback is claimed. Absolute paths never leave
+  // this function (rel only, like the other file tools).
+  const deleted: string[] = [];
+  const failed: Array<{ path: string; code: string }> = [];
+  const removeOne = async (abs: string, dir: boolean): Promise<void> => {
+    try {
+      if (dir) await fs.rmdir(abs);
+      else await fs.unlink(abs);
+      deleted.push(rel(core.root, abs));
+    } catch (error) {
+      failed.push({
+        path: rel(core.root, abs),
+        code: (error as NodeJS.ErrnoException)?.code ?? "UNKNOWN",
+      });
+    }
+  };
+  if (!isDir) {
+    await removeOne(p, false);
+  } else {
+    const entries = await collect();
+    for (const e of entries.filter((e) => !e.isDir)) await removeOne(e.abs, false);
+    for (const e of entries.filter((e) => e.isDir).sort((x, y) => y.abs.length - x.abs.length)) {
+      await removeOne(e.abs, true);
+    }
+    await removeOne(p, true);
+  }
+  await core.audit(
+    action,
+    rel(core.root, p),
+    failed.length === 0 ? "success" : "partial",
+    `deleted=${deleted.length} failed=${failed.length}`,
+  );
+  return {
+    path: rel(core.root, p),
+    kind: isDir ? (recursive ? "directory-recursive" : "directory") : "file",
+    deleted,
+    failed,
+    irreversible: true,
+  };
 }
 
 function matchGlob(text: string, pattern: string): boolean {

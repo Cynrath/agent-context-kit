@@ -104,6 +104,7 @@ the root install downloads no browser and compiles no native code.
 | `ackit_doc_edit_pptx` | Edit slide text across every slide part (numeric order) |
 | `ackit_fs_list`, `ackit_fs_read_many` | Approval-bound listing (paginated) and up-to-16-file reads |
 | `ackit_fs_mkdir`, `ackit_fs_move` | Approval-bound directory creation; atomic same-extension moves |
+| `ackit_fs_delete` | Approval-bound deletion of one file or empty directory (recursive only with explicit intent; irreversible, never grant-covered) |
 | `ackit_search` | Bounded one-shot literal search (no persistent sessions) |
 | `ackit_process_start`, `ackit_process_read`, `ackit_process_interact` | Exact-argv spawn (`shell: false`), paginated reads, bounded stdin |
 | `ackit_process_terminate`, `ackit_process_kill`, `ackit_process_list` | Owned-tree termination (kill is owned-only by design); owned session list |

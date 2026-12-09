@@ -128,14 +128,14 @@ describe("managed process tools over real SDK transport (isolated)", () => {
     await rm(approval, { recursive: true, force: true }).catch(() => undefined);
   });
 
-  it("advertises 45 tools and runs an exact-argv session lifecycle", async () => {
+  it("advertises 46 tools and runs an exact-argv session lifecycle", async () => {
     const { server } = await createAckitMcpServer(repo);
     const [clientT, serverT] = InMemoryTransport.createLinkedPair();
     const client = new Client({ name: "t", version: "0" }, { capabilities: {} });
     await Promise.all([server.connect(serverT), client.connect(clientT)]);
     try {
       const names = (await client.listTools()).tools.map((t) => t.name);
-      expect(names).toHaveLength(45);
+      expect(names).toHaveLength(46);
       for (const name of [
         "ackit_process_start",
         "ackit_process_read",

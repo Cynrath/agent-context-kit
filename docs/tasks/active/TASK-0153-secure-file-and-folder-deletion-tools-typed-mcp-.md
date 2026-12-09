@@ -1,11 +1,11 @@
 ---
 id: "TASK-0153"
 title: "Secure file and folder deletion tools - typed MCP deletion with approval"
-status: pending
+status: completed
 schemaVersion: 2
 dependencies: []
 createdAt: "2026-12-09"
-completedAt: null
+completedAt: 2026-12-09
 ---
 
 ## Purpose
@@ -51,11 +51,16 @@ Add minimum typed MCP deletion tools for files/folders as the user-requested cou
 
 ## Acceptance criteria
 
-- [ ] AC-001 Single-file delete works only inside authorized root with dangerous-operation approval; outside/root/metadata/reparse denied fail-closed.
-- [ ] AC-002 Empty-folder delete works; non-empty without explicit recursive denied with impact summary.
-- [ ] AC-003 Explicit recursive requires separate intent + summary + bounded traversal; partial failure honestly reported.
-- [ ] AC-004 Timed/session write grant alone does not authorize deletion; revocation/expiry denied; audit redacted, no secret/path leak.
-- [ ] AC-005 Windows locked/open-file errors meaningful, no leak; irreversibility disclosed; registry/parity updated.
+- [x] AC-001 Single-file delete works only inside authorized root with dangerous-operation approval; outside/root/metadata/reparse denied fail-closed.
+  Proof: `managed-delete` 13/13 — file delete + result shape; root `.`, escape `../`, missing, recursive-on-file all error; symlink target denied with target intact; deny-choice keeps file (APPROVAL_DENIED).
+- [x] AC-002 Empty-folder delete works; non-empty without explicit recursive denied with impact summary.
+  Proof: empty dir deleted (kind `directory`); non-empty without flag errors, tree intact.
+- [x] AC-003 Explicit recursive requires separate intent + summary + bounded traversal; partial failure honestly reported.
+  Proof: recursive tree removed with kind `directory-recursive`; 500-entry bound enforced in `collect()`; locked-nested partial yields `failed=[busy, sub, part]` with lock/ENOTEMPTY codes, deletable entries gone, no rollback claim; audit `partial`.
+- [x] AC-004 Timed/session file-write grant alone does not authorize deletion; revocation/expiry denied; audit redacted, no secret/path leak.
+  Proof: `categoryForAction("DELETE FILE"/"DELETE DIRECTORY") === null`, `grantEligibleAction === false` (unit); `authorize()` therefore offers deny/once only; locked-file error surfaces bare `EBUSY` (PolicyFault message = code), rel-paths only.
+- [x] AC-005 Windows locked/open-file errors meaningful, no leak; irreversibility disclosed; registry/parity updated.
+  Proof: exclusive-hold fixture → `EBUSY` fail-closed pre-approval; result carries `irreversible: true` + preview states non-undoability; `ackit_fs_delete` + tunnel `delete_path` registered; 45→46 count assertions updated (broker/documents/process/protocol); `managed-tool-mapping.md` + `docs/reference/mcp.md` rows added.
 
 ## Test steps
 
@@ -82,4 +87,12 @@ Focused commit revert; new tools disabled via registry removal.
 
 ## Completion notes
 
-(placeholder)
+- Implementation (branch `feat/v0.6.0-finalization`, Windows x64, Node 26.14.0, pnpm 11.22.0):
+  `packages/local-tools/src/policy/files.ts` gains `delete_path` under `file-operation` (removePath: safePath write-gated resolution, lstat leaf + realpath re-check, bounded 500-entry pre-scan with link/escape/special refusal, digest/manifest identity snapshot, `DELETE FILE`/`DELETE DIRECTORY` approval with irreversibility notice, post-approval TOCTOU re-verify, post-order removal with honest `deleted[]`/`failed[]` + `partial` audit, OS errors mapped to bare codes).
+  `src/mcp/managed-fileops.ts` registers outer `ackit_fs_delete` + tunnel alias `delete_path`; inventory list extended.
+- Tests: `tests/integration/mcp/managed-delete.test.ts` 13/13 PASS (isolated scratch fixtures, real SDK transport, auto-approver; exclusive-hold fixtures via PowerShell FileShare.None on win32).
+  Affected: managed-fileops/broker/documents/process/protocol + local-tools unit + policy/security suites green (one transient timing flake in unrelated `permission-policy` popup test under parallel load; green standalone and on re-run).
+  Gates: `pnpm build` clean, `lint` exit 0 (1 pre-existing warning in untouched file), `format:check` clean, `scan --ci` readiness 98 / Security 100, `check-offline-egress.mjs` PASS (365 files), `git diff --check` clean.
+- Docs: `docs/security/managed-tool-mapping.md` + `docs/reference/mcp.md` rows.
+- No user files touched; no broad deletion run; no shell execution path.
+- Remaining for the v0.6.0 gate: exact-head PR CI (pending remote observation).
