@@ -1,11 +1,11 @@
 ---
 id: "TASK-0156"
 title: "v0.6.0 public docs audit - tool counts install commands links version consistency"
-status: active
+status: completed
 schemaVersion: 2
 dependencies: []
 createdAt: "2026-12-09"
-completedAt: null
+completedAt: 2026-12-09
 ---
 
 ## Purpose
