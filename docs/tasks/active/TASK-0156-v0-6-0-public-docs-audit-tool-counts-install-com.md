@@ -162,3 +162,14 @@ Round-01 (2026-12-09, branch `feat/v0.6.0-finalization`):
   prep.md`, DRAFT, no external writes).
 - Remaining: AC-007 final gate at task close; broader doc surfaces
   (concepts/architecture/security prose) continue in later rounds.
+
+Round-02 (2026-12-09):
+- Extended AC-001 to `docs/guides/feature-index.md` (same stale
+  "22 + 43" cell → 46 + aliases, matching reference/mcp.md).
+  Concepts/architecture/security/guides swept for stale counts: clean
+  (concepts "latest" hits are checkpoint-verdict sense, unrelated).
+- Version-bump deferral decided with proof: `release-state.json`
+  `publishedStable` is `0.5.5` and the parity script requires public
+  surfaces to name it — so no 0.6.0 claims until TASK-0154 freeze.
+  No test pins `0.5.5` (grep over tests clean), so the freeze-time bump
+  stays mechanical (4 manifests + README/CHANGELOG/docs + parity run).

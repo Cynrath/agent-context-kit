@@ -41,7 +41,7 @@ This index covers the documented, implemented ACKit surfaces. The [CLI reference
 | Capability | Entry point | Documentation |
 | --- | --- | --- |
 | Stable TypeScript public SDK | `@cynrath/agent-context-kit` | [SDK](../reference/sdk.md) |
-| Read-only MCP server via stdio (22 direct tools) plus opt-in managed profile (43 total with broker) | `ackit mcp serve` | [MCP](../reference/mcp.md), [agent integration](agent-integration.md) |
+| Read-only MCP server via stdio (22 direct tools) plus opt-in managed profile (46 total with broker, plus tunnel-only legacy aliases) | `ackit mcp serve` | [MCP](../reference/mcp.md), [agent integration](agent-integration.md) |
 | GitHub Action and CI automation | `Cynrath/agent-context-kit` Action | [CI](ci.md), [README](../../README.md) |
 | VS Code extension, diagnostics and task/status views | `Cynrath.ackit-vscode` | [README](../../README.md), [architecture](../architecture/overview.md) |
 | Local watch, report UI, dashboard and diagnostics | `ackit scan --watch`, `ackit dashboard`, `ackit diagnostics` | [CLI](../reference/cli.md), [architecture](../architecture/overview.md) |
