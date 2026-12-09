@@ -66,8 +66,15 @@ Prepare v0.6.0 source-checkout readiness (version parity, docs/changelog, releas
   per contract (parity would fail otherwise). `check-version-parity.mjs`
   PASS (source 0.6.0, stable 0.5.5, 14 files clean, extension coupled).
   Rebuilt dist reports `0.6.0`; `smoke:cli` PASS.
-- [ ] AC-003 Release-gated publication prep only; no external writes; no tag/publish/release performed.
-- [ ] AC-004 Docs state real features/limits/install/permissions correctly.
+- [x] AC-003 Release-gated publication prep only; no external writes; no tag/publish/release performed.
+  Proof: git log shows local-only commits on `feat/v0.6.0-finalization`;
+  no tag/publish/release commands run; npm/GH/Marketplace touched
+  read-only for absence queries.
+- [x] AC-004 Docs state real features/limits/install/permissions correctly.
+  Proof: TASK-0156 audit (tool counts, install blocks, links, version
+  truth, no Office-parity/fake-GUI claims) completed + archived;
+  CHANGELOG `## [0.6.0]` + VS Code CHANGELOG `## [0.6.0]` + VS Code README
+  version lines match the bumped manifests; parity PASS.
 
 ## Test steps
 
@@ -92,4 +99,21 @@ Focused commit revert of version-prep commit.
 
 ## Completion notes
 
-(placeholder)
+- Consolidated local gates on the closing tree (HEAD `32f37c6` + version
+  prep): `pnpm install --frozen-lockfile --prefer-offline` exit 0;
+  `lint` exit 0 (1 pre-existing warning untouched); `format:check` exit 0;
+  `typecheck` exit 0; `build` exit 0; `gen:schemas` drift clean; full
+  `pnpm test` 202 files / 1465 passed / 4 skipped / 0 failed;
+  `smoke:cli` PASS; `smoke:package` PASS
+  (`cynrath-agent-context-kit-0.6.0.tgz`); kept candidate tarball + SHA-256
+  recorded in the push/PR handoff outside repo files (paths stay out of
+  tracked docs); extension build/test:unit/lint/typecheck green, VSIX packaged +
+  integrity PASS (ephemeral, not committed); `config check`, `doctor`,
+  `task doctor`, `skills validate`, `instructions` PASS; `scan --ci`
+  readiness 98 / Security 100; version parity PASS (source 0.6.0,
+  stable 0.5.5); offline-egress PASS; text hygiene clean;
+  `git diff --check` clean.
+- Electron integration run (VS Code download + headed session) left to
+  the PR CI ubuntu leg (pending remote observation, not faked locally).
+- No tag/marketplace/npm/GH release performed; release authority stays
+  with the user.

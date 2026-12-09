@@ -53,7 +53,11 @@ The workflow edit (commit `87001ac`) was implemented under Goal §3 authorizatio
 - [x] AC-002 All 5 install jobs wired identically; pins unchanged; no stacked caches; `--frozen-lockfile` kept.
 - [x] AC-003 Local proof: warm install 1.58 s with `--prefer-offline` (pnpm 11.22.0 accepts the flag); ci-scope 15/15 PASS; static assertions PASS; `git diff --check` clean.
 - [ ] AC-004 Remote warm-run observation: cache hit/miss + install durations recorded from the v0.6.0 PR CI run (pending — no percentage gain claimed until measured).
-- [ ] AC-005 Short cache doc added (where: workflow comments + task evidence; no new paid runner/service).
+- [x] AC-005 Short cache doc added (where: workflow comments + task evidence; no new paid runner/service).
+  Proof: `docs/guides/ci.md` pipeline snippet now shows the ordered
+  action-setup → setup-node(`cache: 'pnpm'`) pair, the single-store
+  contract, `--prefer-offline` semantics, the never-cached list, and the
+  honest pending-observation note.
 
 ## Test steps
 
@@ -88,4 +92,6 @@ Focused revert of commit `87001ac` (single-file workflow change).
 
 ## Completion notes
 
-Local evidence recorded (AC-001..AC-003). AC-004 (remote warm observation) and AC-005 (short doc) remain open; task stays non-completed until the PR CI run is observed. Status intentionally `pending`.
+Local evidence recorded (AC-001..AC-003, AC-005). AC-004 (remote warm
+observation) remains open; task stays non-completed until the PR CI run
+is observed. Status intentionally `pending`.
