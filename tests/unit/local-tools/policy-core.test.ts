@@ -459,9 +459,15 @@ describe("ackit local-tools policy core (isolated)", () => {
     await expect(core.authorize("READ FILE", file, "fixture")).resolves.toBeUndefined();
     expect(consent2).not.toHaveBeenCalled();
     consent2.mockRestore();
-    // A forged/unknown choice fails closed as deny.
+    // A forged/unknown choice fails closed as deny. TASK-0149: the live
+    // grant also lives in the authoritative session store, so clearing the
+    // legacy env mirror alone must not revoke — clear the store too.
     const consent3 = vi.spyOn(core, "consent").mockResolvedValue("always");
     delete env["ACKIT_LOCAL_AUTO_READ_UNTIL"];
+    const { clearSessionGrants } = await import(
+      "../../../packages/local-tools/src/policy/session-grants.js"
+    );
+    await clearSessionGrants(env, { root: core.root, category: "read" });
     await expect(core.authorize("READ FILE", file, "fixture")).rejects.toThrow("APPROVAL_DENIED");
     expect(env["ACKIT_LOCAL_AUTO_READ_UNTIL"]).toBeUndefined();
     consent3.mockRestore();
@@ -614,14 +620,16 @@ describe("ackit persistent read consent and blocks (isolated)", () => {
     consent.mockRestore();
   });
 
-  it("ineligible write choices never offer persistent/block and never mutate grant state", async () => {
+  it("write choices offer session/timed but never persistent/block and never mutate read state", async () => {
     const { loadReadConsents } = await import(
       "../../../packages/local-tools/src/policy/settings.js"
     );
     const { core, env, file } = await openManaged();
     const consent = vi.spyOn(core, "consent").mockResolvedValue("persistent");
     await expect(core.authorize("WRITE FILE", file, "fixture")).rejects.toThrow("APPROVAL_DENIED");
-    expect(consent.mock.calls[0]?.[4]).toEqual(["deny", "once"]);
+    // TASK-0149 canonical categories: file-write offers deny/once plus
+    // session/timed (no persistent/block). Persistent stays read-only.
+    expect(consent.mock.calls[0]?.[4]).toEqual(["deny", "once", "session", "15m", "1h", "24h"]);
     expect(env["ACKIT_LOCAL_AUTO_READ_SESSION"]).toBeUndefined();
     expect(env["ACKIT_LOCAL_AUTO_READ_UNTIL"]).toBeUndefined();
     expect((await loadReadConsents(env)).persistent).toHaveLength(0);

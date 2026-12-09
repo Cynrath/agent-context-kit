@@ -689,6 +689,11 @@ export class LocalCore {
    * + approval-dir liveness, never by clock. Both revalidate workspace,
    * categories, session, and path identity on EVERY operation; revocation of
    * the exact root or an explicit deny fails closed immediately.
+   *
+   * TASK-0149: the authoritative check moved to the shared session-grant
+   * store (`session-grants.js`) so per-call env copies cannot lose or forge
+   * grants. This legacy env path stays as a fallback for tunnel-seeded read
+   * grants only; the store is checked first.
    */
   private async readGrantKind(action: string, p: string): Promise<"timed" | "session" | null> {
     if (
@@ -719,6 +724,77 @@ export class LocalCore {
     return Date.now() < expires ? "timed" : null;
   }
 
+  /**
+   * Canonical category grant check (TASK-0149).
+   *
+   * Maps the action to its canonical category (`read` / `file-write` /
+   * `doc-write` / `search`), then checks the single authoritative session
+   * store first and the legacy read env fallback second. Every hit is
+   * revalidated (workspace, category policy, capability flags, session
+   * liveness, path identity) and fail-closes on any mismatch. Returns the
+   * category + kind, or null when no grant covers this operation.
+   */
+  private async sessionGrantKind(
+    action: string,
+    p: string,
+  ): Promise<{ category: string; kind: "session" | "timed" } | null> {
+    if (this.env["ACKIT_LOCAL_MANAGED"] !== "1" || this.env["ACKIT_LOCAL_TUNNEL_SESSION"] !== "1") {
+      return null;
+    }
+    const grants = await import("./session-grants.js");
+    const category = grants.categoryForAction(action);
+    if (category === null) return null;
+    const now = Date.now();
+    // Authoritative store first: survives per-call env copies and is shared
+    // between the MCP child and the resident revoker.
+    try {
+      const store = await grants.loadSessionGrants(this.env);
+      const active = grants.findActiveGrant(store, this.root, category, now);
+      if (active !== undefined) {
+        await this.revalidateGrant(action, p, category);
+        return { category, kind: active.kind };
+      }
+    } catch {
+      denied();
+    }
+    // Legacy read env fallback (tunnel-seeded + pre-store modal grants).
+    // New categories (file-write/doc-write/search) have no env fallback:
+    // only the store can authorize them.
+    if (category === "read") {
+      const legacy = await this.readGrantKind(action, p);
+      if (legacy !== null) return { category, kind: legacy };
+    }
+    return null;
+  }
+
+  /** Revalidate a store grant hit against live policy. Fail-closed. */
+  private async revalidateGrant(action: string, p: string, category: string): Promise<void> {
+    const { loadAccess, loadCategories } = await import("./settings.js");
+    const access = await loadAccess(this.env);
+    if (!access?.workspaces.some((root) => equal(root, this.root))) denied();
+    const cats = (await loadCategories(this.env)).categories;
+    if (category === "read") {
+      if (cats.read === "deny") denied();
+    } else if (category === "file-write" || category === "doc-write") {
+      if (cats.write === "deny") denied();
+      const flag = this.env["ACKIT_LOCAL_ENABLE_WRITE"];
+      const legacy = this.env["LOCAL_MCP_ENABLE_WRITE"];
+      if (flag !== "1" && legacy !== "1") denied();
+    } else if (category === "search") {
+      const flag = this.env["ACKIT_LOCAL_ENABLE_SEARCH"];
+      const legacy = this.env["LOCAL_MCP_ENABLE_SEARCH"];
+      if (flag !== "1" && legacy !== "1") denied();
+    } else {
+      denied();
+    }
+    await this.requireSession();
+    const checked = await this.safePath(p, {
+      absolute: true,
+      allowRoot: action === "LIST DIRECTORY" || action === "SEARCH",
+    });
+    if (!equal(checked, p)) denied();
+  }
+
   async authorize(action: string, p: string, preview: string): Promise<void> {
     if (!within(this.root, p)) denied();
     const target = rel(this.root, p);
@@ -732,50 +808,54 @@ export class LocalCore {
         throw new PolicyFault("APPROVAL_DENIED");
       }
     }
-    const kind = await this.readGrantKind(action, p);
-    if (kind !== null) {
-      await this.audit(
-        action,
-        target,
-        "approved",
-        kind === "session" ? "explicit session read grant" : "explicit expiring session read grant",
-      );
-      if ((await this.readGrantKind(action, p)) === null) denied();
+    // TASK-0149 canonical grant check: authoritative session store first,
+    // legacy read env fallback second. A hit never widens: the category is
+    // fixed by the action, and every operation revalidates.
+    const grant = await this.sessionGrantKind(action, p);
+    if (grant !== null) {
+      const label =
+        grant.category === "read"
+          ? grant.kind === "session"
+            ? "explicit session read grant"
+            : "explicit expiring session read grant"
+          : `explicit ${grant.kind} ${grant.category} grant`;
+      await this.audit(action, target, "approved", label);
+      if ((await this.sessionGrantKind(action, p)) === null) denied();
       return;
     }
     await this.audit(action, target, "requested");
-    // Native consent choices for reads (TASK-0135 Phase 1d): deny/once plus
-    // session + 15m/1h/24h timed grants. Timed/session grants are memory-only
-    // (die with the session/restart via requireSession + approval-dir
-    // liveness) and revalidated on EVERY operation by readGrantKind
-    // (workspace, categories, session, path identity). They can only be
+    // Native consent choices (TASK-0135 Phase 1d + TASK-0149 categories):
+    // deny/once for everything; session + 15m/1h/24h timed grants only for
+    // genuinely eligible managed-tunnel canonical actions (READ FILE / LIST
+    // DIRECTORY / WRITE FILE / DOCUMENT WRITE / SEARCH). Grants live in the
+    // authoritative session store inside the owned approval dir (die with
+    // disconnect) and are revalidated on EVERY operation. They can only be
     // created here — from a verified native/broker decision — or via the
     // explicit tunnel/panel opt-in; MCP tool arguments can never set them.
     //
-    // TASK-0137 hardening: timed/session choices are offered ONLY for
-    // genuinely eligible managed-tunnel reads (READ FILE / LIST DIRECTORY
-    // via readGrantKind). Write/edit/search/process prompts offer deny/once
-    // only, and an ineligible timed/session decision never mutates grant
-    // state first (fail closed before touching env). TASK-0135: `persistent`
-    // records a per-root session-class preference (listed and revocable in
-    // the panel, audited on every application; the live grant still dies
-    // with session/disconnect) and `block` records a per-root persistent
-    // deny (auto-deny without popup, audited, removable from the panel).
-    const eligible =
-      (action === "READ FILE" || action === "LIST DIRECTORY") &&
-      this.env["ACKIT_LOCAL_MANAGED"] === "1" &&
-      this.env["ACKIT_LOCAL_TUNNEL_SESSION"] === "1";
+    // TASK-0137 hardening preserved: an ineligible timed/session decision
+    // never mutates grant state first (fail closed before touching store or
+    // env). TASK-0135 `persistent`/`block` stay read-only: no new
+    // write/search persistent default is created here.
+    const grants = await import("./session-grants.js");
+    const category = grants.categoryForAction(action);
+    const managedTunnel =
+      this.env["ACKIT_LOCAL_MANAGED"] === "1" && this.env["ACKIT_LOCAL_TUNNEL_SESSION"] === "1";
+    const eligible = category !== null && grants.grantEligibleAction(action) && managedTunnel;
+    const isRead = action === "READ FILE" || action === "LIST DIRECTORY";
     const choice = await this.consent(
       "operation",
       action,
       p,
       preview,
       eligible
-        ? ["deny", "once", "session", "15m", "1h", "24h", "persistent", "block"]
+        ? isRead
+          ? ["deny", "once", "session", "15m", "1h", "24h", "persistent", "block"]
+          : ["deny", "once", "session", "15m", "1h", "24h"]
         : ["deny", "once"],
     );
     if (choice === "block") {
-      if (!eligible || this.env["ACKIT_LOCAL_MANAGED"] !== "1") {
+      if (!eligible || !isRead || this.env["ACKIT_LOCAL_MANAGED"] !== "1") {
         await this.audit(action, target, "denied");
         throw new PolicyFault("APPROVAL_DENIED");
       }
@@ -786,7 +866,7 @@ export class LocalCore {
       throw new PolicyFault("APPROVAL_DENIED");
     }
     if (choice === "persistent") {
-      if (!eligible || this.env["ACKIT_LOCAL_MANAGED"] !== "1") {
+      if (!eligible || !isRead || this.env["ACKIT_LOCAL_MANAGED"] !== "1") {
         await this.audit(action, target, "denied");
         throw new PolicyFault("APPROVAL_DENIED");
       }
@@ -795,11 +875,15 @@ export class LocalCore {
       const record = await addPersistentReadGrant(this.env, this.root);
       try {
         this.env["ACKIT_LOCAL_AUTO_READ_SESSION"] = "1";
+        await grants.addSessionGrant(this.env, this.root, "read", "session");
         await this.audit(action, target, "approved", "explicit persistent read grant");
-        if ((await this.readGrantKind(action, p)) === null)
+        if ((await this.sessionGrantKind(action, p)) === null)
           throw new PolicyFault("APPROVAL_DENIED");
       } catch (error) {
         delete this.env["ACKIT_LOCAL_AUTO_READ_SESSION"];
+        await grants
+          .clearSessionGrants(this.env, { root: this.root, category: "read" })
+          .catch(() => 0);
         const { removePersistentReadGrant } = await import("./settings.js");
         await removePersistentReadGrant(this.env, record.id).catch(() => false);
         throw error;
@@ -807,30 +891,79 @@ export class LocalCore {
       return;
     }
     if (choice === "session" || choice === "15m" || choice === "1h" || choice === "24h") {
+      if (category === null) {
+        await this.audit(action, target, "denied");
+        denied();
+      }
       if (!eligible || this.env["ACKIT_LOCAL_MANAGED"] !== "1") {
         await this.audit(action, target, "denied");
         denied();
       }
+      const grantCategory = category as import("./session-grants.js").GrantCategory;
       await this.requireSession();
-      if (choice === "session") {
-        this.env["ACKIT_LOCAL_AUTO_READ_SESSION"] = "1";
-      } else {
+      // Capability gates: a grant never enables what policy forbids.
+      if (grantCategory === "file-write" || grantCategory === "doc-write") {
+        const flag = this.env["ACKIT_LOCAL_ENABLE_WRITE"] ?? this.env["LOCAL_MCP_ENABLE_WRITE"];
+        if (flag !== "1") {
+          await this.audit(action, target, "denied");
+          denied();
+        }
+      }
+      if (grantCategory === "search") {
+        const flag = this.env["ACKIT_LOCAL_ENABLE_SEARCH"] ?? this.env["LOCAL_MCP_ENABLE_SEARCH"];
+        if (flag !== "1") {
+          await this.audit(action, target, "denied");
+          denied();
+        }
+      }
+      const kind = choice === "session" ? "session" : "timed";
+      let expiresAt: number | undefined;
+      if (kind === "timed") {
         const ms =
           choice === "15m" ? 15 * 60_000 : choice === "1h" ? 60 * 60_000 : 24 * 60 * 60_000;
         if (!(ms > 0 && ms <= MAX_AUTO_READ_GRANT_MS)) denied();
-        this.env["ACKIT_LOCAL_AUTO_READ_UNTIL"] = String(Date.now() + ms);
+        expiresAt = Date.now() + ms;
       }
-      await this.audit(
-        action,
-        target,
-        "approved",
-        choice === "session"
-          ? "explicit session read grant"
-          : "explicit expiring session read grant",
-      );
-      if ((await this.readGrantKind(action, p)) === null) {
-        delete this.env["ACKIT_LOCAL_AUTO_READ_SESSION"];
-        delete this.env["ACKIT_LOCAL_AUTO_READ_UNTIL"];
+      // Legacy read env mirror (backward compat for tunnel-seeded readers);
+      // the store below is authoritative.
+      if (grantCategory === "read") {
+        if (kind === "session") {
+          this.env["ACKIT_LOCAL_AUTO_READ_SESSION"] = "1";
+        } else {
+          this.env["ACKIT_LOCAL_AUTO_READ_UNTIL"] = String(expiresAt as number);
+        }
+      }
+      try {
+        await grants.addSessionGrant(
+          this.env,
+          this.root,
+          grantCategory,
+          kind,
+          ...(kind === "timed" ? [expiresAt as number] : []),
+        );
+      } catch {
+        if (grantCategory === "read") {
+          delete this.env["ACKIT_LOCAL_AUTO_READ_SESSION"];
+          delete this.env["ACKIT_LOCAL_AUTO_READ_UNTIL"];
+        }
+        await this.audit(action, target, "denied");
+        denied();
+      }
+      const label =
+        grantCategory === "read"
+          ? kind === "session"
+            ? "explicit session read grant"
+            : "explicit expiring session read grant"
+          : `explicit ${kind} ${grantCategory} grant`;
+      await this.audit(action, target, "approved", label);
+      if ((await this.sessionGrantKind(action, p)) === null) {
+        if (grantCategory === "read") {
+          delete this.env["ACKIT_LOCAL_AUTO_READ_SESSION"];
+          delete this.env["ACKIT_LOCAL_AUTO_READ_UNTIL"];
+        }
+        await grants
+          .clearSessionGrants(this.env, { root: this.root, category: grantCategory })
+          .catch(() => 0);
         denied();
       }
       return;

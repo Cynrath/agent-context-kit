@@ -30,6 +30,7 @@ import type { ApprovalSound } from "./ui-prefs.js";
 import {
   APPROVAL_PROTOCOL,
   APPROVAL_URL,
+  centerApprovalWindow,
   createApprovalProtocolHandler,
   DOC_READBACK_SCRIPT,
   ensureWebviewDataDir,
@@ -162,6 +163,17 @@ async function createRealHost(opts: { report: (line: string) => void }): Promise
       }
     },
     bringToFront: () => {
+      // TASK-0149: center on the active/foreground monitor before showing,
+      // once per new request only (callers never re-center while deciding).
+      // Verified WebViewJS API only; Wayland refusal falls back inside.
+      try {
+        centerApprovalWindow(
+          retained.win as unknown as Parameters<typeof centerApprovalWindow>[0],
+          report,
+        );
+      } catch {
+        // Centering is best-effort; show/focus below still apply.
+      }
       try {
         retained.win.show();
       } catch {

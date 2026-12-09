@@ -43,6 +43,27 @@ export {
 } from "./policy/core.js";
 export { filePolicy, handlesFilePolicy } from "./policy/files.js";
 export type {
+  GrantCategory,
+  GrantKind,
+  SessionGrantRecord,
+  SessionGrantStore,
+} from "./policy/session-grants.js";
+export {
+  addSessionGrant,
+  addSessionGrantDir,
+  categoryForAction,
+  clearSessionGrants,
+  clearSessionGrantsDir,
+  findActiveGrant,
+  GRANT_CATEGORIES,
+  grantEligibleAction,
+  isGrantCategory,
+  loadSessionGrants,
+  loadSessionGrantsDir,
+  SESSION_GRANTS_FILE,
+  sessionGrantDir,
+} from "./policy/session-grants.js";
+export type {
   Access,
   Decision,
   ExactRuleOptions,

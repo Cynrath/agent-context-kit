@@ -648,6 +648,151 @@ export async function describeWebviewEnvironment(): Promise<{
   };
 }
 
+/**
+ * Centered popup placement (TASK-0149, verified WebViewJS `0.6.0` API only).
+ *
+ * Uses only shipped bindings (`js-bindings.d.ts` on this tree):
+ * `getCurrentMonitor`, `getMonitorFromPoint`, `getPrimaryMonitor`,
+ * `getAvailableMonitors`, `getOuterSize(logical)`,
+ * `setPosition(x, y, logical)`, `center()`, `getCursorPosition(logical?)`.
+ * No work-area (taskbar-excluded) API exists in `Monitor`
+ * (`{name?, scaleFactor, size, position, videoModes}`), so centering uses
+ * the full monitor rectangle as an honest approximation and documents the
+ * taskbar/scale limitation instead of inventing an API. All calls are
+ * guarded: headless/unsupported (notably Wayland forced placement, where
+ * the compositor may ignore `setPosition`) falls back to `center()` and
+ * never throws into presentation. Call once per new show only — never
+ * while the user is deciding — so the window does not jump.
+ */
+export type CenterableWindow = {
+  getOuterSize: (logical?: boolean | null) => { width: number; height: number };
+  getCurrentMonitor?: () => unknown;
+  getPrimaryMonitor?: () => unknown;
+  getMonitorFromPoint?: (x: number, y: number) => unknown;
+  getAvailableMonitors?: () => unknown;
+  getCursorPosition?: (logical?: boolean | null) => { x: number; y: number };
+  setPosition?: (x: number, y: number, logical?: boolean | null) => void;
+  center?: () => void;
+};
+
+type MonitorRect = { x: number; y: number; width: number; height: number };
+
+function asMonitorRect(value: unknown): MonitorRect | null {
+  if (typeof value !== "object" || value === null) return null;
+  const m = value as Record<string, unknown>;
+  const size = m["size"] as Record<string, unknown> | undefined;
+  const position = m["position"] as Record<string, unknown> | undefined;
+  const width = typeof size?.["width"] === "number" ? (size["width"] as number) : NaN;
+  const height = typeof size?.["height"] === "number" ? (size["height"] as number) : NaN;
+  const x = typeof position?.["x"] === "number" ? (position["x"] as number) : NaN;
+  const y = typeof position?.["y"] === "number" ? (position["y"] as number) : NaN;
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return null;
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  return { x, y, width, height };
+}
+
+/** Pure math: center `outer` inside `monitor` (logical px, rounded). */
+export function computeCenteredPosition(
+  monitor: MonitorRect,
+  outer: { width: number; height: number },
+): { x: number; y: number } {
+  const x = Math.round(monitor.x + (monitor.width - outer.width) / 2);
+  const y = Math.round(monitor.y + (monitor.height - outer.height) / 2);
+  return { x, y };
+}
+
+/** Pick the monitor for a new popup: current → cursor → primary → first. */
+export function pickApprovalMonitor(win: CenterableWindow): MonitorRect | null {
+  try {
+    const current = (win.getCurrentMonitor?.() ?? null) as unknown;
+    const rect = asMonitorRect(current);
+    if (rect) return rect;
+  } catch {
+    // Fall through to the next source.
+  }
+  try {
+    const cursor = win.getCursorPosition?.(true);
+    if (
+      cursor &&
+      Number.isFinite(cursor.x) &&
+      Number.isFinite(cursor.y) &&
+      !(cursor.x === 0 && cursor.y === 0)
+    ) {
+      const viaCursor = (win.getMonitorFromPoint?.(cursor.x, cursor.y) ?? null) as unknown;
+      const rect = asMonitorRect(viaCursor);
+      if (rect) return rect;
+    }
+  } catch {
+    // Cursor unsupported (notably Wayland returns 0,0) — keep falling through.
+  }
+  try {
+    const primary = (win.getPrimaryMonitor?.() ?? null) as unknown;
+    const rect = asMonitorRect(primary);
+    if (rect) return rect;
+  } catch {
+    // Fall through.
+  }
+  try {
+    const list = win.getAvailableMonitors?.() as unknown;
+    if (Array.isArray(list)) {
+      for (const entry of list) {
+        const rect = asMonitorRect(entry);
+        if (rect) return rect;
+      }
+    }
+  } catch {
+    // Fall through to center() fallback.
+  }
+  return null;
+}
+
+/**
+ * Center `win` on the chosen monitor. Returns `"positioned"` when the
+ * verified monitor math ran, `"centered"` when it fell back to `center()`,
+ * `"unavailable"` when neither exists (headless/test doubles). Never
+ * throws: Wayland/compositor refusal is best-effort by design.
+ */
+export function centerApprovalWindow(
+  win: CenterableWindow,
+  report: (line: string) => void = () => {},
+): "positioned" | "centered" | "unavailable" {
+  try {
+    const monitor = pickApprovalMonitor(win);
+    if (monitor) {
+      try {
+        const outer = win.getOuterSize(true);
+        if (
+          outer &&
+          Number.isFinite(outer.width) &&
+          Number.isFinite(outer.height) &&
+          outer.width > 0 &&
+          outer.height > 0
+        ) {
+          const pos = computeCenteredPosition(monitor, outer);
+          try {
+            win.setPosition?.(pos.x, pos.y, true);
+            return "positioned";
+          } catch (error) {
+            report(
+              `Approval window centering fell back (setPosition refused): ${error instanceof Error ? error.message : error}`,
+            );
+          }
+        }
+      } catch {
+        // Outer size unreadable — fall through to center().
+      }
+    }
+    try {
+      win.center?.();
+      return "centered";
+    } catch {
+      return "unavailable";
+    }
+  } catch {
+    return "unavailable";
+  }
+}
+
 /** Sample approval document for the no-window HTML dump (`--dump-html`). */
 export function buildDemoHtml(now = Date.now()): string {
   return renderApprovalHtml({
@@ -843,14 +988,22 @@ export async function runWebviewApprovalLoop(options: {
       report(`Approval window render failed: ${error instanceof Error ? error.message : error}`);
     }
     // Surface the window only for real requests, never for the idle
-    // document: topmost + window focus + page focus, so the focused-window
-    // hotkey (Ctrl+Alt+Enter) works without a prior click. When the queue
-    // drains, hide the OS window instead of leaving `No pending approval`
-    // visibly open; the next request re-surfaces it. Hiding never resolves
-    // broker state (fail-closed preserved).
+    // document: centered + topmost + window focus + page focus, so the
+    // focused-window hotkey (Ctrl+Alt+Enter) works without a prior click.
+    // Centering runs once per new show only (never while deciding). When
+    // the queue drains, hide the OS window instead of leaving
+    // `No pending approval` visibly open; the next request re-surfaces it.
+    // Hiding never resolves broker state (fail-closed preserved).
     if (!surface) {
       hideWindow();
       return;
+    }
+    // TASK-0149: center on the active monitor before showing (verified API
+    // only; Wayland refusal falls back inside, never fatal).
+    try {
+      centerApprovalWindow(retained.win as unknown as CenterableWindow, report);
+    } catch {
+      // Centering is best-effort; show/focus below still apply.
     }
     try {
       retained.win.show();

@@ -31,10 +31,14 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   type Access,
+  addSessionGrantDir,
   auditEvent,
   clearPersistentReadGrants,
+  clearSessionGrantsDir,
+  findActiveGrant,
   loadAccess,
   loadReadConsents,
+  loadSessionGrantsDir,
   persistentReadGrant,
   removePersistentReadGrant,
   removeReadBlock,
@@ -1111,6 +1115,32 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
       initialTab: "settings",
       pending: panelPending,
     });
+    // TASK-0149: merge the authoritative session store so modal grants
+    // (written by the MCP child) appear in the panel alongside the
+    // resident memory flags. Store wins when it shows an active grant;
+    // otherwise the memory flags apply. Fail-closed: store errors keep
+    // the memory view, never invent a grant.
+    let live = readGrantSnapshot();
+    try {
+      const dir = tunnelSession?.dir ?? null;
+      const root = tunnelRoot;
+      if (dir !== null && root !== null) {
+        const store = await loadSessionGrantsDir(dir).catch(() => null);
+        if (store) {
+          const now = Date.now();
+          const read = findActiveGrant(store, root, "read", now);
+          if (read !== undefined) {
+            live = {
+              readGrantUntil:
+                read.kind === "timed" && read.expiresAt !== undefined ? read.expiresAt : null,
+              readGrantSession: read.kind === "session",
+            };
+          }
+        }
+      }
+    } catch {
+      // Keep the memory view on any store failure.
+    }
     return {
       ...snapshot,
       platform: process.platform,
@@ -1121,8 +1151,8 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
       // Settings → ChatGPT setup state (client, profile, tunnel ID). The
       // Overview card shows only a redacted readiness summary + deeplink.
       chatgpt: await chatgptSnapshot(),
-      ...readGrantSnapshot(),
-      readGrantSession: readGrantSession === true,
+      ...live,
+      readGrantSession: live.readGrantSession === true,
       statusMessage: trayMessage?.text ?? "",
       customSoundUrl: loadCustomSound(p.stateDir)?.url ?? "",
       // Phase-3 sound upload (task-6): basename-only display for file
@@ -1819,6 +1849,28 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
           // Keep the cached value; a query failure never claims tray-ready.
         }
       }
+      // TASK-0149: same authoritative-store merge as panelSnapshot so
+      // tray/controller status matches the MCP child's live grants.
+      let liveUi = readGrantSnapshot();
+      try {
+        const dir = tunnelSession?.dir ?? null;
+        const root = tunnelRoot;
+        if (dir !== null && root !== null) {
+          const store = await loadSessionGrantsDir(dir).catch(() => null);
+          if (store) {
+            const read = findActiveGrant(store, root, "read", Date.now());
+            if (read !== undefined) {
+              liveUi = {
+                readGrantUntil:
+                  read.kind === "timed" && read.expiresAt !== undefined ? read.expiresAt : null,
+                readGrantSession: read.kind === "session",
+              };
+            }
+          }
+        }
+      } catch {
+        // Keep memory view on store failure.
+      }
       return {
         ready: producerRunning && !closed,
         running: producerRunning,
@@ -1829,7 +1881,7 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
         updateBusy,
         ...(trayMessage ? { trayMessage } : {}),
         pending: await countPending(p.brokerDir),
-        ui: { tray, transport: tunnel, ...readGrantSnapshot() },
+        ui: { tray, transport: tunnel, ...liveUi },
       };
     },
     action: async (action: TrayAction): Promise<void> => {
@@ -2048,6 +2100,25 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
             // Fail closed: no auto-apply.
           }
         }
+        // TASK-0149: seed the authoritative session store so the MCP child
+        // and the panel converge on the same grant (env copies alone lose
+        // modal grants and desync revoke). Fail-closed: a seeding failure
+        // clears the memory flags so neither side auto-approves.
+        if (ownedSession !== null && typeof root === "string") {
+          try {
+            if (readGrantSession) {
+              await addSessionGrantDir(ownedSession.dir, root, "read", "session");
+            } else if (readGrantUntil !== null) {
+              await addSessionGrantDir(ownedSession.dir, root, "read", "timed", readGrantUntil);
+            } else if (appliedPersistentRoot !== null) {
+              await addSessionGrantDir(ownedSession.dir, appliedPersistentRoot, "read", "session");
+            }
+          } catch {
+            readGrantSession = false;
+            readGrantUntil = null;
+            appliedPersistentRoot = null;
+          }
+        }
         const tunnelOpts = {
           cwd,
           profile: opts.profile,
@@ -2131,7 +2202,20 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
     revokeReadGrants: async (
       scope: "live" | "all",
     ): Promise<{ live: boolean; persistent: number }> => {
-      const hadLive = readGrantUntil !== null || readGrantSession;
+      // TASK-0149: authoritative store first so the live MCP child stops
+      // auto-approving immediately (memory-only clearing desynced revoke).
+      let storeCleared = 0;
+      const liveDir = tunnelSession?.dir ?? null;
+      if (liveDir !== null) {
+        try {
+          storeCleared = await clearSessionGrantsDir(liveDir, {});
+        } catch {
+          // Fail-closed: memory flags still clear below; missing store
+          // reads as no grant, corrupt store fails closed on next check.
+          storeCleared = 0;
+        }
+      }
+      const hadLive = readGrantUntil !== null || readGrantSession || storeCleared > 0;
       readGrantUntil = null;
       readGrantSession = false;
       let cleared = 0;
@@ -2142,8 +2226,8 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
         tunnelRoot ?? env["ACKIT_LOCAL_ROOT"] ?? "desktop",
         hadLive || cleared > 0 ? "revoked" : "revoke-empty",
         scope === "all"
-          ? `explicit multi-revoke: live cleared, ${cleared} persistent preference(s) removed`
-          : "explicit revoke: live read grant cleared",
+          ? `explicit multi-revoke: live cleared (${storeCleared} session grant(s)), ${cleared} persistent preference(s) removed`
+          : `explicit revoke: live read grant cleared (${storeCleared} session grant(s))`,
       );
       await flushTunnelUi();
       return { live: hadLive, persistent: cleared };
@@ -2169,6 +2253,20 @@ export async function launch(options: LaunchOptions = {}): Promise<DesktopContro
           readGrantUntil = null;
           readGrantSession = false;
           liveCleared = true;
+          // TASK-0149: clear the authoritative live grant too (immediate
+          // for the MCP child, not just the panel flags).
+          const liveDir = tunnelSession?.dir ?? null;
+          if (liveDir !== null) {
+            try {
+              await clearSessionGrantsDir(liveDir, {
+                root: tunnelRoot,
+                category: "read",
+              });
+            } catch {
+              // Memory flags already cleared; corrupt store fails closed
+              // on the next MCP check.
+            }
+          }
         }
       }
       await auditEvent(

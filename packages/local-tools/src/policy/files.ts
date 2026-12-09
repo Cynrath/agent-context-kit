@@ -56,13 +56,36 @@ export async function filePolicy(core: LocalCore, request: Args): Promise<unknow
     const paths = await checked();
     const preview = `Read-only operation: ${name}\n${paths.join("\n")}`;
     if (preview.length > 2800) invalid();
-    await core.authorize(
-      "ACKIT READ",
-      core.root,
-      `${preview}\nReturned data stays in the local managed profile.`,
-    );
+    // TASK-0149 canonical read: single authorize against the concrete
+    // first path (READ FILE, or LIST DIRECTORY for a directory
+    // get_file_info) so the shared session-grant store matches. The batch
+    // preview lists every path; `once` covers this single batch request,
+    // while a session/timed grant covers future calls via the store. All
+    // paths stay digest/identity-bound below — no widening.
+    const fullPreview = `${preview}\nReturned data stays in the local managed profile.`;
+    const first = paths[0] as string;
+    let firstIsDir = false;
+    try {
+      firstIsDir = (await fs.stat(first)).isDirectory();
+    } catch {
+      firstIsDir = false;
+    }
+    await core.authorize(firstIsDir ? "LIST DIRECTORY" : "READ FILE", first, fullPreview);
     const again = await checked();
     if (again.some((p, i) => !equal(p, paths[i] ?? ""))) denied();
+    // When the batch mixed files and the representative was a file, a
+    // directory entry would have taken the wrong branch: re-check every
+    // path is a file unless this was a single directory get_file_info.
+    if (name !== "get_file_info" || !firstIsDir) {
+      for (const p of again) {
+        try {
+          if ((await fs.stat(p)).isDirectory()) denied();
+        } catch (e) {
+          if (e instanceof PolicyFault) throw e;
+          // Missing file surfaces at read time; identity already bound.
+        }
+      }
+    }
     return again;
   }
   if (request["op"] === "legacy") {

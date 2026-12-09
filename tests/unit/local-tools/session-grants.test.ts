@@ -1,0 +1,170 @@
+import { realpathSync } from "node:fs";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LocalCore } from "../../../packages/local-tools/src/index.js";
+import {
+  addSessionGrant,
+  categoryForAction,
+  clearSessionGrants,
+  findActiveGrant,
+  grantEligibleAction,
+  loadSessionGrants,
+} from "../../../packages/local-tools/src/policy/session-grants.js";
+
+function scratchRoot(): string {
+  const raw = (() => {
+    const override = process.env["ACKIT_TEST_SCRATCH"];
+    if (override) return override;
+    if (process.platform === "win32") {
+      const runnerTemp = process.env["RUNNER_TEMP"];
+      if (runnerTemp) return runnerTemp;
+      return path.join(path.parse(tmpdir()).root, "Users", "Public");
+    }
+    return tmpdir();
+  })();
+  try {
+    return realpathSync(raw);
+  } catch {
+    return raw;
+  }
+}
+
+describe("canonical session grants (TASK-0149)", () => {
+  let dir = "";
+  let fakeAppData = "";
+  let scratchBase = "";
+
+  beforeEach(async () => {
+    scratchBase = scratchRoot();
+    await mkdir(scratchBase, { recursive: true });
+    dir = await mkdtemp(path.join(scratchBase, "ackit-session-grants-"));
+    fakeAppData = await mkdtemp(path.join(scratchBase, "ackit-sg-appdata-"));
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+    await rm(fakeAppData, { recursive: true, force: true });
+  });
+
+  function envFor(root: string, approval: string, extra: Record<string, string> = {}) {
+    return {
+      ...process.env,
+      ACKIT_LOCAL_ROOT: root,
+      ACKIT_LOCAL_STATE_DIR: path.join(root, ".ackit-test-state"),
+      ACKIT_LOCAL_MANAGED: "1",
+      ACKIT_LOCAL_TUNNEL_SESSION: "1",
+      ACKIT_LOCAL_APPROVAL_DIR: approval,
+      APPDATA: fakeAppData,
+      LOCALAPPDATA: fakeAppData,
+      ...extra,
+    } as NodeJS.ProcessEnv;
+  }
+
+  async function openManaged(extra: Record<string, string> = {}) {
+    const { saveAccess } = await import("../../../packages/local-tools/src/policy/settings.js");
+    const approval = path.join(
+      dir,
+      `approval-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    );
+    await mkdir(approval, { recursive: true });
+    await writeFile(path.join(approval, "active"), "ok");
+    const env = envFor(dir, approval, extra);
+    await saveAccess(env, {
+      version: 1,
+      unknown: "ask",
+      workspaces: [dir],
+      external_approval: true,
+    });
+    const core = await LocalCore.open(env);
+    const file = path.join(dir, "doc.txt");
+    await writeFile(file, "fictional");
+    return { core, env, file, approval };
+  }
+
+  it("maps actions to canonical categories without widening", () => {
+    expect(categoryForAction("READ FILE")).toBe("read");
+    expect(categoryForAction("LIST DIRECTORY")).toBe("read");
+    expect(categoryForAction("WRITE FILE")).toBe("file-write");
+    expect(categoryForAction("DOCUMENT WRITE")).toBe("doc-write");
+    expect(categoryForAction("SEARCH")).toBe("search");
+    expect(categoryForAction("MOVE FILE")).toBeNull();
+    expect(categoryForAction("CREATE DIRECTORY")).toBeNull();
+    expect(categoryForAction("ACKIT READ")).toBeNull();
+    expect(categoryForAction("RUN COMMAND")).toBeNull();
+    expect(grantEligibleAction("READ FILE")).toBe(true);
+    expect(grantEligibleAction("WRITE FILE")).toBe(true);
+    expect(grantEligibleAction("DOCUMENT WRITE")).toBe(true);
+    expect(grantEligibleAction("SEARCH")).toBe(true);
+    expect(grantEligibleAction("MOVE FILE")).toBe(false);
+    expect(grantEligibleAction("ACKIT READ")).toBe(false);
+  });
+
+  it("modal session choice survives a fresh core/env copy via the store", async () => {
+    const { core, env, file, approval } = await openManaged({
+      ACKIT_LOCAL_ENABLE_WRITE: "1",
+    });
+    const consent = vi.spyOn(core, "consent").mockResolvedValue("session");
+    await expect(core.authorize("WRITE FILE", file, "fixture")).resolves.toBeUndefined();
+    expect(consent.mock.calls[0]?.[4]).toContain("session");
+    consent.mockRestore();
+    // Fresh core from a fresh env copy (simulates managed-documents scopedEnv):
+    // the store-backed grant must still apply with no popup.
+    const freshEnv = { ...env };
+    delete (freshEnv as Record<string, unknown>)["ACKIT_LOCAL_AUTO_READ_SESSION"];
+    const fresh = await LocalCore.open(freshEnv);
+    const store = await loadSessionGrants(freshEnv);
+    expect(findActiveGrant(store, fresh.root, "file-write")).toBeDefined();
+    const consent2 = vi.spyOn(fresh, "consent").mockResolvedValue("deny");
+    await expect(fresh.authorize("WRITE FILE", file, "fixture")).resolves.toBeUndefined();
+    expect(consent2).not.toHaveBeenCalled();
+    consent2.mockRestore();
+    expect(approval).toContain("approval-");
+  });
+
+  it("read grant never authorizes write/search/command", async () => {
+    const { core, env, file } = await openManaged();
+    await addSessionGrant(env, core.root, "read", "session");
+    const noPopup = vi.spyOn(core, "consent").mockResolvedValue("deny");
+    await expect(core.authorize("READ FILE", file, "fixture")).resolves.toBeUndefined();
+    expect(noPopup).not.toHaveBeenCalled();
+    noPopup.mockRestore();
+    // Write/search still prompt (mocked deny) — no widening.
+    for (const action of ["WRITE FILE", "DOCUMENT WRITE", "SEARCH"] as const) {
+      const prompt = vi.spyOn(core, "consent").mockResolvedValue("deny");
+      await expect(core.authorize(action, file, "fixture")).rejects.toThrow();
+      expect(prompt).toHaveBeenCalledTimes(1);
+      prompt.mockRestore();
+    }
+    // Command path stays deny/once-only (not grant-covered).
+    const cmd = vi.spyOn(core, "consent").mockResolvedValue("deny");
+    await expect(core.authorize("ACKIT SESSION", core.root, "x")).rejects.toThrow();
+    expect(cmd).toHaveBeenCalledTimes(1);
+    cmd.mockRestore();
+  });
+
+  it("revoke clears the live grant immediately; corrupt store fails closed", async () => {
+    const { core, env, file } = await openManaged();
+    await addSessionGrant(env, core.root, "read", "session");
+    const quiet = vi.spyOn(core, "consent").mockResolvedValue("deny");
+    await expect(core.authorize("READ FILE", file, "fixture")).resolves.toBeUndefined();
+    expect(quiet).not.toHaveBeenCalled();
+    quiet.mockRestore();
+    const cleared = await clearSessionGrants(env, { root: core.root, category: "read" });
+    expect(cleared).toBe(1);
+    const prompt = vi.spyOn(core, "consent").mockResolvedValue("deny");
+    await expect(core.authorize("READ FILE", file, "fixture")).rejects.toThrow();
+    expect(prompt).toHaveBeenCalledTimes(1);
+    prompt.mockRestore();
+    // Corrupt the store file: next check must fail closed, never empty-pass.
+    const { SESSION_GRANTS_FILE } = await import(
+      "../../../packages/local-tools/src/policy/session-grants.js"
+    );
+    const approval = env["ACKIT_LOCAL_APPROVAL_DIR"] as string;
+    await writeFile(path.join(approval, SESSION_GRANTS_FILE), "{corrupt");
+    const boom = vi.spyOn(core, "consent").mockResolvedValue("deny");
+    await expect(core.authorize("READ FILE", file, "fixture")).rejects.toThrow();
+    boom.mockRestore();
+  });
+});

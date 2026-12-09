@@ -368,3 +368,69 @@ describe("webview IPC resolution through the real broker", () => {
     await expect(runWebviewApprovalLoop({ dir })).rejects.toThrow(/live resident/);
   });
 });
+
+describe("approval popup centering (TASK-0149, verified WebViewJS API only)", () => {
+  it("centers with pure monitor math, including negative and scaled origins", async () => {
+    const { computeCenteredPosition } = await import(
+      "../../../packages/desktop/src/webview-approval.js"
+    );
+    expect(
+      computeCenteredPosition(
+        { x: 0, y: 0, width: 1920, height: 1080 },
+        { width: 560, height: 480 },
+      ),
+    ).toEqual({
+      x: 680,
+      y: 300,
+    });
+    // Negative origin (secondary monitor left of primary) stays exact.
+    expect(
+      computeCenteredPosition(
+        { x: -1920, y: 0, width: 1920, height: 1080 },
+        { width: 560, height: 480 },
+      ),
+    ).toEqual({ x: -1240, y: 300 });
+    // Different scale / taskbar-noted limits are documented, not invented:
+    // math uses full monitor size; no work-area API exists in WebViewJS 0.6.0.
+    expect(
+      computeCenteredPosition(
+        { x: 1920, y: -200, width: 2560, height: 1440 },
+        { width: 560, height: 480 },
+      ),
+    ).toEqual({ x: 2920, y: 280 });
+  });
+
+  it("prefers current monitor, then cursor, primary, list, else center() fallback", async () => {
+    const { centerApprovalWindow } = await import(
+      "../../../packages/desktop/src/webview-approval.js"
+    );
+    const calls: string[] = [];
+    const win = {
+      getOuterSize: () => ({ width: 560, height: 480 }),
+      getCurrentMonitor: () => ({ position: { x: 0, y: 0 }, size: { width: 1920, height: 1080 } }),
+      setPosition: (x: number, y: number, logical?: boolean | null) => {
+        calls.push(`${x},${y},${String(logical)}`);
+      },
+      center: () => {
+        calls.push("center");
+      },
+    };
+    expect(centerApprovalWindow(win)).toBe("positioned");
+    expect(calls).toEqual(["680,300,true"]);
+    // Monitor APIs missing entirely: honest center() fallback, never throws.
+    const bare = {
+      getOuterSize: () => ({ width: 560, height: 480 }),
+      center: () => calls.push("c2"),
+    };
+    expect(centerApprovalWindow(bare)).toBe("centered");
+    // Failing outer size also falls back without throwing.
+    const broken = {
+      getOuterSize: () => {
+        throw new Error("no size");
+      },
+      getCurrentMonitor: () => null,
+      center: () => calls.push("c3"),
+    };
+    expect(centerApprovalWindow(broken)).toBe("centered");
+  });
+});
