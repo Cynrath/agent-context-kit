@@ -1,6 +1,6 @@
 {
   "name": "@cynrath/ackit-desktop",
-  "version": "0.5.5",
+  "version": "0.6.0",
   "description": "Optional desktop broker for ACKit managed profile: WebView approval, tray, shortcut, vault and update helpers (platform-isolated).",
   "license": "MIT",
   "type": "module",

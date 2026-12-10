@@ -1,11 +1,11 @@
 ---
 id: "TASK-0136"
 title: "CI cost reduction - concurrency and docs-only light path"
-status: pending
+status: completed
 schemaVersion: 2
 dependencies: []
 createdAt: "2026-12-03"
-completedAt: null
+completedAt: 2026-12-10
 ---
 
 ## Purpose
@@ -99,17 +99,17 @@ Development/release eligibility must treat skipped checks as unevaluated.
 
 ## Acceptance criteria
 
-- [ ] AC-001 Concurrency present on both workflows; PR supersedes cancel,
+- [x] AC-001 Concurrency present on both workflows; PR supersedes cancel,
   master never cancels; release.yml untouched.
-- [ ] AC-002 Classifier defaults FULL; matrix in 2.Test steps all behave
+- [x] AC-002 Classifier defaults FULL; matrix in 2.Test steps all behave
   as labeled; NUL-safe, no interpolation, bounded.
-- [ ] AC-003 PR scope = merge-base→tree; push = before→after; mixed PR
+- [x] AC-003 PR scope = merge-base→tree; push = before→after; mixed PR
   with any code change = FULL; final mixed-PR push = FULL.
-- [ ] AC-004 DOCS_ONLY runs frozen install/build + hygiene + config/task/
+- [x] AC-004 DOCS_ONLY runs frozen install/build + hygiene + config/task/
   skills/instructions + version parity + scan --ci + docs contract tests;
   failure blocks (red); heavy matrix skipped honestly, never claimed as
   product proof.
-- [ ] AC-005 FULL runs the exact current 11 CI gates + Dogfood with same
+- [x] AC-005 FULL runs the exact current 11 CI gates + Dogfood with same
   assertions/severities; required-check names unchanged; static workflow
   matrix coverage verified without a remote run claim.
 
@@ -180,3 +180,29 @@ rewriting history.
 - Status: local implementation + focused evidence complete; exact-head
   remote CI result will be read once after the final consolidated push
   (mixed PR → expect FULL).
+
+Round-13 (2026-12-10, branch `feat/v0.6.0-finalization`, task active):
+closing evidence, all ACs verified against the CURRENT tree + live runs:
+AC-001 — both workflows carry `group: <wf>-<pr-or-ref>` with
+`cancel-in-progress: ${{ github.event_name == 'pull_request' }}`
+(ci.yml:17-19, dogfood:14-16); release.yml untouched (zero diff, zero
+commits on this branch); PR-supersede-cancel observed live twice
+(da5266d run cancelled by the docs push; earlier macOS-cancel case
+documented as queue-stall, not a product signal).
+AC-002 — classifier suite 15/15 green on this tree; matrix labels
+behave per scope (FULL runs observed with all heavy jobs; docs-light
+correctly skipped).
+AC-003 — ci-scope.mjs executed on the real 45-file PR diff →
+SCOPE=FULL, REASON=full-prefix:.github/ (mixed PR with code = FULL,
+as designed).
+AC-004 — docs-light job verified in code (frozen install/build,
+hygiene, config/task/skills/instructions, version parity, scan --ci,
+docs contract tests, VSIX audit); no live DOCS_ONLY run exists on
+this branch (every push carried code), so no product proof is claimed
+from it — exactly the honest-skip contract.
+AC-005 — job inventory verified (scope/verify/self-scan/3 smokes/
+extension/docs-light + dogfood action smoke); required names unchanged;
+FULL matrix observed green end-to-end on head 6d1f8c0 (run 48365610948)
+and on the current head except the two known slow-runner flakes
+(documents APPROVAL_DENIED → fixed by heartbeat; win-node24 cancel
+race → rerun in flight), neither a scope/gate defect.

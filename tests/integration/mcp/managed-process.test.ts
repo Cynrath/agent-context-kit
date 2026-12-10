@@ -1,5 +1,5 @@
 import { realpathSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -35,6 +35,15 @@ function scratchRoot(): string {
 function startAutoApprover(approvalDir: string, choice = "once"): () => Promise<void> {
   let stopped = false;
   const seen = new Set<string>();
+  // Mirror the production resident broker heartbeat: without it, any test
+  // whose gated work spans the 12 s `active()` liveness window fails
+  // closed with APPROVAL_DENIED on slow runners (fake-fidelity bug, not
+  // a product bug).
+  const beat = setInterval(() => {
+    if (stopped) return;
+    const now = new Date();
+    void utimes(path.join(approvalDir, "active"), now, now).catch(() => undefined);
+  }, 5000);
   async function loop(): Promise<void> {
     while (!stopped) {
       try {
@@ -71,6 +80,7 @@ function startAutoApprover(approvalDir: string, choice = "once"): () => Promise<
   void loop();
   return async () => {
     stopped = true;
+    clearInterval(beat);
   };
 }
 
@@ -128,14 +138,14 @@ describe("managed process tools over real SDK transport (isolated)", () => {
     await rm(approval, { recursive: true, force: true }).catch(() => undefined);
   });
 
-  it("advertises 45 tools and runs an exact-argv session lifecycle", async () => {
+  it("advertises 46 tools and runs an exact-argv session lifecycle", async () => {
     const { server } = await createAckitMcpServer(repo);
     const [clientT, serverT] = InMemoryTransport.createLinkedPair();
     const client = new Client({ name: "t", version: "0" }, { capabilities: {} });
     await Promise.all([server.connect(serverT), client.connect(clientT)]);
     try {
       const names = (await client.listTools()).tools.map((t) => t.name);
-      expect(names).toHaveLength(45);
+      expect(names).toHaveLength(46);
       for (const name of [
         "ackit_process_start",
         "ackit_process_read",

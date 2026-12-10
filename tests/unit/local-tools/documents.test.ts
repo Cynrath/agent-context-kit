@@ -1,8 +1,18 @@
 import { existsSync, realpathSync } from "node:fs";
-import { link, mkdir, mkdtemp, readFile, rm, stat, unlink, writeFile } from "node:fs/promises";
+import {
+  link,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  unlink,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createDocx,
   createPdfGated,
@@ -63,6 +73,17 @@ function envFor(root: string, approval: string, state: string): NodeJS.ProcessEn
 function startAutoApprover(approvalDir: string, choice = "once"): () => Promise<void> {
   let stopped = false;
   const seen = new Set<string>();
+  // Mirror the production resident broker heartbeat (`lifecycle.ts` touches
+  // the `active` marker every 5 s): without it, any single test whose gated
+  // work spans the 12 s `active()` liveness window fails closed with
+  // APPROVAL_DENIED on slow runners — a fake-fidelity bug, not a product
+  // bug. The marker still gates; only its freshness is maintained, exactly
+  // as the live broker does.
+  const beat = setInterval(() => {
+    if (stopped) return;
+    const now = new Date();
+    void utimes(path.join(approvalDir, "active"), now, now).catch(() => undefined);
+  }, 5000);
   async function loop(): Promise<void> {
     while (!stopped) {
       try {
@@ -98,10 +119,32 @@ function startAutoApprover(approvalDir: string, choice = "once"): () => Promise<
   void loop();
   return async () => {
     stopped = true;
+    clearInterval(beat);
   };
 }
 
 describe("ackit local-tools documents (isolated, fictional)", () => {
+  it("auto-approver heartbeats the liveness marker like the resident broker", async () => {
+    vi.useFakeTimers();
+    try {
+      const dir = await mkdtemp(path.join(scratchRoot(), "ackit-doc-beat-"));
+      try {
+        await writeFile(path.join(dir, "active"), "ok");
+        const before = (await stat(path.join(dir, "active"))).mtimeMs;
+        const stop = startAutoApprover(dir, "once");
+        await vi.advanceTimersByTimeAsync(5100);
+        await stop();
+        const after = (await stat(path.join(dir, "active"))).mtimeMs;
+        // Fails on the pre-heartbeat fake: the marker would be untouched.
+        expect(after).toBeGreaterThan(before);
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   let root = "";
   let approval = "";
   let state = "";

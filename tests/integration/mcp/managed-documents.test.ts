@@ -1,5 +1,5 @@
 import { realpathSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -35,6 +35,15 @@ function scratchRoot(): string {
 function startAutoApprover(approvalDir: string, choice = "once"): () => Promise<void> {
   let stopped = false;
   const seen = new Set<string>();
+  // Mirror the production resident broker heartbeat: without it, any test
+  // whose gated work spans the 12 s `active()` liveness window fails
+  // closed with APPROVAL_DENIED on slow runners (fake-fidelity bug, not
+  // a product bug).
+  const beat = setInterval(() => {
+    if (stopped) return;
+    const now = new Date();
+    void utimes(path.join(approvalDir, "active"), now, now).catch(() => undefined);
+  }, 5000);
   async function loop(): Promise<void> {
     while (!stopped) {
       try {
@@ -70,6 +79,7 @@ function startAutoApprover(approvalDir: string, choice = "once"): () => Promise<
   void loop();
   return async () => {
     stopped = true;
+    clearInterval(beat);
   };
 }
 
@@ -130,7 +140,7 @@ describe("managed document tools over real SDK transport (isolated, fictional)",
     await rm(approval, { recursive: true, force: true }).catch(() => undefined);
   });
 
-  it("advertises 45 tools and round-trips fictional XLSX/DOCX/PDF/PPTX/TXT", async () => {
+  it("advertises 46 tools and round-trips fictional XLSX/DOCX/PDF/PPTX/TXT", async () => {
     const { server } = await createAckitMcpServer(repo);
     const [clientT, serverT] = InMemoryTransport.createLinkedPair();
     const client = new Client({ name: "t", version: "0" }, { capabilities: {} });
@@ -138,8 +148,8 @@ describe("managed document tools over real SDK transport (isolated, fictional)",
     try {
       const list = await client.listTools();
       const names = list.tools.map((t) => t.name).sort();
-      // 22 project + 3 workflow/task + 9 document/text + 5 file/search + 6 process.
-      expect(names).toHaveLength(45);
+      // 22 project + 3 workflow/task + 9 document/text + 6 file/search + 6 process.
+      expect(names).toHaveLength(46);
       for (const name of [
         "ackit_text_read",
         "ackit_text_write",

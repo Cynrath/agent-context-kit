@@ -280,12 +280,32 @@ export function renderApprovalHtml(view: ApprovalView): string {
     }),
   );
   const primary = view.choices.includes("once") ? "once" : view.choices.find((c) => c !== "deny");
-  const buttons = view.choices
-    .map((c) => {
-      const cls = c === "deny" ? "btn btn-deny" : c === primary ? "btn btn-primary" : "btn";
-      return `<button type="button" class="${cls}" data-choice="${c}">${choiceLabel(c).replace(/&/g, "&amp;").replace(/</g, "&lt;")}</button>`;
-    })
-    .join("\n      ");
+  // Compact action row: Deny + primary side by side, remaining durations
+  // behind a `⋯` menu (same broker contract, no new choices). The menu
+  // button never carries `data-choice`, so the generic decision handler
+  // below cannot mistake it for a decision; menu items reuse that handler.
+  const strings = approvalUiStrings();
+  const moreLabel = (strings["Diğer seçenekler"] ?? "⋯")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;");
+  const buttonFor = (c: string, cls: string, role = ""): string =>
+    `<button type="button" class="${cls}" data-choice="${c}"${role === "" ? "" : ` role="${role}"`}>${choiceLabel(
+      c as ApprovalChoice,
+    )
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")}</button>`;
+  const denyBtn = view.choices.includes("deny") ? buttonFor("deny", "btn btn-deny") : "";
+  const primaryBtn =
+    primary !== undefined ? buttonFor(primary, primary === "once" ? "btn btn-primary" : "btn") : "";
+  const extraChoices = view.choices.filter((c) => c !== "deny" && c !== primary);
+  const moreBtn =
+    extraChoices.length > 0
+      ? `<button type="button" id="more" class="btn" aria-haspopup="menu" aria-expanded="false" aria-label="${moreLabel}">⋯</button>`
+      : "";
+  const menu =
+    extraChoices.length > 0
+      ? `<div id="moremenu" role="menu" hidden>${extraChoices.map((c) => buttonFor(c, "btn menu-item", "menuitem")).join("")}</div>`
+      : "";
   // Labels come from the trusted locale catalog and carry no markup; the
   // request-supplied id/action/target/preview below travel only inside the
   // inert JSON block and are rendered with textContent.
@@ -300,16 +320,21 @@ export function renderApprovalHtml(view: ApprovalView): string {
 :root { color-scheme: light dark; }
 * { box-sizing: border-box; }
 body { font-family: system-ui, "Segoe UI", Roboto, sans-serif; font-size: 14px; line-height: 1.45; margin: 0; background: Canvas; color: CanvasText; }
-.card { max-width: 36rem; margin: 1.25rem auto; padding: 0 1.25rem 1.5rem; }
-header.brand { display: flex; align-items: center; gap: .6rem; padding: .9rem 0 .4rem; }
+.card { max-width: 32rem; margin: 1rem auto; padding: 0 1rem 1.25rem; }
+header.brand { display: flex; align-items: center; gap: .6rem; padding: .7rem 0 .3rem; }
 .badge { font-size: .72rem; font-weight: 700; letter-spacing: .06em; padding: .15rem .5rem; border: 1px solid GrayText; border-radius: 999px; }
-h1 { font-size: 1.05rem; margin: 0; font-weight: 600; }
-dl.facts { margin: .5rem 0 0; }
-.facts > div { display: grid; grid-template-columns: 6.5rem 1fr; gap: .5rem; padding: .35rem 0; border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
+h1 { font-size: 1rem; margin: 0; font-weight: 600; }
+dl.facts { margin: .4rem 0 0; font-size: .85rem; }
+.facts > div { display: grid; grid-template-columns: 6rem 1fr; gap: .4rem; padding: .28rem 0; border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
 .facts dt { color: GrayText; }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
-pre#preview { white-space: pre-wrap; word-break: break-word; max-height: 12rem; overflow: auto; background: Field; color: FieldText; border: 1px solid GrayText; border-radius: .5rem; padding: .6rem .7rem; font-family: ui-monospace, Consolas, monospace; font-size: .82rem; }
-#choices { margin-top: .7rem; display: grid; gap: .35rem; }
+pre#preview { white-space: pre-wrap; word-break: break-word; max-height: 10rem; overflow: auto; background: Field; color: FieldText; border: 1px solid GrayText; border-radius: .5rem; padding: .5rem .6rem; font-family: ui-monospace, Consolas, monospace; font-size: .8rem; }
+#choices { margin-top: .6rem; display: grid; gap: .35rem; }
+.actions-row { display: flex; gap: .4rem; }
+.actions-row .btn { flex: 1 1 auto; width: auto; margin: 0; }
+#more { flex: 0 0 auto; min-width: 2.75rem; font-weight: 700; }
+#moremenu { display: grid; gap: .35rem; }
+#moremenu[hidden] { display: none; }
 .btn { display: block; width: 100%; padding: .5rem .75rem; font-size: .88rem; font-weight: 500; border-radius: .4rem; border: 1px solid ButtonBorder; background: ButtonFace; color: ButtonText; cursor: pointer; }
 .btn:hover { filter: brightness(.97); }
 .btn:active { filter: brightness(.94); }
@@ -317,7 +342,7 @@ pre#preview { white-space: pre-wrap; word-break: break-word; max-height: 12rem; 
 .btn-primary { background: Highlight; border-color: transparent; color: HighlightText; font-weight: 600; }
 .btn-deny { color: #a50e0e; }
 @media (prefers-color-scheme: dark) { .btn-deny { color: #ff9d94; } }
-@media (max-width: 30rem) { .card { margin: .5rem; padding: 0 .9rem 1rem; } .facts > div { grid-template-columns: 1fr; gap: 0; } }
+@media (max-width: 30rem) { .card { margin: .5rem; padding: 0 .9rem 1rem; } .facts > div { grid-template-columns: 1fr; gap: 0; } .actions-row { flex-wrap: wrap; } }
 </style>
 </head>
 <body>
@@ -329,8 +354,9 @@ pre#preview { white-space: pre-wrap; word-break: break-word; max-height: 12rem; 
     <div><dt>Expires</dt><dd id="expires"></dd></div>
   </dl>
   <pre id="preview"></pre>
-  <div id="choices">
-      ${buttons}
+  <div id="choices"><div class="actions-row">
+      ${denyBtn}${primaryBtn}${moreBtn}
+  </div>${menu}
   </div>
 </main>
 <script type="application/json" id="req">${payload}</script>
@@ -341,10 +367,33 @@ pre#preview { white-space: pre-wrap; word-break: break-word; max-height: 12rem; 
   document.getElementById("target").textContent = req.target;
   document.getElementById("expires").textContent = new Date(req.expires).toLocaleString();
   document.getElementById("preview").textContent = req.preview;
-  document.querySelectorAll("#choices button").forEach(function (btn) {
+  var more = document.getElementById("more");
+  var menu = document.getElementById("moremenu");
+  function closeMenu() {
+    if (menu && !menu.hidden) {
+      menu.hidden = true;
+      if (more) more.setAttribute("aria-expanded", "false");
+    }
+  }
+  if (more && menu) {
+    more.addEventListener("click", function () {
+      var open = menu.hidden;
+      menu.hidden = !open;
+      more.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+    document.addEventListener("keydown", function (ev) {
+      if ((ev.key === "Escape" || ev.keyCode === 27) && !menu.hidden) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        closeMenu();
+      }
+    });
+  }
+  document.querySelectorAll("#choices button[data-choice]").forEach(function (btn) {
     btn.addEventListener("click", function () {
       window.ipc.postMessage(JSON.stringify({ id: req.id, choice: btn.getAttribute("data-choice") }));
       document.querySelectorAll("#choices button").forEach(function (b) { b.disabled = true; });
+      closeMenu();
     });
   });
 })();

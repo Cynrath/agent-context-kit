@@ -1,5 +1,11 @@
 # Changelog — VS Code Extension
 
+## [0.6.0]
+
+- Version coupling: root == extension == 0.6.0 (ADR-0023). No extension UI
+  behavior change in this entry; the runtime changes (managed MCP deletion
+  tools, updater, documents) ship in the CLI/Desktop packages.
+
 ## [0.5.5] - 2026-11-17
 
 - Restored built-in SDK scanning so repository markers and security findings

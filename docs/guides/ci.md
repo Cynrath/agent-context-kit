@@ -5,13 +5,23 @@
 Matrix: **ubuntu + windows + macos × Node 22 + 24**.
 
 ```yaml
-- run: pnpm install --frozen-lockfile
+- uses: pnpm/action-setup@v4 # installed first (pinned SHA in ci.yml)
+- uses: actions/setup-node@v4 # with `cache: 'pnpm'` (pinned SHA in ci.yml)
+- run: pnpm install --frozen-lockfile --prefer-offline
 - run: pnpm lint
 - run: pnpm format:check
 - run: pnpm typecheck
 - run: pnpm build
 - run: pnpm test
 ```
+
+Single content-addressable pnpm store cache per job (lockfile + OS/arch
+keyed, resolved via `pnpm store path`). No second cache layer; a cache
+miss falls back to a normal frozen install. `--prefer-offline` reuses the
+warm store when possible without ever forcing `--offline` on a cold miss.
+`node_modules`, approval state, vault, test results and build output are
+never cached. Remote warm-run savings are still under observation and no
+percentage gain is claimed.
 
 TASK-0286 hardens this further (SHA-pinned actions, package smoke, self-scan,
 MCP smoke).

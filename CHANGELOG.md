@@ -4,7 +4,31 @@ All notable changes to ACKit (`@cynrath/agent-context-kit`) are documented in th
 
 This project follows Semantic Versioning.
 
-## [Unreleased]
+## [0.6.0]
+
+### Added
+- Typed secure file/folder deletion in the managed MCP profile:
+  `ackit_fs_delete` plus the connected `delete_path` alias. Single file or
+  empty directory by default; non-empty directories only with explicit
+  recursive intent, bounded traversal, per-operation dangerous-operation
+  approval, symlink/junction/escape refusal, TOCTOU re-verification, and
+  honest partial-failure reporting with redacted audit. Timed/session
+  file-write grants never authorize deletion; deletion is irreversible and
+  never grant-covered.
+
+### Fixed
+
+- Updater panel: the development-channel Apply button no longer carries
+  a UI-level hard-disable that contradicted the dispatch layer.
+  `stageDevelopmentCandidate` re-verification (fresh exact SHA + exact-SHA
+  CI gate, refuse on any NO-GO) is the single authority; the status line
+  still explains the development requirement. No force-enable path.
+- Approval popup: Deny + primary action side by side with remaining
+  durations behind an explicit `⋯` menu (same broker contract, Escape
+  closes the menu without deciding).
+- Panel density: capped content width, tightened spacing scale, theme-var
+  discipline for accent/status colors (dark/system themes stay
+  consistent).
 
 ### Changed
 - Desktop approval UI is now the cross-platform WebView window by default

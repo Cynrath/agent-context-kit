@@ -1812,13 +1812,13 @@ function syncProductControls(pu) {
     pu?.pendingActivation ||
       (pu?.candidate && (!pu.checkFailed || pu.checkFailed === "downgrade-needs-consent")),
   );
+  // No channel carve-out here: development applies are authorized by the
+  // dispatch layer (`stageDevelopmentCandidate` re-resolves the exact SHA +
+  // exact-SHA CI gate at apply time and refuses on any NO-GO). A stale UI
+  // hard-disable made that path unreachable from the panel; the status line
+  // still explains the development requirement. (TASK-0133)
   $("pu-apply").disabled =
-    busy ||
-    !pu ||
-    productChannelDraft !== null ||
-    !canApply ||
-    pu.actionInFlight ||
-    pu.channel === "development";
+    busy || !pu || productChannelDraft !== null || !canApply || pu.actionInFlight;
   $("pu-rollback").disabled = busy || !pu?.previousSlot || pu.actionInFlight;
 }
 function productCheckReason(code) {

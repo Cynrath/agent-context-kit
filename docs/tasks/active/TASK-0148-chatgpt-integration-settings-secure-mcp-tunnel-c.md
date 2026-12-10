@@ -1,7 +1,7 @@
 ---
 id: "TASK-0148"
 title: "ChatGPT integration settings Secure MCP Tunnel client setup and profile management"
-status: active
+status: blocked
 schemaVersion: 2
 dependencies:
   - "TASK-0147"
@@ -247,3 +247,32 @@ user client/profile/vault/state auto-delete or overwrite.
   unreadable split, key-by-env verify + mismatch guard; panel import armed
   only on success path. Final: `tunnel-client` 33/33, panel-chatgpt 6/6,
   gates green, smoke PASS.
+- Round 9 (v0.6.0 branch, `feat/v0.6.0-finalization`): §6 development-resolver
+  branch check — old `feat/unified-local-toolkit` is deleted but the resolver
+  carries no stale binding: product source has zero references, default state
+  is `stable`/`""`, explicit branch+SHA+origin+green-CI required, missing
+  branch degrades to explained `development-branch-not-found` NO-GO.
+  Evidence: `docs/evidence/TASK-0148-development-resolver-branch-check.md`.
+  No code change required by this check.
+- Round 10 (v0.6.0 branch): §6 Apply-button disabled-reason analysis —
+  passive Apply always traces to real state (pending slot / verified
+  candidate / mapped `noGo` / development-channel standing explanation);
+  no force-enable path; updater literals fully covered in TR/EN/DE panel map.
+  Focused updater suites 45/45 PASS on this branch.
+  Evidence: `docs/evidence/TASK-0148-apply-button-reason-analysis.md`.
+- Round 11 (v0.6.0 branch): §6/§8 reconciliation finding — panel.js
+  unconditionally disables Apply on the development channel
+  (`syncProductControls`), while the dispatch layer serves development
+  applies via re-verified `stageDevelopmentCandidate`; TASK-0133 Round-08
+  "guard removed by mechanism" refers to dispatch only, leaving the UI path
+  unreachable from the panel while the live checklist describes pressing
+  Apply. Guard owned by pending TASK-0133: NOT changed here.
+  Evidence: `docs/evidence/TASK-0148-development-apply-inconsistency.md`.
+- Round 12 (v0.6.0 branch): status transition active → blocked.
+  Implementation slices (rounds 2-8 pre-merge + rounds 9-11 verification on
+  this branch) are recorded with evidence. Remaining items are all
+  externally gated: live user acceptance (clean-install, real GUI
+  hide/re-show, ChatGPT live calls) and final exact-head CI at PR time;
+  dependency TASK-0147 is likewise blocked on user-gated GUI acceptance.
+  No code gate weakened; resume here for the acceptance pass. This frees
+  the single-active-task slot for the goal-ordered next work (TASK-0153).

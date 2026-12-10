@@ -62,6 +62,61 @@ describe("webview approval view model (local HTML only, broker decides)", () => 
     expect(html).not.toContain("src=");
   });
 
+  it("renders a compact action row: deny + once side by side, extras behind a ⋯ menu", () => {
+    const html = renderApprovalHtml({
+      id: "b".repeat(48),
+      action: "WRITE FILE",
+      target: "notes.txt",
+      preview: "diff here",
+      choices: ["deny", "once", "session", "15m", "1h", "24h"],
+      expires: Date.now() + 60000,
+    });
+    // Side-by-side action row, deny first.
+    expect(html).toContain('class="actions-row"');
+    expect(html.indexOf('data-choice="deny"')).toBeLessThan(html.indexOf('data-choice="once"'));
+    // The ⋯ menu button carries no data-choice, so it can never decide.
+    expect(html).toContain('id="more"');
+    expect(html).toContain('aria-haspopup="menu"');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).not.toMatch(/id="more"[^>]*data-choice/);
+    // Extra durations live in the hidden menu, still typed and gated.
+    expect(html).toContain('id="moremenu"');
+    expect(html).toContain('role="menu"');
+    expect(html).toContain('role="menuitem"');
+    expect(html).toContain('data-choice="session"');
+    expect(html).toContain('data-choice="24h"');
+    // Menu starts hidden; Escape closes it without deciding.
+    expect(html).toContain('id="moremenu" role="menu" hidden');
+    expect(html).toContain("stopPropagation");
+    const menuBlock = html.slice(
+      html.indexOf('getElementById("more")'),
+      html.indexOf('querySelectorAll("#choices button[data-choice]")'),
+    );
+    expect(menuBlock).not.toContain("postMessage");
+    expect(menuBlock).toContain("closeMenu");
+    // Deciding still posts exactly once and disables every button.
+    expect(html).toContain("button[data-choice]");
+    expect(html).toContain("b.disabled = true");
+    // No remote surface, no new engine.
+    expect(html).not.toMatch(/https?:\/\//);
+    expect(html).not.toContain("src=");
+  });
+
+  it("omits the ⋯ menu when no extra choices exist", () => {
+    const html = renderApprovalHtml({
+      id: "c".repeat(48),
+      action: "READ FILE",
+      target: "a.txt",
+      preview: "",
+      choices: ["deny", "once"],
+      expires: Date.now() + 60000,
+    });
+    expect(html).not.toContain('id="more"');
+    expect(html).not.toContain('id="moremenu"');
+    expect(html).toContain('data-choice="deny"');
+    expect(html).toContain('data-choice="once"');
+  });
+
   it("idle document carries no scripts and no navigation surface", () => {
     const html = renderIdleHtml();
     expect(html).not.toContain("<script");

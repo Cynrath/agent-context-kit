@@ -46,6 +46,7 @@ managed-tunnel reads.
 | `create_directory` | `ackit_fs_mkdir` | parent must exist; `examples/` reserved for flat fixtures |
 | `list_directory` | `ackit_fs_list` | paginated, cost-budgeted, approval-bound even for reads |
 | `move_file` | `ackit_fs_move` | same extension, link-then-unlink atomicity, digest recheck |
+| `delete_path` | `ackit_fs_delete` | single file or empty dir by default; recursive only with explicit intent; no links/root/protected/escape; no grant coverage; irreversible |
 | `start_search` | `ackit_search` | one-shot bounded literal search; no persistent search sessions |
 | `get_file_info` | `ackit_doc_read` | metadata for txt/xlsx/docx/pdf; other extensions refused by `READ_EXT` |
 | `edit_block` (text) | `ackit_text_write` | full-content digest gate instead of substring sessions |

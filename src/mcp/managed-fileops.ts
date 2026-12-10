@@ -126,6 +126,27 @@ export async function registerManagedFileTools(
       },
     );
     registry.tool(
+      "delete_path",
+      "Delete an authorized file or empty directory after local approval; recursive only with explicit intent, never silent",
+      { path: z.string().max(1024), recursive: z.boolean().optional() },
+      async (args) => {
+        try {
+          return ok(
+            await tools.filePolicy(await coreFor(tools, root, env), {
+              op: "file-operation",
+              name: "delete_path",
+              arguments: args,
+            }),
+          );
+        } catch (error) {
+          return fail(
+            (error as { code?: string }).code ?? "DELETE_FAILED",
+            (error as Error).message,
+          );
+        }
+      },
+    );
+    registry.tool(
       "write_file",
       "Write UTF-8 text or create/replace DOCX, XLSX and PPTX with native approval",
       {
@@ -547,6 +568,29 @@ export async function registerManagedFileTools(
   );
 
   registry.tool(
+    "ackit_fs_delete",
+    "Delete an authorized file or empty directory in the workspace (approval-bound; recursive only with explicit intent)",
+    { path: z.string().max(1024), recursive: z.boolean().optional() },
+    async (args) => {
+      try {
+        const core = await coreFor(tools, root, env);
+        return ok(
+          await tools.filePolicy(core, {
+            op: "file-operation",
+            name: "delete_path",
+            arguments: {
+              path: args.path,
+              ...(args.recursive !== undefined ? { recursive: args.recursive } : {}),
+            },
+          }),
+        );
+      } catch (error) {
+        return fail((error as { code?: string }).code ?? "DELETE_FAILED", (error as Error).message);
+      }
+    },
+  );
+
+  registry.tool(
     "ackit_search",
     "Bounded literal search in the authorized workspace (opt-in, approval-bound)",
     {
@@ -582,6 +626,7 @@ export async function registerManagedFileTools(
       "ackit_fs_read_many",
       "ackit_fs_mkdir",
       "ackit_fs_move",
+      "ackit_fs_delete",
       "ackit_search",
     ],
     reason: "managed",
