@@ -122,3 +122,16 @@ bytes and permanent absence using the real workflow shell with network
 and sleeps stubbed. The change applies to later tags. It does not retry
 this publication or authorize a manual Release. Revert the follow-up
 commit to roll back the workflow change if needed.
+
+After propagation, the official npm tarball became downloadable and its
+SHA-256 matched the release audit. Fresh Windows registry install, bin
+version, public help and clean npx passed at 0.6.1. The public
+Marketplace VSIX download also matched the audited SHA-256 byte for
+byte and passed its content audit. VS Code local install reports
+Cynrath.ackit-vscode@0.6.1.
+
+Registry-gate follow-up: 37 workflow contract checks passed, including
+metadata-first/tarball-later, persistent HTTP 404 and a 200 response
+with the wrong bytes. The immutable v0.6.1 workflow still has a failed
+result. Existing source refresh and public proof do not create a
+GitHub Release or advance the committed pointer.

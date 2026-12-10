@@ -231,6 +231,30 @@ describe("release workflow hardening", () => {
       latest: "0.0.1",
       exit: 20,
     },
+    {
+      scenario: "tarball trails visible metadata",
+      visibleAfter: 1,
+      tarballAfter: 46,
+      shasum: "audited",
+      latest: "0.0.1",
+      exit: 0,
+    },
+    {
+      scenario: "visible metadata with missing tarball",
+      visibleAfter: 1,
+      tarballAfter: 999,
+      shasum: "audited",
+      latest: "0.0.1",
+      exit: 20,
+    },
+    {
+      scenario: "downloaded bytes differ",
+      visibleAfter: 1,
+      badBytes: true,
+      shasum: "audited",
+      latest: "0.0.1",
+      exit: 23,
+    },
     { scenario: "wrong shasum", visibleAfter: 1, shasum: "different", latest: "0.0.1", exit: 21 },
     { scenario: "wrong latest", visibleAfter: 1, shasum: "audited", latest: "0.0.0", exit: 22 },
   ])("runs the npm processing gate: $scenario", (fixture) => {
@@ -262,6 +286,23 @@ npm() {
     *) return 99 ;;
   esac
 }
+curl() {
+  local output=""
+  while [ "$#" -gt 0 ]; do
+    if [ "$1" = "--output" ]; then
+      output="$2"
+      break
+    fi
+    shift
+  done
+  if [ "$attempts" -lt "$MOCK_TARBALL_AFTER" ]; then
+    printf '404'
+  else
+    printf '%s' "$MOCK_BYTES" > "$output"
+    printf '200'
+  fi
+}
+TARBALL_SHA256=$(printf 'audited bytes' | sha256sum | cut -d' ' -f1)
 sleep() { :; }
 `;
     const result = spawnSync(bash, ["--noprofile", "--norc", "-c", `${stubs}\n${step.run}`], {
@@ -273,6 +314,8 @@ sleep() { :; }
         RELEASE_VERSION: "0.0.1",
         TARBALL_SHASUM: "audited",
         MOCK_VISIBLE_AFTER: String(fixture.visibleAfter),
+        MOCK_TARBALL_AFTER: String(fixture.tarballAfter ?? 1),
+        MOCK_BYTES: fixture.badBytes ? "wrong bytes" : "audited bytes",
         MOCK_SHASUM: fixture.shasum,
         MOCK_LATEST: fixture.latest,
       },
