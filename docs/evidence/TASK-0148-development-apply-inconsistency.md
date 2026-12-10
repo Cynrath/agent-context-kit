@@ -41,3 +41,12 @@ Per evidence rules, the inconsistency is recorded, not silently resolved.
 - Either way, the `productCheckReason` / status-line reason display
   (TASK-0148 Round-10 evidence) stays: passive Apply must keep tracing to
   real state.
+
+## Addendum (2026-12-10, TASK-0133 Round-09)
+
+Resolved via option (a): the UI hard-disable was removed from
+`syncProductControls` (`panel.js`), making dispatch re-verification the
+single authority (`tests/unit/desktop/product-apply-guard.test.ts` 2/2,
+mutation-checked against the old line). The status-line development
+explanation is kept. No force-enable path was added: Apply still requires
+a verified candidate or staged slot.

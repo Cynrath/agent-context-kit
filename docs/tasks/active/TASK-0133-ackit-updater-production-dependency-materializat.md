@@ -1,7 +1,7 @@
 ---
 id: "TASK-0133"
 title: "ACKit updater production dependency materialization and real boot rollback acceptance"
-status: pending
+status: active
 schemaVersion: 2
 dependencies:
   - "TASK-0130"
@@ -155,6 +155,21 @@ migrated by this task; the Development guard stays until acceptance, so
 reverting restores the current safe behavior.
 
 ## Completion notes
+
+Round-09 (2026-12-10, branch `feat/v0.6.0-finalization`, task active):
+AC-005 guard inconsistency resolved at the root. The panel.js
+`syncProductControls` development-channel hard-disable made the
+Round-08 dispatch mechanism (`stageDevelopmentCandidate`: fresh SHA +
+exact-SHA CI gate at apply time) unreachable from the UI. Removed the UI
+carve-out so dispatch re-verification is the single authority; the
+status-line development explanation is kept, and Apply still requires a
+verified candidate or staged slot (no force-enable). Proof:
+`tests/unit/desktop/product-apply-guard.test.ts` 2/2 (vm-harness drives
+the real `syncProductControls`; mutation-checked against the old line),
+`product-update-panel` 9/9, `product-update-controller` 7/7 green;
+`lint`/`format:check` clean. Task stays active: AC-002–AC-004 live-boot
+evidence + final consolidated gate + user acceptance remain per scope
+(the 0133 detached-boot tests are evaluated, not re-run, per mandate).
 
 Round-07 (2026-12-02, HEAD 82b1a52 + working tree; status stays pending until AC-002–AC-005 close):
 

@@ -95,3 +95,14 @@ Focused revert of commit `87001ac` (single-file workflow change).
 Local evidence recorded (AC-001..AC-003, AC-005). AC-004 (remote warm
 observation) remains open; task stays non-completed until the PR CI run
 is observed. Status intentionally `pending`.
+
+Round-02 (2026-12-10, PR #48 run 48365610948, exact HEAD `6d1f8c0`):
+first PR run is a COLD cache by construction — no warm win claimable.
+Observed: ubuntu verify install 3 s (baseline master 4 s — variance, not
+a win), setup-node cache step healthy, version parity PASS on the 0.6.0
+tree, all non-macOS jobs green (verify ×4, package-smoke ubuntu+windows,
+extension, self-scan, scope, dogfood, Docs7 Preview). The 3 macOS jobs
+queued 15 min with zero steps then cancelled (cause undetermined from
+API; no superseding run) → conclusion `failure`. One `gh run rerun
+--failed` issued (no code change, no new push, no loop); warm-cache
+observation still pending on a future cold→warm pair.
