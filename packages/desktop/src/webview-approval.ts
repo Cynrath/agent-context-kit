@@ -306,7 +306,6 @@ export function renderApprovalHtml(view: ApprovalView): string {
     extraChoices.length > 0
       ? `<div id="moremenu" role="menu" hidden>${extraChoices.map((c) => buttonFor(c, "btn menu-item", "menuitem")).join("")}</div>`
       : "";
-  const buttons = `${denyBtn}${primaryBtn}${moreBtn}${menu}`;
   // Labels come from the trusted locale catalog and carry no markup; the
   // request-supplied id/action/target/preview below travel only inside the
   // inert JSON block and are rendered with textContent.
