@@ -170,13 +170,20 @@ describe("release workflow hardening", () => {
     const tests = order("run: pnpm test");
     const vsixBuild = order("Build exact VSIX from tagged source");
     const preflight = order("- name: VSIX preflight");
+    const audit = order('node scripts/check-npm-artifact.mjs "' + "$" + '{TARBALL_PATH}"');
     const smoke = order("run: pnpm run smoke:package");
     const absence = order("Confirm exact version is absent from the npm registry");
+    const marketplace = order("Marketplace OIDC publish gate");
+    const digest = order("Verify audited tarball digest before npm publication");
     const publish = order('run: npm publish "' + "$" + "{TARBALL_PATH}" + '" --access public');
     expect(tests).toBeLessThan(vsixBuild);
     expect(vsixBuild).toBeLessThan(preflight);
     expect(preflight).toBeLessThan(publish);
-    expect(smoke).toBeLessThan(publish);
+    expect(audit).toBeLessThan(smoke);
+    expect(smoke).toBeLessThan(marketplace);
+    expect(marketplace).toBeLessThan(digest);
+    expect(digest).toBeLessThan(publish);
+    expect(raw).toContain('run: pnpm run smoke:package "' + "$" + '{TARBALL_PATH}"');
     expect(absence).toBeLessThan(publish);
   });
 
@@ -304,7 +311,8 @@ sleep() { :; }
     expect(gateIndex).toBeGreaterThan(absence);
     expect(gateIndex).toBeLessThan(npmIndex);
     const gate = steps[gateIndex]?.run ?? "";
-    const publish = 'npx --yes @vscode/vsce@4.1.1 publish --oidc --packagePath "${VSIX_PATH}"';
+    const publish =
+      'npx --yes @vscode/vsce@4.1.1 publish --oidc --packagePath "' + "$" + '{VSIX_PATH}"';
     expect(gate.split(publish)).toHaveLength(2);
     expect(raw.split(publish)).toHaveLength(2);
     expect(gate.indexOf("VSIX SHA changed before Marketplace publish")).toBeLessThan(
@@ -313,7 +321,7 @@ sleep() { :; }
     expect(gate.indexOf("Marketplace target already exists")).toBeLessThan(gate.indexOf(publish));
     expect(gate.indexOf("Marketplace OIDC gate PASS")).toBeGreaterThan(gate.indexOf(publish));
     expect(gate).toContain("set -euo pipefail");
-    expect(gate).toContain("seq 1 30");
+    expect(gate).toContain("seq 1 75");
     expect(gate).toContain("npm publication blocked");
     expect(raw).not.toContain("--skip-duplicate");
     expect(raw).not.toContain("--skipDuplicate");
@@ -514,11 +522,16 @@ npx() {
     expect(raw).toMatch(/seq 1 6/);
     // Fresh consumer must be before secondary npx and before release
     const fresh = raw.indexOf("Fresh isolated registry consumer");
-    const secondary = raw.indexOf("Secondary npx consumer smoke");
+    const secondary = raw.indexOf("Required npx consumer smoke");
     const release = raw.indexOf("gh release create");
     expect(fresh).toBeGreaterThan(-1);
     expect(secondary).toBeGreaterThan(fresh);
     expect(release).toBeGreaterThan(secondary);
+    const npxStep = raw.slice(secondary, raw.indexOf("Verify Marketplace still live after npm"));
+    expect(npxStep).toContain('cd "' + "$" + '{NPX_TMP}/consumer"');
+    expect(npxStep).toContain('npm_config_cache="' + "$" + '{NPX_TMP}/cache"');
+    expect(npxStep).toContain("set -euo pipefail");
+    expect(npxStep).not.toMatch(/warning|\|\|\s*true/);
   });
 
   it("keeps release summary version-neutral (no hard-coded v0.2.0)", () => {

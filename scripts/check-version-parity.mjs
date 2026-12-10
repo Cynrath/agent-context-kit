@@ -10,8 +10,8 @@
  *    (manifest contract + VSIX filename). This is NOT a public release.
  * 2. published stable — `release-state.json` `publishedStable` owns it
  *    (e.g. `0.4.1`). Current-facing surfaces that make PUBLIC/STABLE claims
- *    (README install pins, release labels/links, getting-started one-shot
- *    pins, VS Code README Marketplace claims) must name it.
+ *    may link to live releases or use version-neutral examples. Artifact
+ *    README pins and rendered changelog headlines track the source version.
  * 3. maintenance — `release-state.json` `maintenanceSeries` (e.g. `0.4.x`):
  *    the long-lived maintenance line(s) that may publish patches while
  *    master develops the next minor. Informational + well-formedness checked.
@@ -60,23 +60,10 @@ export const CURRENT_FILES = [
 ];
 
 /**
- * Files in this set make PUBLIC/STABLE claims outright, so they must name
- * the published stable version somewhere (install pins, release labels).
- * They MUST NOT be forced to name the source/development version.
- *
- * NOTE (TASK-0090): `extensions/vscode/README.md` is deliberately NOT in
- * this set. The Marketplace renders it verbatim, so it must name the
- * release-line version only — and that claim is now pinned STRICTER than a
- * substring check: the Marketplace-parity assertions below require its
- * `**Version:**` header AND `source checkouts build` copy to EQUAL the
- * extension manifest exactly. Keeping it here would force the old stable
- * string into shipped Marketplace content during the release window (the
- * exact drift class v0.5.2 fixes).
+ * Explicit stable declarations are optional. These install entry points must
+ * retain a neutral registry example, even while the stable pointer trails the source.
  */
-export const MUST_SHOW_STABLE = ["README.md", "docs/guides/getting-started.md"];
-
-/** Legacy alias (pre-TASK-0078 name for the same file set, now stable-scoped). */
-export const MUST_SHOW_CURRENT = MUST_SHOW_STABLE;
+const INSTALL_DOCS = ["README.md", "docs/guides/getting-started.md"];
 
 /**
  * Files that track the SOURCE version (never the stable pointer): the two
@@ -119,7 +106,7 @@ export const STRIP_ALLOWLIST = [
   "released in 0.4.0",
 ];
 
-const VERSION_RE = /\bv?(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?\b/g;
+const VERSION_RE = /\bv?(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?\b/gi;
 const STABLE_VERSION_RE = /^\d+\.\d+\.\d+$/;
 const MAINTENANCE_SERIES_RE = /^\d+\.\d+\.x$/;
 /** Stable release tags: exact vX.Y.Z, never a prerelease (mirrors release.yml). */
@@ -210,6 +197,37 @@ export function findStaleRefs(content, baseline) {
     }
   }
   return rows;
+}
+
+/** Versioned artifact README references and the latest changelog body track the candidate. */
+export function findArtifactVersionMismatches(content, version) {
+  return stripAllowed(content)
+    .split("\n")
+    .flatMap((line, index) =>
+      [...line.matchAll(VERSION_RE)]
+        .filter((match) => match[1] === "0" && match[0].replace(/^v/i, "") !== version)
+        .map((match) => ({ line: index + 1, text: match[0] })),
+    );
+}
+
+export function checkArtifactDocs(readme, changelog, version) {
+  const failures = [];
+  const sections = changelog.split(/^## \[/m);
+  if (readExtensionChangelogLatest(changelog) !== version) {
+    failures.push(`CHANGELOG first release section must be ${version}`);
+  }
+  for (const [file, content] of [
+    ["README", readme],
+    ["CHANGELOG latest section", sections[1] ?? ""],
+  ]) {
+    for (const row of findArtifactVersionMismatches(content, version)) {
+      failures.push(`${file}:${row.line} reference '${row.text}' must match ${version}`);
+    }
+    if (/\blatest stable\s*:/i.test(content)) {
+      failures.push(`${file} must link to live releases for the latest stable version`);
+    }
+  }
+  return failures;
 }
 
 /**
@@ -399,7 +417,7 @@ export function checkParity(overrides = {}) {
   }
 
   if (stable !== undefined) {
-    for (const file of MUST_SHOW_STABLE) {
+    for (const file of INSTALL_DOCS) {
       let content = "";
       try {
         content = readFile(file);
@@ -407,8 +425,12 @@ export function checkParity(overrides = {}) {
         failures.push(`${file} unreadable: ${error.message}`);
         continue;
       }
-      if (!content.includes(stable)) {
-        failures.push(`${file} does not name published stable ${stable}`);
+      if (!/^npm install --global @cynrath\/agent-context-kit\s*$/m.test(content)) {
+        failures.push(`${file} has no version-neutral npm install example`);
+      }
+      const claims = content.matchAll(/\blatest stable\s*:\s*[*\x60]*v?(\d+\.\d+\.\d+)/gi);
+      for (const [, claim] of claims) {
+        if (claim !== stable) failures.push(`${file} latest stable ${claim} != ${stable}`);
       }
     }
   }
@@ -422,6 +444,17 @@ export function checkParity(overrides = {}) {
         continue;
       }
       const baseline = SOURCE_TRACKING_FILES.includes(file) ? source : stable;
+      if (file === "package.json") {
+        // Parse only the root package's release identity. Dependency versions
+        // occupy their own release lines and are checked by the frozen lockfile.
+        try {
+          const version = JSON.parse(content).version;
+          if (version !== source) failures.push(`package.json version '${version}' != '${source}'`);
+        } catch {
+          failures.push("package.json is not valid JSON");
+        }
+        continue;
+      }
       const stale = findStaleRefs(content, baseline);
       for (const row of stale) {
         failures.push(`${file}:${row.line} stale current-facing reference '${row.text}'`);

@@ -1,12 +1,12 @@
 ---
 id: "TASK-0158"
 title: "v0.6.0 Marketplace OIDC trusted publishing and release"
-status: active
+status: completed
 schemaVersion: 2
 dependencies:
   []
 createdAt: "2026-12-10"
-completedAt: null
+completedAt: 2026-12-10
 ---
 
 ## Purpose
@@ -71,11 +71,11 @@ Historical TASK-0093 remains a record of the superseded 0.5.3 attempt.
 - [x] Published vsce 4.1.1 exposes OIDC and packagePath options.
 - [x] Exact audited VSIX is the sole Marketplace publish input; OIDC failure,
       duplicate target, SHA mismatch and visibility timeout fail closed before npm.
-- [ ] Focused contracts, lint, format, typecheck, build, task doctor, security
+- [x] Focused contracts, lint, format, typecheck, build, task doctor, security
       checks and required exact-head PR/master CI pass.
-- [ ] New annotated v0.6.0 tag points at verified master; Marketplace and npm
+- [x] New annotated v0.6.0 tag points at verified master; Marketplace and npm
       0.6.0 live, GitHub Release and its VSIX digest verified by release workflow.
-- [ ] Actual release evidence recorded; no forbidden action or credential leak.
+- [x] Actual release evidence recorded; no forbidden action or credential leak.
 
 ## Test steps
 
@@ -110,3 +110,5 @@ Planned before implementation. Live release evidence is outstanding; do not
 mark completed until the actual release workflow succeeds.
 
 Local focused contracts (including mocked execution of the actual shell gate), lint, format, typecheck, build, version parity, offline-egress, doctor, task doctor and scan passed before the implementation commit. Exact-head CI and live release remain outstanding.
+
+Publication verified. See docs/evidence/TASK-0158-v060-publication.md.

@@ -4,7 +4,7 @@ title: "GitHub Pages profile Docs7 release-gated publication prep"
 status: pending
 schemaVersion: 2
 dependencies:
-  []
+  [TASK-0159]
 createdAt: "2026-12-03"
 completedAt: null
 ---
@@ -124,3 +124,26 @@ checks); Pages generator single-source + no `docs/` redirect yet;
 profile layout intact; Docs7 guide procedure confirmed. Status stays
 pending (release-gated; TASK-0135 holds the single active slot) — no
 force-complete, no publication in this task yet.
+
+## v0.6.1 execution plan (2026-12-10)
+
+TASK-0159 supplies the verified release and stable source checkout. The
+maintainer authorizes scoped commits/pushes, exact-head protected merges and
+normal hosted updates for the existing Pages and profile repositories,
+read-only verification or a supported refresh of the existing Docs7 and
+Context7 surfaces, and cleanup of this operation's merged branches. The
+previous PR #47 checks above are historical.
+
+- [ ] Pages: update the generator and current root metadata, regenerate
+  from verified stable source, add the Docs7 redirect, and verify
+  idempotence, integrity, exact-head checks and public desktop/mobile routes.
+- [ ] Profile: update the actual release reference and verify public
+  rendering and canonical links.
+- [ ] Docs7 and Context7: verify final master production, the public
+  docs and llms index and the existing library's refreshed content.
+- [ ] Record results and clean each merged task branch after checking
+  the landed changes. Keep this task pending until TASK-0159 closes.
+
+Risks: stale generated HTML, read-only admin access, and asynchronous site
+propagation. Preserve the existing layouts, assets and bridge content.
+Revert the scoped site/profile changes through canonical workflow if needed.

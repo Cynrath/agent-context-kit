@@ -2,13 +2,9 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-// Post-release closure, release-proof: stable public entry points must state
-// the PUBLISHED STABLE truth (never a stale line), without hard-coding any
-// version here. The source/development version is intentionally NOT required
-// in these files (TASK-0078 split model). Exact stale-vs-historical
-// classification lives in
-// scripts/check-version-parity.mjs + tests/contract/version-parity.test.ts.
-const VERSIONED_CURRENT_FILES = ["README.md", "docs/guides/getting-started.md"];
+// Shared install entry points use live release links and version-neutral
+// commands. Candidate-specific content is audited from the actual artifacts.
+const CURRENT_INSTALL_FILES = ["README.md", "docs/guides/getting-started.md"];
 
 const VERSION_AGNOSTIC_FILES = ["AGENTS.md", "CLAUDE.md", ".github/copilot-instructions.md"];
 
@@ -22,8 +18,12 @@ function publishedStable(): string {
 }
 
 describe("current docs advertise the current release (post-release closure)", () => {
-  it.each(VERSIONED_CURRENT_FILES)("%s names the published stable version", (file) => {
-    expect(readRepo(file)).toContain(publishedStable());
+  it.each(CURRENT_INSTALL_FILES)("%s resolves the published release at install time", (file) => {
+    const content = readRepo(file);
+    expect(content).toMatch(/npm install --global @cynrath\/agent-context-kit\r?\n/);
+    expect(content).toMatch(/npx --yes @cynrath\/agent-context-kit@latest\b/);
+    expect(content).toContain("github.com/Cynrath/agent-context-kit/releases");
+    expect(content).not.toMatch(/agent-context-kit@v?\d+\.\d+\.\d+/i);
   });
 
   it.each(VERSION_AGNOSTIC_FILES)(

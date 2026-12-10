@@ -10,8 +10,6 @@ export interface ReleaseState {
 }
 
 export declare const CURRENT_FILES: string[];
-export declare const MUST_SHOW_STABLE: string[];
-export declare const MUST_SHOW_CURRENT: string[];
 export declare const SOURCE_TRACKING_FILES: string[];
 export declare const STRIP_ALLOWLIST: string[];
 
@@ -30,6 +28,11 @@ export interface ExtensionReadmeVersion {
 export declare function readExtensionReadmeVersion(content: string): ExtensionReadmeVersion;
 export declare function readExtensionChangelogLatest(content: string): string | null;
 export declare function findStaleRefs(content: string, baseline: string): StaleRef[];
+export declare function checkArtifactDocs(
+  readme: string,
+  changelog: string,
+  version: string,
+): string[];
 export declare function validateReleaseState(state: unknown): string[];
 export declare function readReleaseState(): ReleaseState;
 export declare function readSourceVersion(): string;

@@ -19,38 +19,14 @@ describe("npm README parity", () => {
     expect(pkg.files).toContain("README.md");
   });
 
-  it("root README tracks stable pins with version-agnostic badges (split release-state model)", async () => {
+  it("root README uses version-neutral install examples and live release links", async () => {
     const readme = await fsp.readFile(path.join(repoRoot, "README.md"), "utf8");
-    const pkg = JSON.parse(await fsp.readFile(path.join(repoRoot, "package.json"), "utf8")) as {
-      version: string;
-    };
-    const state = JSON.parse(
-      await fsp.readFile(path.join(repoRoot, "release-state.json"), "utf8"),
-    ) as { publishedStable: string };
-    const source = pkg.version; // source/development version (may be a prerelease)
-    const stable = state.publishedStable; // published stable (always exact X.Y.Z)
-    expect(source).toMatch(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/);
-    expect(stable).toMatch(/^\d+\.\d+\.\d+$/);
-    // Badges are version-agnostic: the npm badge renders the registry latest
-    // dynamically and the release badge follows /releases/latest — no
-    // hard-coded version may remain in badge labels/links.
     expect(readme).toContain("npm/v/@cynrath/agent-context-kit?label=npm");
     expect(readme).toContain("github/v/release/Cynrath/agent-context-kit");
     expect(readme).toContain("github.com/Cynrath/agent-context-kit/releases/latest");
-    const withoutDocs = readme.replaceAll("docs/v0.2.0", "");
-    expect(withoutDocs).not.toContain("npm%20v0.");
-    expect(withoutDocs).not.toContain("release-v0.");
-    expect(withoutDocs).not.toContain("releases/tag/v0.");
-    // Pinned install/action references track the STABLE pointer, not source.
-    expect(readme).toContain(`npx --yes @cynrath/agent-context-kit@${stable}`);
-    expect(readme).toContain(`Cynrath/agent-context-kit@v${stable}`);
-    expect(readme).toContain(`ackit --version  # ${stable}`);
-    // The development version must never be presented as an installable
-    // stable reference when it is a prerelease.
-    if (source.includes("-")) {
-      expect(readme).not.toContain(`@cynrath/agent-context-kit@${source}`);
-      expect(readme).not.toContain(`agent-context-kit@v${source}`);
-    }
+    expect(readme).toContain("npx --yes @cynrath/agent-context-kit@latest readiness");
+    expect(readme).not.toMatch(/agent-context-kit@v?\d+\.\d+\.\d+/i);
+    expect(readme).not.toMatch(/latest stable\s*:/i);
   });
 
   it("npm pack tarball README equals repo-root README (normalized EOL)", async () => {

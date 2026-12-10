@@ -14,17 +14,17 @@ npm install --global @cynrath/agent-context-kit
 ackit --version
 ```
 
-One-shot usage: `npx --yes @cynrath/agent-context-kit@0.5.5 --help` (pinned to stable `0.5.5`).
+One-shot usage: `npx --yes @cynrath/agent-context-kit@latest --help`. Choose an exact version from the [release list](https://github.com/Cynrath/agent-context-kit/releases) when you need a reproducible install.
 
 From a source checkout instead:
 
 ```bash
 pnpm install --frozen-lockfile
 pnpm build
-node dist/cli/index.js --version  # 0.5.5
+node dist/cli/index.js --version
 ```
 
-## 30-second tour (verified commands — stable v0.5.5)
+## 30-second tour
 
 Fastest check (no install): `npx --yes @cynrath/agent-context-kit@latest readiness` — scores the current repository 0–100 with actionable findings.
 
@@ -41,7 +41,7 @@ ackit dashboard --port 0 --open # localhost-only dashboard
 ackit task create "first task" # docs-first task with tool-allocated id
 ```
 
-Deeper references: `docs/concepts/readiness.md` · `docs/reference/readiness.md` · `docs/guides/ci.md` · `docs/guides/watch-dashboard.md` · `docs/guides/vscode.md` · `docs/reference/sdk.md`.
+See [CLI commands](../reference/cli.md), [CI setup](ci.md), [the VS Code extension](https://marketplace.visualstudio.com/items?itemName=Cynrath.ackit-vscode) and [SDK usage](../reference/sdk.md).
 
 ## Configuration
 

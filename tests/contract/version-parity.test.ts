@@ -4,11 +4,11 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   CURRENT_FILES,
+  checkArtifactDocs,
   checkParity,
   findStaleRefs,
   isPrereleaseVersion,
   isStableReleaseTag,
-  MUST_SHOW_STABLE,
   readExtensionChangelogLatest,
   readExtensionReadmeVersion,
   readPublishedStable,
@@ -24,6 +24,7 @@ import {
 // releases (no hard-coded current version here).
 const STABLE_VECTOR = "0.4.1";
 const SOURCE_VECTOR = "0.5.0-dev.0";
+const INSTALL_DOCS = ["README.md", "docs/guides/getting-started.md"];
 
 function readTree(): Record<string, string> {
   const files: Record<string, string> = {};
@@ -192,9 +193,7 @@ describe("release safety (prerelease tags can never pass as stable)", () => {
 describe("version-parity guard probes (TASK-0078 A-E)", () => {
   it("probe A: stale stable docs FAIL (README pins 0.4.0 while stable is 0.4.1)", () => {
     const files = readTree();
-    const stable = readPublishedStable();
-    const readme = files["README.md"] ?? "";
-    files["README.md"] = readme.split(stable).join("0.4.0");
+    files["README.md"] += "\nnpx --yes @cynrath/agent-context-kit@0.4.0 --version\n";
     const { failures } = checkParity({ files });
     expect(failures.length).toBeGreaterThan(0);
     expect(failures.some((failure) => failure.startsWith("README.md"))).toBe(true);
@@ -219,8 +218,8 @@ describe("version-parity guard probes (TASK-0078 A-E)", () => {
     const ci = readTree()[".github/workflows/ci.yml"] ?? "";
     const files: Record<string, string> = {};
     for (const file of CURRENT_FILES) {
-      if (MUST_SHOW_STABLE.includes(file)) {
-        files[file] = `stable install @cynrath/agent-context-kit@${stable}`;
+      if (INSTALL_DOCS.includes(file)) {
+        files[file] = "npm install --global @cynrath/agent-context-kit\n";
       } else if (file === "extensions/vscode/package.json") {
         files[file] = extensionManifest;
       } else if (file === "package.json") {
@@ -234,7 +233,7 @@ describe("version-parity guard probes (TASK-0078 A-E)", () => {
     // Marketplace parity fixtures (TASK-0090): the extension README must
     // carry the manifest version in both copy spots (it names the
     // release-line version by construction, pinned by equality — not by the
-    // MUST_SHOW_STABLE substring rule), and the extension CHANGELOG must
+    // install-document rule), and the extension CHANGELOG must
     // top at the manifest version.
     files["extensions/vscode/README.md"] =
       `stable install @cynrath/agent-context-kit@${stable}\n` +
@@ -361,11 +360,37 @@ describe("version-parity guard end-to-end", () => {
     expect(extension.version).toBe(readSourceVersion());
   });
 
-  it("stable docs name the published stable pointer", () => {
-    const stable = readPublishedStable();
-    for (const file of MUST_SHOW_STABLE) {
+  it("install docs retain a neutral npm command", () => {
+    for (const file of INSTALL_DOCS) {
       const content = readFileSync(path.join(process.cwd(), file), "utf8");
-      expect(content.includes(stable), `${file} must name published stable ${stable}`).toBe(true);
+      expect(content).toMatch(/npm install --global @cynrath\/agent-context-kit\r?\n/);
     }
+  });
+});
+
+describe("release artifact documentation", () => {
+  const version = "0.6.1";
+  const changelog = "## [0.6.1]\n\nCurrent changes.\n\n## [0.6.0]\n\nHistory from v0.5.5.\n";
+
+  it.each([
+    "npx --yes @cynrath/agent-context-kit@0.6.0 --version",
+    "uses: Cynrath/agent-context-kit@V0.6.0",
+    "[VSIX](https://example.test/ackit-vscode-0.5.5.vsix)",
+    "Latest stable: **`0.6.0`**",
+  ])("rejects a current-facing artifact reference even before stable advances: %s", (readme) => {
+    expect(checkArtifactDocs(readme, changelog, version)).not.toEqual([]);
+  });
+
+  it("keeps candidate pins and historical changelog sections", () => {
+    expect(
+      checkArtifactDocs("Install @cynrath/agent-context-kit@0.6.1", changelog, version),
+    ).toEqual([]);
+  });
+
+  it("rejects stale references in the newest changelog section", () => {
+    expect(
+      checkArtifactDocs("", changelog.replace("Current changes.", "Download v0.6.0."), version),
+    ).not.toEqual([]);
+    expect(checkArtifactDocs("", "## [0.6.0]\n", version)).not.toEqual([]);
   });
 });

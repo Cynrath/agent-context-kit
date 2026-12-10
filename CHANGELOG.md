@@ -4,6 +4,14 @@ All notable changes to ACKit (`@cynrath/agent-context-kit`) are documented in th
 
 This project follows Semantic Versioning.
 
+## [0.6.1]
+
+### Fixed
+
+- Simplified the npm README and refreshed current CLI, MCP and VS Code guidance.
+- Validate the exact npm and VSIX snapshots against the release candidate before publication.
+- Require an isolated one-shot npm consumer check alongside the fresh install smoke.
+
 ## [0.6.0]
 
 ### Added

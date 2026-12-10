@@ -1,9 +1,11 @@
 # ACKit Toolkit for VS Code
 
+![ACKit command preview showing repository readiness, scanning and context packing](https://raw.githubusercontent.com/Cynrath/agent-context-kit/master/docs/assets/ackit-workflow.gif)
+
 Offline-first agent readiness for your repository — directly inside VS Code.
 
 - **Publisher:** `Cynrath` (`Cynrath.ackit-vscode`)
-- **Version:** `0.6.0` (extension release metadata; source checkouts build `0.6.0`)
+- **Version:** `0.6.1` (extension release metadata; source checkouts build `0.6.1`)
 - **Engine:** `VS Code ^1.90.0`
 - **Activation:** `onStartupFinished` (debounced, lazy refresh)
 - **Category:** `Linters`
@@ -84,7 +86,7 @@ All commands support multi-root: `getRootForActiveEditor()` → active editor's 
 - Docs: https://cynrath.github.io/agent-context-kit/
 - Guides: https://cynrath.github.io/agent-context-kit/vscode/
 - Marketplace: https://marketplace.visualstudio.com/items?itemName=Cynrath.ackit-vscode
-- Changelog: `CHANGELOG.md` (see CHANGELOG for the version history)
+- [Changelog and VSIX downloads](https://github.com/Cynrath/agent-context-kit/releases/latest)
 
 ## Screenshots
 

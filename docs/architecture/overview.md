@@ -3,7 +3,8 @@
 ACKit is a single npm package (`@cynrath/agent-context-kit`) exposing:
 
 - a CLI (`ackit`) and
-- a read-only MCP server (official TypeScript SDK over stdio)
+- a local stdio MCP server with a read-only direct profile and an opt-in
+  managed profile backed by the optional Desktop approval broker
 
 built from one modular TypeScript (strict, ESM) source tree.
 
