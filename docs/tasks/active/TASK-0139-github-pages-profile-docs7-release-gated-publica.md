@@ -134,12 +134,12 @@ read-only verification or a supported refresh of the existing Docs7 and
 Context7 surfaces, and cleanup of this operation's merged branches. The
 previous PR #47 checks above are historical.
 
-- [ ] Pages: update the generator and current root metadata, regenerate
+- [x] Pages: update the generator and current root metadata, regenerate
   from verified stable source, add the Docs7 redirect, and verify
   idempotence, integrity, exact-head checks and public desktop/mobile routes.
-- [ ] Profile: update the actual release reference and verify public
+- [x] Profile: update the actual release reference and verify public
   rendering and canonical links.
-- [ ] Docs7 and Context7: verify final master production, the public
+- [x] Docs7 and Context7: verify final master production, the public
   docs and llms index and the existing library's refreshed content.
 - [ ] Record results and clean each merged task branch after checking
   the landed changes. Keep this task pending until TASK-0159 closes.
@@ -147,3 +147,25 @@ previous PR #47 checks above are historical.
 Risks: stale generated HTML, read-only admin access, and asynchronous site
 propagation. Preserve the existing layouts, assets and bridge content.
 Revert the scoped site/profile changes through canonical workflow if needed.
+
+## v0.6.1 execution evidence (2026-12-10)
+
+Pages PR #20 (Cynrath.github.io `docs/ackit-v061` → `main`) merged as
+`d787677` with exact-head docs-integrity PASS; branch deleted after
+tree-equivalence check; `site-bridge-docs-0-1-1` preserved. Generator is
+authoritative: 35 ACKit pages regenerated from stable source 0.6.1
+(`release-state.json.publishedStable` 0.6.1 on ACKit master `4747fd6`),
+Docs7 redirect at `agent-context-kit/docs/` with canonical link and
+sitemap exclusion, dynamic `data-version` brand, MCP 22-direct/46-managed
+copy, root install/JSON-LD/llms at 0.6.1, bridge 0.1.2 untouched.
+Local gates: `node --check`, `verify-site.mjs` PASS
+(35 ACKit v0.6.1 + 14 bridge pages), `git diff --check` clean after a
+minimal generator fix (stray indent on empty redirect line), sync
+idempotent, no stale 0.5.5/0.6.0 current-facing claims. Pages build
+`built` 2026-12-10T14:31:37Z (automatic, no manual dispatch). Live smoke
+all HTTP 200: `/agent-context-kit/docs/` redirect with Docs7 fallback,
+root and ACKit `llms.txt` at 0.6.1, MCP page with 22/46 + broker + tunnel
+copy. Profile remote `93b6f1b` already carries the v0.6.1 release link
+(verified, untouched). Docs7 production + `/llms.txt` live and current;
+Context7 library live (779 snippets, freshly refreshed). Status stays
+pending until TASK-0159 closes.

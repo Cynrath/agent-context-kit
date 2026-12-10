@@ -187,3 +187,38 @@ published (not draft) with `ackit-vscode-0.6.1.vsix`; tag v0.6.1 peels to
 `release-state.json.publishedStable` advanced 0.6.0 -> 0.6.1; parity PASS.
 Original release run 48548342965 remains FAILURE (retained); recovery is
 verified download/provenance/install evidence, not a rerun.
+
+### DSH merge + post-merge evidence (2026-12-10)
+
+PR #51 exact-head CI run 48562182652 (head
+`23493500a8e4e124fddb18b8b70e6c93a71bbf16`) concluded SUCCESS: both
+macOS verify jobs passed (node-22 3m27s, node-24 2m59s), all other
+jobs passed; one transient Windows node-22 desktop popup test failed
+(`native-single-popup`, unrelated to this change; contract tests passed
+in the same job) and passed on a single failed-job rerun. PR marked
+ready, squash-merged with head guard as merge commit
+`4747fd6589604317e9aa582a08f7f629f776202a` (tree identical to the tested
+head, `git diff` empty). Temporary branch `fix/v061-registry-byte-visibility`
+(local + remote) deleted after equivalence check; `feat/browser-companion-v0.3`
+preserved.
+
+Master CI run 48565199446 on the merge head: 11 jobs SUCCESS, docs-light
+skipped, Dogfood run 48565199458 SUCCESS — but `verify macos-latest /
+node-22` and `package-smoke macos-latest` were CANCELLED at
+2026-12-10T14:28:43Z before starting (empty steps, no logs, no failure
+signal) after ~15 min in queue; macOS node-24 verify passed on master.
+No rerun performed (standing instruction: the earlier cancelled-job rerun
+was already exercised; no new reruns). The identical tree is proven green
+on PR run 48562182652, but the "exact master CI passes" criterion is
+therefore not fully met — this task stays active pending a maintainer
+decision on those two never-started jobs.
+
+Pages PR #20 (Cynrath.github.io) merged as `d787677` (docs-integrity PASS
+9s, head-guarded squash); branch deleted; Pages build `built`
+2026-12-10T14:31:37Z; live smoke HTTP 200: `/agent-context-kit/docs/`
+redirect, root and ACKit `llms.txt` at 0.6.1, MCP page 22/46 copy.
+Profile remote already at `93b6f1b` (v0.6.1 link), untouched. Docs7
+production + `/llms.txt` live and current; Context7 library live
+(779 snippets, refreshed ~12 min before check). Local: CLI 0.6.1, global
+manifest 0.6.1, VS Code extension 0.6.1; Desktop not running, transport
+stopped (verified read-only, left unchanged).
