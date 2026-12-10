@@ -1,12 +1,12 @@
 ---
 id: "TASK-0157"
 title: "Managed delete Windows lock tests: deterministic fixture for runner PowerShell"
-status: active
+status: completed
 schemaVersion: 2
 dependencies:
   []
 createdAt: "2026-12-10"
-completedAt: null
+completedAt: 2026-12-10
 ---
 
 ## Purpose
@@ -94,3 +94,10 @@ implemented + verified locally (13/13 ×3, lint/format/typecheck clean).
 AC-003 pending the PR CI verdict on the pushed head; task stays active
 until then. No push yet in this round (protecting the in-flight rerun);
 pushes together with the rerun outcome handling.
+
+Round-02 (2026-12-10): CI verdict RECEIVED on run 48512860454
+(head 6846d64) — win-node22 SUCCESS and win-node24 SUCCESS (the earlier
+cancel-race failure did not repeat: flake confirmed, no product/test
+change needed; the pre-planned mock-show fix stays shelved).
+Marker-based engage detection green on both Windows legs; macOS legs
+green on the heartbeat fix in prior runs. AC-003 satisfied.
