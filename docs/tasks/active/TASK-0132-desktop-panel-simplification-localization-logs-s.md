@@ -1,7 +1,7 @@
 ---
 id: "TASK-0132"
 title: "Desktop panel simplification localization logs stabilization"
-status: pending
+status: active
 schemaVersion: 2
 dependencies:
   - "TASK-0122"
@@ -187,3 +187,5 @@ Connected local HEAD 5bdd81f matches the remote feature branch; four untracked a
 
 ### 2026-12-03 live connection corrective slice
 At 81b0fcb the user sees two saved workspaces but an empty root/CWD and disabled Connect. The panel ignores the validated startDir when a stored profile lacks a root. Correct the default to the existing validated startDir, keep explicit root choice and server-side path validation, and make Browse select only an already authorized containing root. No new authorization or automatic tunnel connection. Preserve existing preferences; move the test-state preference/DPAPI files into permanent same-user state only with explicit local migration and no overwrite of conflicting files. Add focused regressions; no retirement or live acceptance claim.
+
+### Round-09 (2026-12-10, branch feat/v0.6.0-finalization, task active): compact approval popup slice. renderApprovalHtml now renders Deny + primary side-by-side in an .actions-row (deny first, fail-closed order kept); remaining durations move behind a ⋯ menu (aria-haspopup=menu, aria-expanded, role=menu/menuitem, hidden by default). The ⋯ button carries no data-choice, so the generic decision handler cannot mistake it for a decision; Escape with the menu open closes the menu only (stopPropagation, no decision); menu item clicks post once and disable all buttons. Hotkey, CSP, inert JSON, textContent-only rendering, single-popup/single-chime and deny-on-close/timeout broker semantics unchanged. New catalog key 'Diğer seçenekler' in TR/EN/DE (all three locales, counts stay equal). Proof: webview-approval 23/23 (2 new menu tests + updated layout assertions, incl. no-postMessage-in-toggle check), locale green, webview-show 12/12, full desktop unit 49/49 on re-run (one transient parallel-load flake, green on repeat); lint/format:check/typecheck clean. Visual sign-off stays user-gated. (Popup template cross-cuts TASK-0141's approval UI; no status change there.)

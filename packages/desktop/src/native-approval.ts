@@ -78,6 +78,7 @@ const UI_KEYS = [
   "Ctrl + Alt + Enter: Bir kez izin ver",
   "Kısayol kullanılamıyor; düğmeleri kullanın.",
   "Kısayol için tuşları bırakın.",
+  "Diğer seçenekler",
 ] as const;
 
 export type ApprovalUi = ReturnType<typeof systemUi>;
