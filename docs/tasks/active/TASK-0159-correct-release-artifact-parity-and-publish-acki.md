@@ -91,3 +91,34 @@ pass in the focused rerun. The transient Windows updater fixture cleanup
 error passed on isolated rerun (8/8). The unchanged Windows hotkey
 test hit Win32 1409 (already registered); the existing desktop and
 transport were left running. Exact-head CI must still pass.
+
+### Partial publication and registry availability follow-up
+
+PR #50 passed 12 required checks (CI 48545349752, Dogfood 48545349757).
+Master CI 48546729490, Dogfood 48546729509 and Docs7 Production passed.
+The annotated v0.6.1 tag peels to 18108e8cbbfc628b6a8bb1dfdd7249be235f902d.
+Release 48548342965 passed the artifact and Marketplace gates and
+published npm via OIDC with provenance log 4331949152. npm tarball
+SHA-256 6cc8850528d204ce15623868a76b29d74e603c2d30ca4ab8898a677cf8de72e8,
+registry shasum f5557939b73ba4842150b0e70db399824d03750d.
+Audited VSIX SHA-256 8a94ca08c098ac562fdfe66d3750be2725bb2b035f51338ef4cff6ab19dcfdfe.
+
+The isolated npm registry install failed six times (exit 30). The
+published npm metadata and dist-tag showed 0.6.1 while the exact official
+tarball URL returned HTTP 404. The same fresh install reproduced E404
+locally. Attempt stderr was suppressed in the release job. Its npx
+and GitHub Release steps did not run. The run retained no artifact
+attachment. The tag and the published npm and Marketplace versions
+remain immutable. The committed stable pointer remains 0.6.0.
+
+Rendered npm README and Marketplace Overview and Changelog were verified
+at 0.6.1. The GIF loaded at 1100 x 360 on both providers. Context7 returned
+updated install and MCP content from the existing library.
+
+Follow-up scope: make the bounded registry gate wait for the audited
+tarball bytes as well as metadata and dist-tag. Report npm error codes
+when the fresh installation fails. Test metadata-before-tarball, bad
+bytes and permanent absence using the real workflow shell with network
+and sleeps stubbed. The change applies to later tags. It does not retry
+this publication or authorize a manual Release. Revert the follow-up
+commit to roll back the workflow change if needed.
