@@ -187,3 +187,31 @@ Decision change (history above verbatim, only this section added):
   vsce version and contract coverage; this release stays manual-gate.
 - `v0.5.3` stays immutable as the partial-release marker; the pending
   flip/site work moves to the 0.5.4 candidate.
+
+## Amendment 2026-12-10 — published Marketplace OIDC support
+
+The upstream premise changed: stable @vscode/vsce 4.1.0 exposes OIDC in CLI
+help and aligns token exchange with the Marketplace contract. The release
+pipeline already pins 4.1.1, now confirmed to expose `publish --oidc` and
+`--packagePath`. Primary references:
+
+- https://github.com/microsoft/vscode-vsce/releases/tag/v4.1.0
+- https://github.com/microsoft/vscode-vsce/releases/tag/v4.1.1
+- https://code.visualstudio.com/api/working-with-extensions/publishing-extension
+
+The maintainer has configured and explicitly authorized the Marketplace
+Trusted Publishing policy for this repository and release.yml. Starting with
+v0.6.0, supersede the September manual-only gate, not its safety ordering:
+
+1. Keep tag-only trigger, existing permissions and all pre-publication gates.
+2. Publish the exact audited VSIX with pinned 4.1.1 OIDC and verify its live
+   version BEFORE npm. Recheck SHA before and after publication. No PAT or
+   credential fallback. Reject existing target/newer versions; do not use
+   duplicate skipping as evidence of byte identity.
+3. Preserve npm OIDC/provenance, registry and isolated consumer checks,
+   post-npm read-only Marketplace verification and SHA-bound Release asset.
+4. An OIDC failure, duplicate target or visibility timeout stops npm. An
+   immutable partial release requires explicit forward repair, not tag moves
+   or republishing. Historical 0.5.3 and subsequent tags remain unchanged.
+
+The older decisions and failed-release history above are retained verbatim.
