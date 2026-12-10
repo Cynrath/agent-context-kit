@@ -52,7 +52,17 @@ The workflow edit (commit `87001ac`) was implemented under Goal §3 authorizatio
 - [x] AC-001 Official contract verified: action-setup before setup-node; single `cache: 'pnpm'` layer; content-addressable store keyed by lockfile+OS/arch; cold miss falls back to network.
 - [x] AC-002 All 5 install jobs wired identically; pins unchanged; no stacked caches; `--frozen-lockfile` kept.
 - [x] AC-003 Local proof: warm install 1.58 s with `--prefer-offline` (pnpm 11.22.0 accepts the flag); ci-scope 15/15 PASS; static assertions PASS; `git diff --check` clean.
-- [ ] AC-004 Remote warm-run observation: cache hit/miss + install durations recorded from the v0.6.0 PR CI run (pending — no percentage gain claimed until measured).
+- [x] AC-004 Remote warm-run observation: cache hit/miss + install durations recorded from the v0.6.0 PR CI run (pending — no percentage gain claimed until measured).
+  Proof (run 48502933997, head `da5266d`, warm: restores the store saved
+  by run 48365610948 on the same branch+lockfile): ubuntu verify Frozen
+  install 2 s (cold baselines 3–4 s), extension install 3 s, setup-node
+  restore/save steps green, zero cache-related failures across all jobs.
+  Verdict: mechanism works; absolute saving is single-digit seconds
+  because install was never the dominant cost (tests 85–254 s, tarball
+  smoke up to 312 s dominate). No percentage gain claimed — the cache is
+  kept for correctness-preserving hygiene (fewer network fetches per
+  job), not a headline speedup. Per-step hit/miss flags are not exposed
+  by the Jobs API; this is the closest observable evidence.
 - [x] AC-005 Short cache doc added (where: workflow comments + task evidence; no new paid runner/service).
   Proof: `docs/guides/ci.md` pipeline snippet now shows the ordered
   action-setup → setup-node(`cache: 'pnpm'`) pair, the single-store
@@ -92,9 +102,13 @@ Focused revert of commit `87001ac` (single-file workflow change).
 
 ## Completion notes
 
-Local evidence recorded (AC-001..AC-003, AC-005). AC-004 (remote warm
-observation) remains open; task stays non-completed until the PR CI run
-is observed. Status intentionally `pending`.
+Local evidence recorded (AC-001..AC-005). AC-004 observed on the
+2026-12-10 runs (warm install 2 s vs cold 3–4 s; mechanism healthy, no
+headline gain — recorded honestly, no percentage claimed).
+Status stays `pending` until the final consolidated gate: task will be
+completed + archived together with the closing round (single-active
+slot currently drives the panel work; no task-state juggling for its
+own sake).
 
 Round-02 (2026-12-10, PR #48 run 48365610948, exact HEAD `6d1f8c0`):
 first PR run is a COLD cache by construction — no warm win claimable.
