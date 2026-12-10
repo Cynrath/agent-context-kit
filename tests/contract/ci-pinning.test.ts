@@ -231,6 +231,30 @@ describe("release workflow hardening", () => {
       latest: "0.0.1",
       exit: 20,
     },
+    {
+      scenario: "tarball trails visible metadata",
+      visibleAfter: 1,
+      tarballAfter: 46,
+      shasum: "audited",
+      latest: "0.0.1",
+      exit: 0,
+    },
+    {
+      scenario: "visible metadata with missing tarball",
+      visibleAfter: 1,
+      tarballAfter: 999,
+      shasum: "audited",
+      latest: "0.0.1",
+      exit: 20,
+    },
+    {
+      scenario: "downloaded bytes differ",
+      visibleAfter: 1,
+      badBytes: true,
+      shasum: "audited",
+      latest: "0.0.1",
+      exit: 23,
+    },
     { scenario: "wrong shasum", visibleAfter: 1, shasum: "different", latest: "0.0.1", exit: 21 },
     { scenario: "wrong latest", visibleAfter: 1, shasum: "audited", latest: "0.0.0", exit: 22 },
   ])("runs the npm processing gate: $scenario", (fixture) => {
@@ -262,6 +286,23 @@ npm() {
     *) return 99 ;;
   esac
 }
+curl() {
+  local output=""
+  while [ "$#" -gt 0 ]; do
+    if [ "$1" = "--output" ]; then
+      output="$2"
+      break
+    fi
+    shift
+  done
+  if [ "$attempts" -lt "$MOCK_TARBALL_AFTER" ]; then
+    printf '404'
+  else
+    printf '%s' "$MOCK_BYTES" > "$output"
+    printf '200'
+  fi
+}
+TARBALL_SHA256=$(node -e 'process.stdout.write(require("crypto").createHash("sha256").update("audited bytes", "utf8").digest("hex"))')
 sleep() { :; }
 `;
     const result = spawnSync(bash, ["--noprofile", "--norc", "-c", `${stubs}\n${step.run}`], {
@@ -273,12 +314,32 @@ sleep() { :; }
         RELEASE_VERSION: "0.0.1",
         TARBALL_SHASUM: "audited",
         MOCK_VISIBLE_AFTER: String(fixture.visibleAfter),
+        MOCK_TARBALL_AFTER: String(fixture.tarballAfter ?? 1),
+        MOCK_BYTES: fixture.badBytes ? "wrong bytes" : "audited bytes",
         MOCK_SHASUM: fixture.shasum,
         MOCK_LATEST: fixture.latest,
       },
     });
     expect(result.error).toBeUndefined();
     expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(fixture.exit);
+  });
+
+  it("verifies registry tarball bytes with portable Node crypto (no GNU sha256sum --check)", () => {
+    const doc = parse(raw) as { jobs: { release: { steps: { name?: string; run?: string }[] } } };
+    const step = doc.jobs.release.steps.find((item) =>
+      item.name?.startsWith("Verify registry metadata, shasum, and dist-tag"),
+    );
+    if (!step?.run) throw new Error("Registry verification step missing");
+    const run = step.run;
+    expect(run).not.toContain("sha256sum --check");
+    expect(run).toContain('require("crypto")');
+    expect(run).toContain('createHash("sha256")');
+    expect(run).toContain("REGISTRY_ACTUAL_SHA");
+    expect(run).toContain('"' + "$" + '{REGISTRY_DOWNLOAD}"');
+    expect(run).toContain(
+      "::error::downloaded npm tarball SHA-256 differs from the audited artifact",
+    );
+    expect(run).toContain("exit 23");
   });
 
   it("keeps GitHub Release after every publish and final verification last (failed publish aborts first)", () => {

@@ -336,20 +336,38 @@ jobs:
         timeout-minutes: 35
         run: |
           set -euo pipefail
-          # npm scans uploads before making them installable; processing can
-          # exceed 15 minutes. Wait at most 30 minutes, then still fail closed.
-          # https://github.blog/changelog/2026-07-28-npm-publish-time-malware-scanning-and-dual-use-metadata/
+          # Version metadata can be visible before the published tarball.
+          REGISTRY_TARBALL="https://registry.npmjs.org/@cynrath/agent-context-kit/-/agent-context-kit-${RELEASE_VERSION}.tgz"
+          REGISTRY_DOWNLOAD="$(mktemp)"
+          trap 'rm -f "${REGISTRY_DOWNLOAD}"' EXIT
           seen=0
           for attempt in $(seq 1 90); do
             if npm view "@cynrath/agent-context-kit@${RELEASE_VERSION}" version > /dev/null 2>&1; then
-              seen=1
-              break
+              if HTTP_STATUS="$(curl --silent --show-error --connect-timeout 5 --max-time 15 \
+                --output "${REGISTRY_DOWNLOAD}" --write-out '%{http_code}' "${REGISTRY_TARBALL}")"; then
+                if [ "${HTTP_STATUS}" = "200" ]; then
+                  if ! REGISTRY_ACTUAL_SHA="$(node -e 'process.stdout.write(require("crypto").createHash("sha256").update(require("fs").readFileSync(process.argv[1])).digest("hex"))' "${REGISTRY_DOWNLOAD}")"; then
+                    echo "::error::downloaded npm tarball SHA-256 differs from the audited artifact"
+                    exit 23
+                  fi
+                  if [ "${REGISTRY_ACTUAL_SHA}" != "${TARBALL_SHA256}" ]; then
+                    echo "::error::downloaded npm tarball SHA-256 differs from the audited artifact"
+                    exit 23
+                  fi
+                  seen=1
+                  break
+                fi
+                echo "attempt ${attempt}/90: npm tarball HTTP ${HTTP_STATUS}"
+              else
+                echo "attempt ${attempt}/90: npm tarball request failed"
+              fi
+            else
+              echo "attempt ${attempt}/90: npm version metadata pending"
             fi
-            echo "attempt ${attempt}/90: npm package processing or propagation pending; waiting 20s"
-            sleep 20
+            if [ "${attempt}" -lt 90 ]; then sleep 20; fi
           done
           if [ "${seen}" -ne 1 ]; then
-            echo "::error::published version never became visible on the registry"
+            echo "::error::published version and audited tarball did not become available on the registry"
             exit 20
           fi
           REG_SHASUM="$(npm view "@cynrath/agent-context-kit@${RELEASE_VERSION}" dist.shasum --json | node -p "JSON.parse(require('fs').readFileSync(0,'utf8'))")"
@@ -362,6 +380,7 @@ jobs:
             echo "::error::dist-tag latest='${LATEST}' does not point at ${RELEASE_VERSION}"
             exit 22
           fi
+          echo "npm metadata and tarball bytes verified for ${RELEASE_VERSION}"
 
       - name: Fresh isolated registry consumer (cache-immune, no global mutation)
         run: |
@@ -372,15 +391,16 @@ jobs:
           trap 'rm -rf "${CONSUMER_TMP}" "${CACHE_TMP}"' EXIT
           echo "consumer=${CONSUMER_TMP} cache=${CACHE_TMP}"
           for attempt in $(seq 1 6); do
-            if npm install --prefix "${CONSUMER_TMP}" "@cynrath/agent-context-kit@${RELEASE_VERSION}" --no-package-lock --no-save > /dev/null 2>&1; then
+            if npm install --prefix "${CONSUMER_TMP}" "@cynrath/agent-context-kit@${RELEASE_VERSION}" --no-package-lock --no-save > "${CACHE_TMP}/install.log" 2>&1; then
               break
             fi
-            echo "fresh install attempt ${attempt}/6 failed; retrying after 10s"
-            sleep 10
+            echo "fresh install attempt ${attempt}/6 failed"
+            grep -E '^npm (error|ERR!) code [A-Z0-9_]+$' "${CACHE_TMP}/install.log" || true
             if [ "${attempt}" -eq 6 ]; then
               echo "::error::fresh consumer install failed"
               exit 30
             fi
+            sleep 10
           done
           INSTALLED_VER="$("${CONSUMER_TMP}/node_modules/.bin/ackit" --version)"
           if [ "${INSTALLED_VER}" != "${RELEASE_VERSION}" ]; then
