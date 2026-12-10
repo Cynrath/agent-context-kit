@@ -95,3 +95,12 @@ OIDC/provenance. It then verifies both registries and isolated npm and npx
 consumers before attaching the audited VSIX to the GitHub Release. No PAT or
 long-lived token is needed. A duplicate target or failed gate is a blocker,
 not permission to republish or move a tag. See ADR-0033's latest amendment.
+
+
+## Protected-branch documentation changes
+
+The current master ruleset requires the named platform matrix checks.
+DOCS_ONLY runs may therefore pass CI while remaining merge-blocked because
+the skipped matrix jobs do not expose the required expanded check names.
+Do not bypass required checks or treat missing checks as successful.
+Changes to the current CI guide require FULL validation.
