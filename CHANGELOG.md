@@ -16,6 +16,20 @@ This project follows Semantic Versioning.
   file-write grants never authorize deletion; deletion is irreversible and
   never grant-covered.
 
+### Fixed
+
+- Updater panel: the development-channel Apply button no longer carries
+  a UI-level hard-disable that contradicted the dispatch layer.
+  `stageDevelopmentCandidate` re-verification (fresh exact SHA + exact-SHA
+  CI gate, refuse on any NO-GO) is the single authority; the status line
+  still explains the development requirement. No force-enable path.
+- Approval popup: Deny + primary action side by side with remaining
+  durations behind an explicit `⋯` menu (same broker contract, Escape
+  closes the menu without deciding).
+- Panel density: capped content width, tightened spacing scale, theme-var
+  discipline for accent/status colors (dark/system themes stay
+  consistent).
+
 ### Changed
 - Desktop approval UI is now the cross-platform WebView window by default
   (Windows/Linux/macOS, Node.js 24+ with a visible session); it stays

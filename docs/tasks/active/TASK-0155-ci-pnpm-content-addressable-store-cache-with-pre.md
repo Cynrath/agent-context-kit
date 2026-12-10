@@ -107,6 +107,19 @@ API; no superseding run) → conclusion `failure`. One `gh run rerun
 --failed` issued (no code change, no new push, no loop); warm-cache
 observation still pending on a future cold→warm pair.
 
+Round-03 (2026-12-10, local Windows, same machine/config): phased
+`smoke:package` with temporary additive timers (reverted afterwards,
+tree clean): pack 23.4 s (isolated export + clean/build/schema/vendor),
+npm-install #1 14.2 s, task-state cycle 39.6 s, corrupt-entry cycle
+24.2 s; full local run 101–128 s vs CI Windows 312 s vs CI macOS 21 s
+tarball step. Offline-strategy experiment on the kept 0.6.0 tarball:
+`--offline` 13.0 s vs `--prefer-offline` 11.2 s — extraction/IO-bound,
+not download-bound. Verdict: no flag change (noise-level delta, would be
+churn without proof); the 3 installs + isolated rebuild are
+contract-required (task-state persistence, corrupt-entry recovery,
+lifecycle isolation) and stay. Windows CI gap is runner IO/AV, not
+script semantics; no local paid-runner or AV-exception action taken.
+
 Round-03 (2026-12-10): PR #48 CI run 48365610948 completed SUCCESS after
 one `rerun --failed` (macOS jobs had queued 15 min with zero steps then
 cancelled; rerun green, no code change). Exact-head 6d1f8c0 matrix:
