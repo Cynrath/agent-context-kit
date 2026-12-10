@@ -1,12 +1,12 @@
 ---
 id: "TASK-0155"
 title: "CI pnpm content-addressable store cache with prefer-offline"
-status: pending
+status: completed
 schemaVersion: 2
 dependencies:
   - "TASK-0136"
 createdAt: "2026-12-09"
-completedAt: null
+completedAt: 2026-12-10
 ---
 
 ## Purpose
