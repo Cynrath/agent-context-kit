@@ -1,7 +1,7 @@
 ---
 id: "TASK-0133"
 title: "ACKit updater production dependency materialization and real boot rollback acceptance"
-status: active
+status: blocked
 schemaVersion: 2
 dependencies:
   - "TASK-0130"
@@ -167,9 +167,11 @@ verified candidate or staged slot (no force-enable). Proof:
 `tests/unit/desktop/product-apply-guard.test.ts` 2/2 (vm-harness drives
 the real `syncProductControls`; mutation-checked against the old line),
 `product-update-panel` 9/9, `product-update-controller` 7/7 green;
-`lint`/`format:check` clean. Task stays active: AC-002–AC-004 live-boot
-evidence + final consolidated gate + user acceptance remain per scope
-(the 0133 detached-boot tests are evaluated, not re-run, per mandate).
+`lint`/`format:check` clean. Status active → blocked after this round:
+guard code done and verified; AC-002–AC-004 live-boot evidence + final
+consolidated gate + user acceptance remain per scope (the 0133
+detached-boot tests are evaluated, not re-run, per mandate). Frees the
+single-active slot for the panel redesign vehicle.
 
 Round-07 (2026-12-02, HEAD 82b1a52 + working tree; status stays pending until AC-002–AC-005 close):
 
