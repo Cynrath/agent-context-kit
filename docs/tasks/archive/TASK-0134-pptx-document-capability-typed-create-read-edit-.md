@@ -1,11 +1,11 @@
 ---
 id: "TASK-0134"
 title: "PPTX document capability - typed create read edit with approval"
-status: active
+status: completed
 schemaVersion: 2
 dependencies: []
 createdAt: "2026-12-02"
-completedAt: null
+completedAt: 2026-12-10
 ---
 
 ## Purpose
