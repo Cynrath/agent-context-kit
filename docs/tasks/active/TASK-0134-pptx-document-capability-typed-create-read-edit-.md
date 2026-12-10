@@ -1,7 +1,7 @@
 ---
 id: "TASK-0134"
 title: "PPTX document capability - typed create read edit with approval"
-status: pending
+status: active
 schemaVersion: 2
 dependencies: []
 createdAt: "2026-12-02"
@@ -113,6 +113,9 @@ Focused `git revert` of TASK-0134 commits (newest-first); no user state is
 migrated.
 
 ## Completion notes
+
+Round-12 (2026-12-10, branch feat/v0.6.0-finalization, task active): CI-macOS red root-caused, not product code. documents.test.ts (and sibling fake-broker suites) failed on macOS runners with APPROVAL_DENIED: the test startAutoApprover never refreshes the `active` liveness marker while the production resident broker heartbeats it every 5 s (`lifecycle.ts`); any single test whose gated work spans the 12 s `active()` window fails closed on slow runners. Fix is test-fidelity-only (no product, gate, timeout, or threshold change): the fake now `utimes` the marker every 5 s until stopped, mirroring production. Regression test added (fake timers, no real wait; mutation-checked: fails without the heartbeat). Applied identically to managed-delete/documents/fileops/process suites (same copied harness; delete suite's 30 s engage loops were the most exposed). Proof: 5 files, 37/37 green locally; lint/format clean (single pre-existing warning elsewhere). CI macOS verdict pending on push.
+
 
 Planned 2026-12-02 before implementation (task-first).
 

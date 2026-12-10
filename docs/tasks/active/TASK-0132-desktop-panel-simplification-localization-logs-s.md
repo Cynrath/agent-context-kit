@@ -1,7 +1,7 @@
 ---
 id: "TASK-0132"
 title: "Desktop panel simplification localization logs stabilization"
-status: active
+status: pending
 schemaVersion: 2
 dependencies:
   - "TASK-0122"
