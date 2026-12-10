@@ -55,7 +55,7 @@ body {
   margin: 0;
   min-height: 100vh;
   display: grid;
-  grid-template-columns: 224px minmax(0, 1fr);
+  grid-template-columns: 208px minmax(0, 1fr);
   font:
     14px / 1.45 "Segoe UI",
     system-ui,
@@ -67,7 +67,7 @@ body {
 .sidebar {
   background: var(--sidebar);
   border-right: 1px solid var(--line);
-  padding: 20px 14px;
+  padding: 16px 12px;
   position: sticky;
   top: 0;
   height: 100vh;
@@ -77,23 +77,23 @@ body {
 .brand {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin: 0 6px 26px;
+  gap: 10px;
+  margin: 0 6px 20px;
 }
 .mark {
   display: grid;
   place-items: center;
-  background: #17685e;
+  background: var(--accent);
   color: white;
   font-weight: 750;
-  font-size: 22px;
-  border-radius: 12px;
-  width: 42px;
-  height: 42px;
+  font-size: 20px;
+  border-radius: 10px;
+  width: 38px;
+  height: 38px;
 }
 .brand strong {
   display: block;
-  font-size: 20px;
+  font-size: 18px;
   line-height: 1.2;
   letter-spacing: -0.7px;
 }
@@ -163,13 +163,13 @@ button:disabled {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #27925e;
+  background: var(--success);
   margin-right: 5px;
 }
 main {
   width: 100%;
-  max-width: 1500px;
-  padding: 24px clamp(18px, 3vw, 40px) 40px;
+  max-width: 1120px;
+  padding: 20px clamp(16px, 2.5vw, 32px) 32px;
   margin: 0 auto;
   min-width: 0;
 }
@@ -178,7 +178,7 @@ main {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 20px;
+  margin-bottom: 16px;
 }
 .eyebrow {
   font-size: 10px;
@@ -188,8 +188,8 @@ main {
 }
 h1 {
   margin: 4px 0 0;
-  font-size: clamp(24px, 2vw, 29px);
-  letter-spacing: -0.9px;
+  font-size: clamp(20px, 1.8vw, 24px);
+  letter-spacing: -0.7px;
   line-height: 1.2;
 }
 h2 {
@@ -204,8 +204,8 @@ p {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  gap: 14px;
-  margin-bottom: 16px;
+  gap: 12px;
+  margin-bottom: 12px;
 }
 .card-head h2 {
   margin: 0;
@@ -225,21 +225,21 @@ p {
   box-shadow: var(--shadow);
 }
 .card {
-  padding: 18px;
-  margin-bottom: 16px;
+  padding: 16px;
+  margin-bottom: 14px;
 }
 .metrics {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-  margin-bottom: 16px;
+  gap: 10px;
+  margin-bottom: 14px;
 }
 .metric {
-  padding: 18px 20px;
+  padding: 14px 16px;
   min-height: 96px;
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
 }
 .metric span,
 .metric small {
@@ -255,10 +255,10 @@ p {
   gap: 8px;
   align-items: center;
   flex-wrap: wrap;
-  margin-top: 15px;
+  margin-top: 12px;
 }
 .primary {
-  background: #17685e;
+  background: var(--accent);
   color: #fff;
 }
 .positive {
@@ -286,7 +286,7 @@ p {
 .form-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 15px;
+  gap: 12px;
   align-items: end;
 }
 label:not(.check) {
