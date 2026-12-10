@@ -1,6 +1,6 @@
 # Demo: GitHub Action
 
-Official `Cynrath/agent-context-kit@v0.6.0`
+Choose a commit SHA for a [published ACKit release](https://github.com/Cynrath/agent-context-kit/releases/latest) and replace `RELEASE_COMMIT_SHA` before using this example.
 
 ```yaml
 permissions:
@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
-      - uses: Cynrath/agent-context-kit@v0.6.0
+      - uses: Cynrath/agent-context-kit@RELEASE_COMMIT_SHA
         with:
           command: scan
           args: "--json"

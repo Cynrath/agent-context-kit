@@ -70,3 +70,24 @@ Before tagging, revert the scoped corrective commit if verification fails. After
 ## Completion notes
 
 Baseline: PR #50 is open at 9bd834f, master and the v0.6.0 tag resolve to d1d3a8b, and npm latest is 0.6.0. Release run 48532333082 succeeded with a passing isolated install and six failed secondary npx attempts. A clean Windows temp cwd and dedicated npm cache returned 0.6.0 using public npx.
+
+The rendered v0.6.0 npm README contained current-facing 0.5.5
+examples. Marketplace Overview already displayed 0.6.0, distinguishing
+that snapshot from the npm copy. Windows and Linux with npm 11.21.3
+returned 0.6.0 in fresh consumer directories; Windows explicit npm exec
+also passed. The hosted runner's prior failure was not reproduced
+locally. Release npx now runs in a clean cwd with a separate cache and
+fails the release workflow on a wrong or missing version.
+
+The candidate adds digest-bound distribution checks and negative tests
+for stale install, Action, VSIX and changelog claims. The README keeps
+download, stars, CI, release and license badges with a 21-frame GIF and
+current runnable examples. The local VSIX passed the package audit and
+eight extension unit tests.
+
+Local full run: 1481 passed, 4 skipped, 5 failed. Three documentation
+assertions were reconciled with the version-neutral contract and now
+pass in the focused rerun. The transient Windows updater fixture cleanup
+error passed on isolated rerun (8/8). The unchanged Windows hotkey
+test hit Win32 1409 (already registered); the existing desktop and
+transport were left running. Exact-head CI must still pass.

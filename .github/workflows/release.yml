@@ -220,17 +220,19 @@ jobs:
           fi
           echo "VSIX preflight PASS ackit-vscode-${RELEASE_VERSION}.vsix SHA-256 ${VSIX_SHA256}"
 
-      - name: Pack tarball and record shasum
+      - name: Pack and audit the release tarball
         run: |
           set -euo pipefail
           mkdir -p /tmp/release-pack
           pnpm pack --pack-destination /tmp/release-pack >/dev/null
-          TARBALL_PATH="$(ls -t /tmp/release-pack/*.tgz | head -n1)"
+          TARBALL_PATH="/tmp/release-pack/cynrath-agent-context-kit-${RELEASE_VERSION}.tgz"
+          node scripts/check-npm-artifact.mjs "${TARBALL_PATH}"
           echo "TARBALL_PATH=${TARBALL_PATH}" >> "${GITHUB_ENV}"
           echo "TARBALL_SHASUM=$(sha1sum "${TARBALL_PATH}" | cut -d' ' -f1)" >> "${GITHUB_ENV}"
+          echo "TARBALL_SHA256=$(sha256sum "${TARBALL_PATH}" | cut -d' ' -f1)" >> "${GITHUB_ENV}"
 
       - name: Real-tarball isolated consumer smoke
-        run: pnpm run smoke:package
+        run: pnpm run smoke:package "${TARBALL_PATH}"
 
       - name: Confirm exact version is absent from the npm registry
         run: |
@@ -253,7 +255,7 @@ jobs:
           exit 11
 
       - name: Marketplace OIDC publish gate (fail-closed, BEFORE npm publish)
-        timeout-minutes: 15
+        timeout-minutes: 35
         run: |
           set -euo pipefail
           if [ -n "${VSCE_PAT:-}" ]; then
@@ -303,11 +305,12 @@ jobs:
             echo "::error::VSIX SHA changed during Marketplace publication"
             exit 65
           fi
-          for attempt in $(seq 1 30); do
+          for attempt in $(seq 1 75); do
             if npx --yes @vscode/vsce@4.1.1 show Cynrath.ackit-vscode --json > "${MKT_TMP}/live.json"; then
               if node -e '
                 const m = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
                 const pub = m.publisher?.publisherName ?? m.publisherName ?? "";
+                console.log(JSON.stringify({ publisher: pub, extension: m.extensionName, version: m.versions?.[0]?.version }));
                 if ((pub && pub !== "Cynrath") || (m.extensionName && m.extensionName !== "ackit-vscode")) process.exit(1);
                 if (m.versions?.[0]?.version !== process.env.RELEASE_VERSION) process.exit(1);
               ' "${MKT_TMP}/live.json"; then
@@ -315,11 +318,16 @@ jobs:
                 exit 0
               fi
             fi
-            echo "Marketplace propagation attempt ${attempt}/30"
-            if [ "${attempt}" -lt 30 ]; then sleep 20; fi
+            echo "Marketplace propagation attempt ${attempt}/75"
+            if [ "${attempt}" -lt 75 ]; then sleep 20; fi
           done
           echo "::error::Marketplace target not verified; npm publication blocked"
           exit 66
+
+      - name: Verify audited tarball digest before npm publication
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' "${TARBALL_SHA256}" "${TARBALL_PATH}" | sha256sum --check
 
       - name: Publish to npm via OIDC Trusted Publishing
         run: npm publish "${TARBALL_PATH}" --access public --provenance
@@ -386,19 +394,16 @@ jobs:
           fi
           echo "fresh isolated consumer PASS -- version ${INSTALLED_VER}"
 
-      - name: Secondary npx consumer smoke (best-effort, after fresh isolated success)
+      - name: Required npx consumer smoke in a clean working directory
         run: |
           set -euo pipefail
-          for attempt in $(seq 1 6); do
-            if npx --yes "@cynrath/agent-context-kit@${RELEASE_VERSION}" --version | grep -qx "${RELEASE_VERSION}"; then
-              echo "npx consumer smoke passed"
-              exit 0
-            fi
-            echo "npx attempt ${attempt}/6 failed; retrying after 10s"
-            sleep 10
-          done
-          echo "::warning::npx smoke failed but fresh isolated consumer already passed; continuing"
-          # do not fail the release — fresh consumer is the hard gate; npx cache may be stale
+          NPX_TMP="$(mktemp -d)"
+          trap 'rm -rf "${NPX_TMP}"' EXIT
+          mkdir "${NPX_TMP}/consumer"
+          export npm_config_cache="${NPX_TMP}/cache"
+          cd "${NPX_TMP}/consumer"
+          npx --yes "@cynrath/agent-context-kit@${RELEASE_VERSION}" --version | grep -qx "${RELEASE_VERSION}"
+          echo "npx consumer smoke PASS — version ${RELEASE_VERSION}"
 
       - name: Verify Marketplace still live after npm (read-only, no publish)
         run: |

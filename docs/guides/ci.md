@@ -88,8 +88,10 @@ so validation never runs one branch's source against another branch's stale
 Only an explicitly authorized annotated version tag triggers `release.yml`.
 The maintainer configures Marketplace Trusted Publishing for the repository
 and workflow once; npm Trusted Publishing is configured separately. The
-workflow audits the exact VSIX, uses pinned `@vscode/vsce@4.1.1 publish --oidc`,
-verifies Marketplace live before npm OIDC/provenance, then verifies both
-registries and attaches the audited VSIX to the GitHub Release. No PAT or
+workflow audits the exact VSIX and npm tarball, checks their documentation
+against the candidate version, and runs a fresh tarball consumer. It uses
+pinned `@vscode/vsce@4.1.1 publish --oidc` and verifies Marketplace before npm
+OIDC/provenance. It then verifies both registries and isolated npm and npx
+consumers before attaching the audited VSIX to the GitHub Release. No PAT or
 long-lived token is needed. A duplicate target or failed gate is a blocker,
 not permission to republish or move a tag. See ADR-0033's latest amendment.

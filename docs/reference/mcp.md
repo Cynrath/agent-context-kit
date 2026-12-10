@@ -128,24 +128,20 @@ for the source-capability map and deliberate differences.
 
 ### Desktop broker and approvals
 
-The managed profile authorizes through the optional ACKit Desktop broker
-(`packages/desktop`), never through a test decision-writer. Install it from
-local packed tarballs into an isolated directory (no workspace symlinks, no
-source-tree paths), then launch with disposable state (Node.js 22+; the
-approval window additionally needs Node.js 24+ and a visible desktop
+The managed profile authorizes through the optional ACKit Desktop broker.
+The official npm CLI bundles the broker. Launch it from the installed CLI
+(Node.js 22+; the approval window needs Node.js 24+ and a visible desktop
 session):
 
 ```powershell
-pnpm install --offline ./cynrath-ackit-local-tools-0.6.0.tgz ./cynrath-ackit-desktop-0.6.0.tgz
-$env:ACKIT_DESKTOP_STATE_DIR = "<disposable-state-dir>"
-node node_modules/@cynrath/ackit-desktop/dist/cli.js launch --no-tray
+ackit desktop launch
+ackit desktop status
 ```
 
 Point the managed MCP server at the live broker directory and enable the
 profile (`ACKIT_LOCAL_APPROVAL_DIR=<broker-dir>`,
 `ACKIT_LOCAL_ENABLE_MANAGED=1` plus `ACKIT_LOCAL_ENABLE_WRITE=1` /
-`ACKIT_LOCAL_ENABLE_SEARCH=1` as needed). `node
-node_modules/@cynrath/ackit-desktop/dist/cli.js status` reports broker
+`ACKIT_LOCAL_ENABLE_SEARCH=1` as needed). `ackit desktop status` reports broker
 liveness and pending approvals; `stop` ends the resident producer, sweeps
 owned requests and removes only the owned session file. Local preparation
 commands (`prepare`/`update`/`rollback`) were retired with the C# helpers;

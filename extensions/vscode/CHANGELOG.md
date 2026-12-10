@@ -1,5 +1,9 @@
 # Changelog — VS Code Extension
 
+## [0.6.1]
+
+- Refreshed the Marketplace Overview, aligned its version with the packaged extension and expanded the VSIX release checks.
+
 ## [0.6.0]
 
 - Version coupling: root == extension == 0.6.0 (ADR-0023). No extension UI

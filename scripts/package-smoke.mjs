@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Packs the project and installs the tarball into a temp dir, then smokes the
 // installed CLI: --version / --help / config check / doctor / scan on a fixture.
-// Usage: pnpm run smoke:package (build/pack run in a private source export).
+// Usage: pnpm run smoke:package [tarball] (defaults to a private source export).
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -28,6 +28,7 @@ if (
   !path.basename(work).startsWith("ackit-pkg-smoke-")
 )
   throw new Error("Unsafe package-smoke cleanup boundary");
+process.once("exit", () => rmSync(work, { recursive: true, force: true }));
 
 function run(cmd, args, opts = {}) {
   const res = spawnSync(cmd, args, { encoding: "utf8", windowsHide: true, shell: false, ...opts });
@@ -42,9 +43,15 @@ function run(cmd, args, opts = {}) {
 }
 
 // 1) Preserve lifecycle coverage without mutating sibling tests' dist/schemas.
-const tarball = packIsolatedProject(repoRoot, work);
+const tarball = process.argv[2]
+  ? path.resolve(process.argv[2])
+  : packIsolatedProject(repoRoot, work);
 const tarballName = path.basename(tarball);
 if (!existsSync(tarball)) throw new Error(`tarball not found: ${tarball}`);
+if (!process.argv[2]) {
+  const audit = fileURLToPath(new URL("./check-npm-artifact.mjs", import.meta.url));
+  console.log(run(process.execPath, [audit, tarball]).stdout.trim());
+}
 
 // 2) Install into an isolated consumer project.
 const consumer = path.join(work, "consumer");
@@ -55,6 +62,20 @@ writeFileSync(
 );
 // Exact argv via the verified npm CLI (no shell:true, no DEP0190).
 const npm = resolveNpmInvocation();
+const oneShot = path.join(work, "one-shot");
+mkdirSync(oneShot);
+const npxVersion = run(
+  npm.command,
+  [...npm.prefixArgs, "exec", "--yes", `--package=${tarball}`, "--", "ackit", "--version"],
+  {
+    cwd: oneShot,
+    env: { ...process.env, npm_config_cache: path.join(work, "one-shot-cache") },
+    timeout: 300_000,
+  },
+).stdout.trim();
+if (npxVersion !== pkg.version) throw new Error(`npm exec tarball version mismatch: ${npxVersion}`);
+console.log(`npm exec tarball PASS — ${npxVersion}`);
+
 run(npm.command, [...npm.prefixArgs, "install", "--no-audit", "--no-fund", tarball], {
   cwd: consumer,
   timeout: 300_000,
@@ -733,5 +754,4 @@ const recovered = ackit(["--version"]).trim();
 if (recovered !== pkg.version) throw new Error("reinstall did not recover the entry point");
 
 console.log(`package smoke OK — ${tarballName} (v${pkg.version})`);
-rmSync(work, { recursive: true, force: true });
 rmSync(docScratch, { recursive: true, force: true });

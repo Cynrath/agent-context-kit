@@ -37,7 +37,12 @@ Exit codes: see `docs/reference/exit-codes.md`.
 | `ackit workspaces` | detect monorepo layout |
 | `ackit hooks install\|uninstall\|status` | managed pre-commit block (scan + active-task drift gate) |
 | `ackit report serve <file> [--host] [--port] [--allow-nonlocal]` | loopback report UI |
-| `ackit mcp serve` | MCP server over stdio (official SDK; read-only tools) |
+| `ackit mcp serve` | Local stdio MCP with a read-only direct profile and an opt-in managed profile. See [MCP](mcp.md). |
+| `ackit mcp setup --help` | Preview, apply, inspect or remove supported client registrations. |
+| `ackit desktop launch\|status\|stop` | Run or inspect the optional local approval broker. |
+| `ackit update status\|check\|apply\|rollback` | Inspect local state, explicitly query available updates, stage a verified candidate or restore the previous managed slot. Use `ackit update --help` for channels, import and first-time setup. |
+| `ackit readiness\|diagnostics` | Explain the repository readiness score or inspect local configuration, instruction, cache and task health. |
+| `ackit dashboard --port 0 --open` | Start the local dashboard on an available loopback port and open it in the browser. |
 
 ## task lifecycle guard
 

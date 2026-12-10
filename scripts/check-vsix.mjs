@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { inflateRawSync } from "node:zlib";
+import { checkArtifactDocs } from "./check-version-parity.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const file = process.argv[2];
@@ -117,8 +118,8 @@ if (
   throw new Error("VSIX README version mismatch");
 for (const marker of ["ackit.status.v1", "verification freshness", "checkpoint freshness"])
   if (!readme.toLowerCase().includes(marker)) throw new Error(`VSIX README missing ${marker}`);
-if (/^## \[([^\]]+)\]/m.exec(content("extension/changelog.md"))?.[1] !== source.version)
-  throw new Error("VSIX CHANGELOG version mismatch");
+const docFailures = checkArtifactDocs(readme, content("extension/changelog.md"), source.version);
+if (docFailures.length) throw new Error(`VSIX documentation mismatch: ${docFailures.join("\n")}`);
 content("extension/dist/extension.js");
 for (const profile of ["codex", "claude", "copilot", "gemini", "generic"])
   content(`extension/dist/templates/profiles/${profile}.yml`);

@@ -1,6 +1,6 @@
-# ACKit feature reference (v0.5.5)
+# ACKit feature reference
 
-This index covers the documented, implemented ACKit surfaces. The [CLI reference](../reference/cli.md), [SDK reference](../reference/sdk.md), [MCP reference](../reference/mcp.md) and [README](../../README.md) are authoritative for exact contracts. This index does not claim features beyond the current published code.
+This index covers the implemented ACKit surfaces. Find the exact contracts in the [CLI reference](../reference/cli.md), [SDK reference](../reference/sdk.md) and [MCP reference](../reference/mcp.md).
 
 ## Repository onboarding and agent context
 
@@ -42,6 +42,8 @@ This index covers the documented, implemented ACKit surfaces. The [CLI reference
 | --- | --- | --- |
 | Stable TypeScript public SDK | `@cynrath/agent-context-kit` | [SDK](../reference/sdk.md) |
 | Read-only MCP server via stdio (22 direct tools) plus opt-in managed profile (46 total with broker, plus tunnel-only legacy aliases) | `ackit mcp serve` | [MCP](../reference/mcp.md), [agent integration](agent-integration.md) |
+| Desktop approval broker and optional connected sessions | `ackit desktop launch`, `ackit mcp setup` | [MCP setup and approvals](../reference/mcp.md) |
+| User-controlled product update channels | `ackit update status`, `ackit update --help` | [CLI](../reference/cli.md) |
 | GitHub Action and CI automation | `Cynrath/agent-context-kit` Action | [CI](ci.md), [README](../../README.md) |
 | VS Code extension, diagnostics and task/status views | `Cynrath.ackit-vscode` | [README](../../README.md), [architecture](../architecture/overview.md) |
 | Local watch, report UI, dashboard and diagnostics | `ackit scan --watch`, `ackit dashboard`, `ackit diagnostics` | [CLI](../reference/cli.md), [architecture](../architecture/overview.md) |
