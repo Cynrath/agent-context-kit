@@ -369,36 +369,33 @@ describe("typed deletion tools (isolated, fictional)", () => {
     const { spawn } = await import("node:child_process");
     const target = path.join(repo, "locked.txt");
     await writeFile(target, "held content\n");
-    const psPath = target.replace(/'/g, "''");
+    // Marker-file engage detection: the holder writes ready.txt after
+    // opening the exclusive handle; the test polls for that file with
+    // plain stat (no per-iteration process spawn, which amplifies runner
+    // slowness into engage timeouts).
+    const readyFile = path.join(repo, "holder-ready.txt");
+    const psTarget = target.replace(/'/g, "''");
+    const psReady = readyFile.replace(/'/g, "''");
     const holder = spawn(
       "powershell.exe",
       [
         "-NoProfile",
         "-NonInteractive",
         "-Command",
-        `$s=[IO.File]::Open('${psPath}','Open','Read','None'); Start-Sleep -Seconds 60; $s.Close()`,
+        `$s=[IO.File]::Open('${psTarget}','Open','Read','None'); Set-Content -NoNewline -Path '${psReady}' -Value 'ready'; Start-Sleep -Seconds 300; $s.Close()`,
       ],
       { windowsHide: true, stdio: "ignore" },
     );
     const holderDone = new Promise<void>((resolve) => holder.on("exit", () => resolve()));
     try {
-      // Wait until the exclusive hold is established (probe with our own
-      // no-share open; success means the holder is not ready yet).
-      const probeStart = Date.now();
+      const engageStart = Date.now();
       for (;;) {
-        const probe = spawn(
-          "powershell.exe",
-          [
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            `try { $p=[IO.File]::Open('${psPath}','Open','Read','None'); $p.Close(); exit 0 } catch { exit 1 }`,
-          ],
-          { windowsHide: true, stdio: "ignore" },
-        );
-        const code: number = await new Promise((resolve) => probe.on("exit", resolve));
-        if (code !== 0) break;
-        if (Date.now() - probeStart > 30000) throw new Error("exclusive holder never engaged");
+        const ready = await stat(readyFile).catch(() => null);
+        if (ready?.isFile()) break;
+        if (holder.exitCode !== null) {
+          throw new Error(`holder exited early with code ${holder.exitCode}`);
+        }
+        if (Date.now() - engageStart > 60000) throw new Error("exclusive holder never engaged");
         await new Promise((r) => setTimeout(r, 200));
       }
       const { client } = await connected();
@@ -430,34 +427,32 @@ describe("typed deletion tools (isolated, fictional)", () => {
     await writeFile(path.join(repo, "part", "ok.txt"), "ok\n");
     const locked = path.join(repo, "part", "sub", "busy.txt");
     await writeFile(locked, "busy\n");
-    const psPath = locked.replace(/'/g, "''");
+    // Share-lock holder with marker-file engage detection: the holder
+    // writes ready.txt after opening the exclusive handle, and the test
+    // polls for that file with plain stat (no per-iteration process
+    // spawn). Spawning a probe powershell per 200 ms amplifies runner
+    // slowness into engage timeouts; a marker file cannot.
+    const readyFile = path.join(repo, "part", "sub", "holder-ready.txt");
     const holder = spawn(
       "powershell.exe",
       [
         "-NoProfile",
         "-NonInteractive",
         "-Command",
-        `$s=[IO.File]::Open('${psPath}','Open','Read','None'); Start-Sleep -Seconds 60; $s.Close()`,
+        `$s=[IO.File]::Open('${locked.replace(/'/g, "''")}','Open','Read','None'); Set-Content -NoNewline -Path '${readyFile.replace(/'/g, "''")}' -Value 'ready'; Start-Sleep -Seconds 300; $s.Close()`,
       ],
       { windowsHide: true, stdio: "ignore" },
     );
     const holderDone = new Promise<void>((resolve) => holder.on("exit", () => resolve()));
     try {
-      const probeStart = Date.now();
+      const engageStart = Date.now();
       for (;;) {
-        const probe = spawn(
-          "powershell.exe",
-          [
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            `try { $p=[IO.File]::Open('${psPath}','Open','Read','None'); $p.Close(); exit 0 } catch { exit 1 }`,
-          ],
-          { windowsHide: true, stdio: "ignore" },
-        );
-        const code: number = await new Promise((resolve) => probe.on("exit", resolve));
-        if (code !== 0) break;
-        if (Date.now() - probeStart > 30000) throw new Error("exclusive holder never engaged");
+        const ready = await stat(readyFile).catch(() => null);
+        if (ready?.isFile()) break;
+        if (holder.exitCode !== null) {
+          throw new Error(`holder exited early with code ${holder.exitCode}`);
+        }
+        if (Date.now() - engageStart > 60000) throw new Error("exclusive holder never engaged");
         await new Promise((r) => setTimeout(r, 200));
       }
       const { client } = await connected();
