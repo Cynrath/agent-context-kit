@@ -106,3 +106,14 @@ queued 15 min with zero steps then cancelled (cause undetermined from
 API; no superseding run) → conclusion `failure`. One `gh run rerun
 --failed` issued (no code change, no new push, no loop); warm-cache
 observation still pending on a future cold→warm pair.
+
+Round-03 (2026-12-10): PR #48 CI run 48365610948 completed SUCCESS after
+one `rerun --failed` (macOS jobs had queued 15 min with zero steps then
+cancelled; rerun green, no code change). Exact-head 6d1f8c0 matrix:
+verify mac×2 + ubuntu×2 + win×2, package-smoke ×3, extension, self-scan,
+Docs7 Preview — all green. Fresh step data: macOS verify/node22 install
+7 s, tests 136 s (total 2m55s); macOS smoke install 4 s + build 1 s +
+tarball smoke 21 s (total 38 s) vs Windows smoke tarball step 312 s —
+the Windows tarball-smoke gap is real and Windows-specific (feeds §C
+task). Cache hit/miss still not API-observable; warm-win claim remains
+pending by rule.
