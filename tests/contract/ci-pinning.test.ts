@@ -302,7 +302,7 @@ curl() {
     printf '200'
   fi
 }
-TARBALL_SHA256=$(printf 'audited bytes' | sha256sum | cut -d' ' -f1)
+TARBALL_SHA256=$(node -e 'process.stdout.write(require("crypto").createHash("sha256").update("audited bytes", "utf8").digest("hex"))')
 sleep() { :; }
 `;
     const result = spawnSync(bash, ["--noprofile", "--norc", "-c", `${stubs}\n${step.run}`], {
@@ -322,6 +322,24 @@ sleep() { :; }
     });
     expect(result.error).toBeUndefined();
     expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(fixture.exit);
+  });
+
+  it("verifies registry tarball bytes with portable Node crypto (no GNU sha256sum --check)", () => {
+    const doc = parse(raw) as { jobs: { release: { steps: { name?: string; run?: string }[] } } };
+    const step = doc.jobs.release.steps.find((item) =>
+      item.name?.startsWith("Verify registry metadata, shasum, and dist-tag"),
+    );
+    if (!step?.run) throw new Error("Registry verification step missing");
+    const run = step.run;
+    expect(run).not.toContain("sha256sum --check");
+    expect(run).toContain('require("crypto")');
+    expect(run).toContain('createHash("sha256")');
+    expect(run).toContain("REGISTRY_ACTUAL_SHA");
+    expect(run).toContain('"' + "$" + '{REGISTRY_DOWNLOAD}"');
+    expect(run).toContain(
+      "::error::downloaded npm tarball SHA-256 differs from the audited artifact",
+    );
+    expect(run).toContain("exit 23");
   });
 
   it("keeps GitHub Release after every publish and final verification last (failed publish aborts first)", () => {

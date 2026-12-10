@@ -135,3 +135,55 @@ metadata-first/tarball-later, persistent HTTP 404 and a 200 response
 with the wrong bytes. The immutable v0.6.1 workflow still has a failed
 result. Existing source refresh and public proof do not create a
 GitHub Release or advance the committed pointer.
+
+### Authorized forward repair (preserved from master)
+
+On 2026-12-10 the maintainer explicitly approved the two pending
+actions in this chat: create the missing GitHub Release on the
+existing immutable v0.6.1 tag using the verified public VSIX bytes,
+and retry the two cancelled macOS jobs in run 48551838090. The
+original OIDC release run remains failed. Independent post-publication
+checks and artifact digests provide the recovery evidence before
+advancing stable state. No npm or Marketplace publication is retried.
+
+### DSH continuation authorization (2026-12-10)
+
+The maintainer authorizes DSH to finish the existing corrective work only:
+preserve local edits; fix PR #51 macOS contract failures and the registry
+propagation safeguard with the smallest portable root-cause fix; update the
+verified stable pointer and current-facing docs; record real release/CI
+evidence and close tasks only when criteria pass; commit/push the existing
+corrective branch; merge exact-head green PR #51 into master; finish the
+Pages update through its protected PR; verify Pages/profile/Docs7/Context7
+and official local installation; remove only this operation's merged
+temporary branches and disposable artifacts. No new release, no v0.6.2, no
+publish/rerun/tag movement/force-push/rebase/history rewrite/bypass/dispatch.
+Existing v0.6.1 artifacts stay immutable. Unrelated branches, worktrees,
+backups and configuration are preserved.
+
+### DSH macOS portability fix + stable 0.6.1 evidence (2026-12-10, PR #51 branch)
+
+Root cause: macOS `sha256sum --check --status` is not portable
+(`usage: sha256sum [-bctwz] [files ...]` in run 48551838090 jobs
+149191348006/149191348468). All four `runs the npm processing gate`
+cases failed with exit 23 before byte comparison. Fix: registry gate now
+computes the downloaded tarball digest with Node crypto
+(`require("crypto").createHash("sha256")`) and strict string comparison,
+preserving `::error::downloaded npm tarball SHA-256 differs` + exit 23 on
+mismatch or hash failure. Fixture expected digest uses the same Node crypto.
+Added regression test forbidding `sha256sum --check` in the registry step.
+
+Local: `vitest run tests/contract/ci-pinning.test.ts` 38/38 pass;
+`pnpm lint`, `format:check`, `typecheck`, `build`,
+`check-version-parity`, `task doctor`, `check-offline-egress`,
+`check-text-hygiene`, `git diff --check` pass (one pre-existing
+`useOptionalChain` warning in `session-grants.ts`, untouched).
+
+Public read-only: npm `dist-tags.latest` 0.6.1, `dist.shasum`
+`f5557939b73ba4842150b0e70db399824d03750d`, tarball URL live;
+Marketplace `Cynrath.ackit-vscode` 0.6.1 via vsce; GitHub Release v0.6.1
+published (not draft) with `ackit-vscode-0.6.1.vsix`; tag v0.6.1 peels to
+`18108e8cbbfc628b6a8bb1dfdd7249be235f902d` (= origin/master).
+`release-state.json.publishedStable` advanced 0.6.0 -> 0.6.1; parity PASS.
+Original release run 48548342965 remains FAILURE (retained); recovery is
+verified download/provenance/install evidence, not a rerun.
