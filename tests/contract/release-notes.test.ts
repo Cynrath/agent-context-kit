@@ -15,8 +15,8 @@ describe("release workflow uses --notes-file from CHANGELOG", () => {
     expect(raw).toContain("CHANGELOG.md");
     // Must fail if section absent/empty
     expect(raw).toContain("is missing or empty");
-    // GitHub Release must be after manual Marketplace gate + npm publish + re-verification + npx
-    const mktGateIdx = raw.indexOf("Manual Marketplace publish gate");
+    // GitHub Release must be after Marketplace OIDC gate + npm publish + re-verification + npx
+    const mktGateIdx = raw.indexOf("Marketplace OIDC publish gate");
     const publishIdx = raw.indexOf("Publish to npm via OIDC");
     const mktVerifyIdx = raw.indexOf("Verify Marketplace still live after npm");
     const releaseIdx = raw.indexOf("Create GitHub Release");

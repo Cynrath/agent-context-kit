@@ -68,8 +68,8 @@ Historical TASK-0093 remains a record of the superseded 0.5.3 attempt.
 
 ## Acceptance criteria
 
-- [ ] Published vsce 4.1.1 exposes OIDC and packagePath options.
-- [ ] Exact audited VSIX is the sole Marketplace publish input; OIDC failure,
+- [x] Published vsce 4.1.1 exposes OIDC and packagePath options.
+- [x] Exact audited VSIX is the sole Marketplace publish input; OIDC failure,
       duplicate target, SHA mismatch and visibility timeout fail closed before npm.
 - [ ] Focused contracts, lint, format, typecheck, build, task doctor, security
       checks and required exact-head PR/master CI pass.
@@ -108,3 +108,5 @@ published versions; inspect exact release run and repair forward.
 
 Planned before implementation. Live release evidence is outstanding; do not
 mark completed until the actual release workflow succeeds.
+
+Local focused contracts (including mocked execution of the actual shell gate), lint, format, typecheck, build, version parity, offline-egress, doctor, task doctor and scan passed before the implementation commit. Exact-head CI and live release remain outstanding.

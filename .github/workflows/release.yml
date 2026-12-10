@@ -1,72 +1,12 @@
 name: Release
 
-# Controlled automated release — the user-authorized tag boundary.
-#
-# A normal master push NEVER publishes; only CI (.github/workflows/ci.yml)
-# runs. The deliberate human/maintainer action is creating and pushing an
-# annotated vX.Y.Z tag AFTER explicit user authorization recorded in the
-# active task. This workflow then publishes ALL release surfaces in one
-# deterministic chain, with a FAIL-CLOSED MANUAL Marketplace gate BEFORE
-# npm publish (TASK-0094; ADR-0033 amended, ADR-0023 manual path restored):
-#   1. checks out the exact tagged commit,
-#   2. validates tag <-> package.json <-> extensions/vscode/package.json
-#      <-> package-name identity (+ npm CLI capability),
-#   3. runs the full quality gate (install/lint/format/typecheck/build/tests/
-#      schema-drift/real-tarball consumer smoke),
-#   4. builds the exact VSIX from the tagged source and records its SHA-256,
-#   5. runs the deterministic VSIX preflight (root == extension == tag;
-#      VSIX manifest == release; packaged README == release; packaged
-#      CHANGELOG latest == release; publisher == Cynrath; no node_modules;
-#      size limit; no secrets; offline-egress gate) BEFORE any publish,
-#   6. confirms the exact version is absent from the npm registry,
-#   7. MANUAL MARKETPLACE GATE (fail-closed, BEFORE npm publish): verifies
-#      `vsce show Cynrath.ackit-vscode --json` already reports the release
-#      version (user-published OUTSIDE this workflow with their own
-#      credential: `vsce publish --packagePath <exact-vsix>`; NO OIDC flag
-#      in automation — unpublished in @vscode/vsce 4.0.0; NO VSCE_PAT,
-#      NO stored credentials, NO long-lived credential in the repo). If
-#      Marketplace is not
-#      yet at the release version, the run FAILS HERE with instructions
-#      and npm is NEVER published (no partial release possible).
-#      Re-run the failed workflow AFTER the manual publish; the
-#      duplicate-safe flow then proceeds (verification must still pass),
-#   8. publishes to npm via OIDC Trusted Publishing (short-lived credentials;
-#      NO long-lived npm token lives in GitHub Secrets),
-#   9. verifies registry metadata/shasum/dist-tag with bounded retries plus a
-#      fresh isolated consumer (mktemp + unique npm_config_cache, no global mutation)
-#      and a secondary npx smoke,
-#   10. re-verifies Marketplace live state read-only (latest ==
-#      RELEASE_VERSION; NO publish attempt here — the gate in step 7 is the
-#      only Marketplace check; NO second publish after visibility),
-#   11. and ONLY THEN creates the immutable GitHub Release with the exact
-#      audited VSIX attached, verifies the attached asset SHA-256 equals
-#      the audited SHA-256, and runs final public-surface
-#      verification (npm latest + Marketplace latest + Release + VSIX).
-#
-# If the manual Marketplace gate fails, do NOT push npm: publish the exact
-# audited VSIX manually (`vsce publish --packagePath <VSIX_PATH>` with the
-# maintainer's own credential, outside this workflow), then RE-RUN the failed
-# workflow run — the gate then passes and npm publishes. Never move/delete
-# the tag; a rerun after a successful npm publish fails safely at the
-# version-absence gate and only manual downstream repair applies.
-#
-# Historical note (v0.5.3, run 35727290676): the workflow attempted an
-# automated Marketplace publish using an OIDC flag plus a camelCase
-# duplicate option (both literals recorded in TASK-0092/TASK-0094 evidence;
-# the run failed closed on an unknown-option error for the duplicate flag,
-# and deeper the OIDC flag is unpublished in @vscode/vsce 4.0.0).
-# npm 0.5.3 had already published → partial release.
-# The manual gate above makes that ordering impossible: Marketplace must be
-# live BEFORE npm publishes.
-#
-# Manual Marketplace prerequisite (outside this workflow, user-performed):
-# the maintainer publishes the exact audited VSIX built from the tagged
-# source (`vsce publish --packagePath ackit-vscode-<VERSION>.vsix`) with
-# their own credential BEFORE pushing the tag (or before re-running this
-# workflow after a gate failure). No PAT or long-lived credential lives in
-# the repo and this workflow references no credential from GitHub Secrets.
-# (See ADR-0033 amendment: upstream OIDC unpublished, ADR-0023 manual path
-# restored.)
+# Controlled tag-only release, explicitly authorized by the maintainer.
+# No normal master push publishes. All existing quality and artifact gates
+# precede publication. The pinned VSIX is published with Marketplace OIDC,
+# its live version is checked BEFORE npm OIDC/provenance, then npm and
+# Marketplace are re-verified before the immutable GitHub release and its
+# SHA-bound VSIX. No credential fallback or automatic duplicate skip.
+# A partial release requires explicit forward repair; never move a tag.
 
 on:
   push:
@@ -83,7 +23,7 @@ concurrency:
 
 jobs:
   release:
-    name: validated publish (manual Marketplace gate + npm) + verify + GitHub Release + VSIX
+    name: validated publish (Marketplace OIDC + npm OIDC) + verify + GitHub Release + VSIX
     runs-on: ubuntu-latest
     steps:
       # actions/checkout@v4 (f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a)
@@ -312,39 +252,74 @@ jobs:
           echo "::error::could not confirm version absence on npm"
           exit 11
 
-      - name: Manual Marketplace publish gate (fail-closed, BEFORE npm publish)
+      - name: Marketplace OIDC publish gate (fail-closed, BEFORE npm publish)
+        timeout-minutes: 15
         run: |
           set -euo pipefail
-          # No automated `vsce publish` exists here by design (TASK-0094):
-          # `--oidc` is unpublished in @vscode/vsce 4.0.0 and any automated
-          # publish would risk another npm-ahead-of-Marketplace partial.
-          # The maintainer publishes the exact audited VSIX manually OUTSIDE
-          # this workflow; this gate only READS live state and fails closed
-          # before npm publish when Marketplace is not yet at the target.
           if [ -n "${VSCE_PAT:-}" ]; then
-            echo "::error::VSCE_PAT must not be set (manual publish uses the maintainer's own credential outside this workflow)"
+            echo "::error::VSCE_PAT must not be set (OIDC only)"
             exit 60
           fi
-          seen=0
+          test -f "${VSIX_PATH}"
+          CURRENT_SHA="$(sha256sum "${VSIX_PATH}" | cut -d' ' -f1)"
+          if [ "${CURRENT_SHA}" != "${VSIX_SHA256}" ]; then
+            echo "::error::VSIX SHA changed before Marketplace publish"
+            exit 61
+          fi
+          MKT_TMP="$(mktemp -d)"
+          trap 'rm -rf "${MKT_TMP}"' EXIT
+          read_ok=0
           for attempt in 1 2 3; do
-            if npx --yes @vscode/vsce@4.1.1 show Cynrath.ackit-vscode --json > /tmp/mkt-pre.json 2> /tmp/mkt-pre.err; then
-              PRE_VER="$(node -p "JSON.parse(require('fs').readFileSync('/tmp/mkt-pre.json','utf8')).versions?.[0]?.version ?? 'unknown'")"
-              echo "Marketplace live latest: ${PRE_VER} (release target ${RELEASE_VERSION})"
-              if [ "${PRE_VER}" = "${RELEASE_VERSION}" ]; then
-                echo "Manual Marketplace gate PASS — ${RELEASE_VERSION} already live; npm publish may proceed"
-                seen=1
-              else
-                echo "::error::Marketplace live is '${PRE_VER}', not '${RELEASE_VERSION}'. Publish the exact audited VSIX manually (vsce publish --packagePath ${VSIX_PATH}) with your own credential, then RE-RUN this failed workflow. npm publish is BLOCKED until this gate passes."
-                exit 61
-              fi
-              exit 0
+            if npx --yes @vscode/vsce@4.1.1 show Cynrath.ackit-vscode --json > "${MKT_TMP}/pre.json"; then
+              read_ok=1
+              break
             fi
-            echo "marketplace gate probe attempt ${attempt}/3 failed; retrying after 5s"
-            cat /tmp/mkt-pre.err || true
             sleep 5
           done
-          echo "::error::Marketplace live state unreadable after 3 attempts; failing closed before npm publish"
-          exit 62
+          if [ "${read_ok}" -ne 1 ]; then
+            echo "::error::Marketplace preflight unreadable"
+            exit 62
+          fi
+          node -e '
+            const m = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+            const target = process.env.RELEASE_VERSION;
+            const pub = m.publisher?.publisherName ?? m.publisherName ?? "";
+            if ((pub && pub !== "Cynrath") || (m.extensionName && m.extensionName !== "ackit-vscode")) process.exit(63);
+            const versions = m.versions;
+            if (!Array.isArray(versions) || !versions.length) process.exit(63);
+            if (versions.some(v => v.version === target)) {
+              console.error("::error::Marketplace target already exists; artifact identity must be resolved by explicit forward repair");
+              process.exit(64);
+            }
+            const latest = versions[0].version;
+            if (!/^\d+\.\d+\.\d+$/.test(latest)) process.exit(63);
+            const a = latest.split(".").map(Number);
+            const b = target.split(".").map(Number);
+            const first = a.findIndex((v, i) => v !== b[i]);
+            if (first < 0 || a[first] >= b[first]) process.exit(64);
+          ' "${MKT_TMP}/pre.json"
+          npx --yes @vscode/vsce@4.1.1 publish --oidc --packagePath "${VSIX_PATH}"
+          if [ "$(sha256sum "${VSIX_PATH}" | cut -d' ' -f1)" != "${VSIX_SHA256}" ]; then
+            echo "::error::VSIX SHA changed during Marketplace publication"
+            exit 65
+          fi
+          for attempt in $(seq 1 30); do
+            if npx --yes @vscode/vsce@4.1.1 show Cynrath.ackit-vscode --json > "${MKT_TMP}/live.json"; then
+              if node -e '
+                const m = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+                const pub = m.publisher?.publisherName ?? m.publisherName ?? "";
+                if ((pub && pub !== "Cynrath") || (m.extensionName && m.extensionName !== "ackit-vscode")) process.exit(1);
+                if (m.versions?.[0]?.version !== process.env.RELEASE_VERSION) process.exit(1);
+              ' "${MKT_TMP}/live.json"; then
+                echo "Marketplace OIDC gate PASS — ${RELEASE_VERSION}; audited VSIX ${VSIX_SHA256}"
+                exit 0
+              fi
+            fi
+            echo "Marketplace propagation attempt ${attempt}/30"
+            if [ "${attempt}" -lt 30 ]; then sleep 20; fi
+          done
+          echo "::error::Marketplace target not verified; npm publication blocked"
+          exit 66
 
       - name: Publish to npm via OIDC Trusted Publishing
         run: npm publish "${TARBALL_PATH}" --access public --provenance
@@ -509,7 +484,7 @@ jobs:
             echo "- VSIX: ackit-vscode-${RELEASE_VERSION}.vsix (SHA-256 ${VSIX_SHA256})"
             echo "- Node >= 22"
             echo "- npm/npx distribution via OIDC Trusted Publishing + provenance"
-            echo "- VSIX/Marketplace distribution via manual maintainer publish of the exact audited VSIX (fail-closed gate before npm; no PAT in repo)"
+            echo "- VSIX/Marketplace distribution via OIDC Trusted Publishing of the exact audited VSIX (fail-closed gate before npm; no PAT in repo)"
             echo "- legacy .NET/NuGet line unchanged"
           } > "${RELEASE_NOTES_TMP}"
           gh release create "${RELEASE_TAG}" \

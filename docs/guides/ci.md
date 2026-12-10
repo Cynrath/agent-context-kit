@@ -82,3 +82,14 @@ config/policy digests. `ackit cache clean` removes ONLY that tree. Add
 `pnpm build` before using the repository-built CLI (`node dist/cli/index.js`)
 so validation never runs one branch's source against another branch's stale
 `dist/`.
+
+## Controlled release publication
+
+Only an explicitly authorized annotated version tag triggers `release.yml`.
+The maintainer configures Marketplace Trusted Publishing for the repository
+and workflow once; npm Trusted Publishing is configured separately. The
+workflow audits the exact VSIX, uses pinned `@vscode/vsce@4.1.1 publish --oidc`,
+verifies Marketplace live before npm OIDC/provenance, then verifies both
+registries and attaches the audited VSIX to the GitHub Release. No PAT or
+long-lived token is needed. A duplicate target or failed gate is a blocker,
+not permission to republish or move a tag. See ADR-0033's latest amendment.

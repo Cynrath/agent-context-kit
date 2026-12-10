@@ -96,8 +96,8 @@ describe("CI workflow hardening", () => {
 });
 
 /** Controlled-release gate: release.yml must stay a tags-only, npm-OIDC +
- * manual-Marketplace-gate, no-long-lived-token pipeline whose ordering
- * guarantees the manual Marketplace gate passes BEFORE npm publish and the
+ * Marketplace-OIDC-gate, no-long-lived-token pipeline whose ordering
+ * guarantees the Marketplace OIDC gate passes BEFORE npm publish and the
  * GitHub Release is created only after every publish + verification
  * (REQ-SEC-004/005, REQ-GOV-010). */
 describe("release workflow hardening", () => {
@@ -180,13 +180,13 @@ describe("release workflow hardening", () => {
     expect(absence).toBeLessThan(publish);
   });
 
-  it("creates the GitHub Release only AFTER manual Marketplace gate + npm + re-verifications", () => {
+  it("creates the GitHub Release only AFTER Marketplace OIDC gate + npm + re-verifications", () => {
     const publish = raw.indexOf(
       'run: npm publish "' + "$" + "{TARBALL_PATH}" + '" --access public',
     );
     const verify = raw.indexOf("Verify registry metadata, shasum, and dist-tag");
     const npxSmoke = raw.indexOf("npx consumer smoke");
-    const mktGate = raw.indexOf("Manual Marketplace publish gate");
+    const mktGate = raw.indexOf("Marketplace OIDC publish gate");
     const mktVerify = raw.indexOf("Verify Marketplace still live after npm");
     const release = raw.indexOf("gh release create");
     expect(mktGate).toBeGreaterThan(-1);
@@ -289,55 +289,168 @@ sleep() { :; }
     expect(raw).toContain("set -euo pipefail");
   });
 
-  it("gates on the manual Marketplace publish with no automated publish and no PAT", () => {
-    // No automated Marketplace publish exists by design (TASK-0094):
-    // `--oidc` is unpublished in @vscode/vsce 4.0.0 (verified via
-    // `publish --help`); automation only READS live state via `vsce show`.
-    expect(raw).not.toContain("publish --oidc");
-    // No automated publish invocation anywhere (comments/echo may document
-    // the manual user command; the invocation string is the real gate).
-    expect(raw).not.toContain("npx --yes @vscode/vsce publish");
-    // NOTE: the real vsce flag is kebab-case `--skip-duplicate`
-    // (`vsce publish --help`); camelCase `--skipDuplicate` does not exist
-    // in any published vsce and failed the v0.5.3 release run. Neither
-    // form belongs in automation that never publishes.
+  it("publishes one audited VSIX with pinned Marketplace OIDC, before npm, without PAT", () => {
+    const doc = parse(raw) as { jobs: { release: { steps: { name?: string; run?: string }[] } } };
+    const steps = doc.jobs.release.steps;
+    const gateIndex = steps.findIndex((step) =>
+      step.name?.startsWith("Marketplace OIDC publish gate"),
+    );
+    const npmIndex = steps.findIndex((step) => step.name?.startsWith("Publish to npm via OIDC"));
+    const preflight = steps.findIndex((step) => step.name?.startsWith("VSIX preflight"));
+    const absence = steps.findIndex((step) =>
+      step.name?.startsWith("Confirm exact version is absent"),
+    );
+    expect(gateIndex).toBeGreaterThan(preflight);
+    expect(gateIndex).toBeGreaterThan(absence);
+    expect(gateIndex).toBeLessThan(npmIndex);
+    const gate = steps[gateIndex]?.run ?? "";
+    const publish = 'npx --yes @vscode/vsce@4.1.1 publish --oidc --packagePath "${VSIX_PATH}"';
+    expect(gate.split(publish)).toHaveLength(2);
+    expect(raw.split(publish)).toHaveLength(2);
+    expect(gate.indexOf("VSIX SHA changed before Marketplace publish")).toBeLessThan(
+      gate.indexOf(publish),
+    );
+    expect(gate.indexOf("Marketplace target already exists")).toBeLessThan(gate.indexOf(publish));
+    expect(gate.indexOf("Marketplace OIDC gate PASS")).toBeGreaterThan(gate.indexOf(publish));
+    expect(gate).toContain("set -euo pipefail");
+    expect(gate).toContain("seq 1 30");
+    expect(gate).toContain("npm publication blocked");
     expect(raw).not.toContain("--skip-duplicate");
     expect(raw).not.toContain("--skipDuplicate");
-    // The manual gate reads live state before npm may publish.
-    expect(raw).toContain("Manual Marketplace publish gate");
-    expect(raw).toContain("vsce show Cynrath.ackit-vscode --json");
-    // Forbidden credential mechanisms must never be used.
-    expect(raw).not.toContain("secrets.VSCE_PAT");
     expect(raw).not.toContain("secrets.");
     expect(raw).not.toContain("--azure-credential");
     expect(raw).not.toMatch(/--pat(\s|=|$)/);
     expect(raw).not.toMatch(/\bvsce login\b/i);
-    // Fail-closed guard that rejects a stray VSCE_PAT instead of using it.
     expect(raw).toContain("VSCE_PAT must not be set");
   });
 
-  it("verifies Marketplace live state read-only before npm and after npm, never publishing", () => {
-    const mktGate = raw.indexOf("Manual Marketplace publish gate");
-    const npmPublish = raw.indexOf(
-      'run: npm publish "' + "$" + "{TARBALL_PATH}" + '" --access public',
-    );
+  it.each([
+    {
+      scenario: "success",
+      existing: "0.5.5",
+      publishExit: "0",
+      visible: "1",
+      sha: "audited",
+      exit: 0,
+      published: true,
+    },
+    {
+      scenario: "OIDC rejection",
+      existing: "0.5.5",
+      publishExit: "17",
+      visible: "1",
+      sha: "audited",
+      exit: 17,
+      published: true,
+    },
+    {
+      scenario: "duplicate target",
+      existing: "0.6.0",
+      publishExit: "0",
+      visible: "1",
+      sha: "audited",
+      exit: 64,
+      published: false,
+    },
+    {
+      scenario: "newer target",
+      existing: "0.7.0",
+      publishExit: "0",
+      visible: "1",
+      sha: "audited",
+      exit: 64,
+      published: false,
+    },
+    {
+      scenario: "SHA mismatch",
+      existing: "0.5.5",
+      publishExit: "0",
+      visible: "1",
+      sha: "wrong",
+      exit: 61,
+      published: false,
+    },
+    {
+      scenario: "visibility timeout",
+      existing: "0.5.5",
+      publishExit: "0",
+      visible: "0",
+      sha: "audited",
+      exit: 66,
+      published: true,
+    },
+  ])(
+    "runs Marketplace OIDC shell gate: $scenario",
+    (fixture) => {
+      const doc = parse(raw) as { jobs: { release: { steps: { name?: string; run?: string }[] } } };
+      const step = doc.jobs.release.steps.find((item) =>
+        item.name?.startsWith("Marketplace OIDC publish gate"),
+      );
+      if (!step?.run) throw new Error("Marketplace OIDC gate missing");
+      const bash =
+        process.platform === "win32"
+          ? path.resolve(
+              execFileSync("git", ["--exec-path"], { encoding: "utf8", windowsHide: true }).trim(),
+              "../../../bin/bash.exe",
+            )
+          : "bash";
+      const stubs = String.raw`
+published=0
+sha256sum() { printf '%s  fixture\n' "$MOCK_SHA"; }
+sleep() { :; }
+npx() {
+  case "$1 $2 $3" in
+    "--yes @vscode/vsce@4.1.1 show")
+      ver="$MOCK_EXISTING"
+      if [ "$published" -eq 1 ] && [ "$MOCK_VISIBLE" -eq 1 ]; then ver="$RELEASE_VERSION"; fi
+      printf '{"publisher":{"publisherName":"Cynrath"},"extensionName":"ackit-vscode","versions":[{"version":"%s"}]}\n' "$ver" ;;
+    "--yes @vscode/vsce@4.1.1 publish")
+      [ "$#" -eq 6 ] && [ "$4" = '--oidc' ] && [ "$5" = '--packagePath' ] && [ "$6" = "$VSIX_PATH" ] || return 98
+      printf 'OIDC_PUBLISH\n'
+      published=1
+      return "$MOCK_PUBLISH_EXIT" ;;
+    *) return 99 ;;
+  esac
+}
+`;
+      const result = spawnSync(bash, ["--noprofile", "--norc", "-c", `${stubs}\n${step.run}`], {
+        encoding: "utf8",
+        windowsHide: true,
+        timeout: 45_000,
+        env: {
+          ...process.env,
+          VSCE_PAT: "",
+          VSIX_PATH: RELEASE_WORKFLOW.replaceAll("\\", "/"),
+          VSIX_SHA256: "audited",
+          RELEASE_VERSION: "0.6.0",
+          MOCK_EXISTING: fixture.existing,
+          MOCK_PUBLISH_EXIT: fixture.publishExit,
+          MOCK_VISIBLE: fixture.visible,
+          MOCK_SHA: fixture.sha,
+        },
+      });
+      expect(result.error).toBeUndefined();
+      expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(fixture.exit);
+      expect((result.stdout.match(/OIDC_PUBLISH/g) ?? []).length).toBe(fixture.published ? 1 : 0);
+    },
+    60_000,
+  );
+
+  it("keeps the post-npm Marketplace verification read-only", () => {
+    const mktGate = raw.indexOf("Marketplace OIDC publish gate");
+    const npmPublish = raw.indexOf('run: npm publish "' + "$" + '{TARBALL_PATH}" --access public');
     const mktVerify = raw.indexOf("Verify Marketplace still live after npm");
     expect(mktGate).toBeGreaterThan(-1);
-    expect(mktVerify).toBeGreaterThan(mktGate);
+    expect(mktGate).toBeLessThan(npmPublish);
     expect(mktVerify).toBeGreaterThan(npmPublish);
-    expect(raw).toContain("vsce show Cynrath.ackit-vscode --json");
-    // Both Marketplace steps are read-only: neither invokes a publish
-    // command (prose mentions in comments/echo are documentation, not
-    // automation — the invocation check below is the real gate).
-    const gateBlock = raw.slice(mktGate, npmPublish) || "";
-    expect(gateBlock).not.toContain("npx --yes @vscode/vsce publish");
-    expect(gateBlock).not.toContain("run: npm publish");
-    expect(gateBlock).not.toContain("run: vsce publish");
-    const verifyBlock =
-      raw.slice(mktVerify, raw.indexOf("Create GitHub Release and attach audited VSIX")) || "";
-    expect(verifyBlock).not.toContain("npx --yes @vscode/vsce publish");
+    const verifyBlock = raw.slice(
+      mktVerify,
+      raw.indexOf("Create GitHub Release and attach audited VSIX"),
+    );
+    expect(verifyBlock).not.toMatch(/\bnpx[^\n]*\bpublish\b/);
     expect(verifyBlock).not.toContain("run: npm publish");
     expect(verifyBlock).not.toContain("run: vsce publish");
+    expect(verifyBlock).toContain("show Cynrath.ackit-vscode --json");
   });
 
   it("audits the exact VSIX before any publish and binds its SHA-256 to publish + Release", () => {
