@@ -136,7 +136,7 @@ approval window additionally needs Node.js 24+ and a visible desktop
 session):
 
 ```powershell
-pnpm install --offline ./cynrath-ackit-local-tools-0.5.5.tgz ./cynrath-ackit-desktop-0.5.5.tgz
+pnpm install --offline ./cynrath-ackit-local-tools-0.6.0.tgz ./cynrath-ackit-desktop-0.6.0.tgz
 $env:ACKIT_DESKTOP_STATE_DIR = "<disposable-state-dir>"
 node node_modules/@cynrath/ackit-desktop/dist/cli.js launch --no-tray
 ```
