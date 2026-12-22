@@ -23,6 +23,9 @@ truth). Cross-machine transfer uses the handoff pack export.
 
 ## Commands
 
+Create a checkpoint with the exact next action — objective, optional path,
+command, and expected result — then show, validate, export, or import it:
+
 ```
 ackit checkpoint create TASK-0007 \
   --next-objective "Implement the pending criterion" \
@@ -31,7 +34,7 @@ ackit checkpoint create TASK-0007 \
 
 ackit checkpoint show TASK-0007          # latest (or a specific CP-####)
 ackit checkpoint validate TASK-0007      # staleness detection
-ackit checkpoint export TASK-0007 --out docs/handoff-7.md
+ackit checkpoint export TASK-0007 --out .ackit/reviews/handoff-7.md
 ackit checkpoint export TASK-0007 --format json --out .ackit/reviews/handoff-7.json
 ackit checkpoint import .ackit/reviews/handoff-7.json   # validate + resume (read-only)
 ackit task resume TASK-0007              # concise deterministic resume context

@@ -72,7 +72,9 @@ without a review policy see zero change.
 
 ### Required dimensions and the code-prefix registry
 
-A review dimension is covered when the verdict's `findings[]` contain a
+Together, the required dimensions below (`review.required`) and the
+`blockingSeverity` threshold (next subsection) define the review gate. A
+review dimension is covered when the verdict's `findings[]` contain a
 finding whose stable `code` starts with one of the dimension's registered
 prefixes:
 

@@ -157,9 +157,15 @@ $ ackit workflow advance TASK-0001
 TASK-0001: advanced to verify
 $ ackit workflow verify TASK-0001 --outcome pass
 TASK-0001: verification attempt recorded (pass); stage verify
-$ ackit verification bundle TASK-0001 --out docs/bundle-1.md
-verification bundle written to docs/bundle-1.md
+$ ackit verification bundle TASK-0001 --format json --out .ackit/reviews/bundle-1.json
+verification bundle written to .ackit/reviews/bundle-1.json
 ```
+
+Review artifacts live under `.ackit/reviews/` (gitignored, excluded from
+state binding), so exporting and authoring them never stales the proof.
+`--out` creates parent directories automatically. The format matters: the
+default markdown bundle is for human reading; `record --bundle` requires
+the v2 JSON bundle and refuses markdown with "has no v2 bundle digest".
 
 A **fresh-context verifier** consumes the bundle (intent + fingerprint,
 workflow + gate requirements, task doc, criteria + evidence, verifier role
@@ -176,8 +182,12 @@ checkedCriteria: ["AC-001", "AC-002"]
 summary: "both criteria verified with recorded evidence"
 ```
 
+The verdict file is passed by the exact path the bundle was written to —
+the same `--bundle` path given to `record` must be the JSON file produced
+above (`.ackit/reviews/bundle-1.json`):
+
 ```
-$ ackit verification record TASK-0001 --verdict docs/verdict-1.yaml --bundle docs/bundle-1.json
+$ ackit verification record TASK-0001 --verdict .ackit/reviews/verdict-1.yaml --bundle .ackit/reviews/bundle-1.json
 TASK-0001: verdict VR-0001 registered (PASS)
 ```
 

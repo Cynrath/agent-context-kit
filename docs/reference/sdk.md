@@ -19,7 +19,7 @@ The programmatic SDK is the single supported import for embedding ACKit in Node.
 | `evaluateRulePacks(effectivePacks, context)` | function | Evaluates loaded declarative rules against repository files/configuration (exported since v0.2.0). |
 | `loadRulePacks(root, rulePackPaths)` | function | Loads the explicit repository-relative rule-pack paths. |
 | `scoreRepository(inputs, opts?)` | function | Scores collected graph/pack/scan/skills/policy/task inputs (exported since v0.2.0). |
-| `inspectRepository(root, opts?)` | async function | Returns the configured scan, active/suppressed/audit groups and the same Readiness projection as CLI. An unavailable assessment is `null`. |
+| `inspectRepository(rootPath, opts?)` | async function | Takes a **string** repository path (like `loadAckitConfig`). Returns the configured scan, active/suppressed/audit groups and the same Readiness projection as CLI. An unavailable assessment is `null`. |
 | `detectProfiles`, `loadBuiltInProfiles`, `resolveProfile` | functions | Stack/profile detection and resolution. |
 | `ProfileSchema` | constant | Stack-profile zod schema. |
 | `READINESS_ENGINE_VERSION` | constant | Readiness engine version marker. |
@@ -55,6 +55,20 @@ The programmatic SDK is the single supported import for embedding ACKit in Node.
 | `buildHandoff`, `parseHandoffFile`, `validateHandoff`, `HandoffError`, `HANDOFF_SCHEMA_ID_V2` | functions/class/constant | Portable verification-bound handoff (`ackit.handoff.v2`); import validates read-only. |
 | `buildStatusReport`, `renderStatusReport`, `STATUS_SCHEMA_ID` | functions/constant | Canonical read-only status projection (`ackit.status.v1`, same snapshot as CLI/MCP). |
 
+Additional exported types (same allowlist): `RepositoryInspection`,
+`BuiltHandoff`, `HandoffV2`, `ValidatedHandoff`, `Checkpoint`, `NextAction`,
+`AnalyzeOptions`, `OptimizeSuggestion`, `DriftFinding`, `DriftFindingCode`,
+`EffectiveStackInfo`, `ProvenanceEntry`, `EvidenceRegistry`, `EvidenceType`,
+`IntentDoc`, `IntentMeta`, `EffectiveRulePack`, `RulePackV1`, `RuleV1`,
+`ResolvedAutonomy`, `TierDecision`, `RoleContract`, `StatusNextAction`,
+`StatusReport`, `Profile`, `ProfileDiagnostic`,
+`ProfileId`, `ProfileProvider`, `ResolvedProfile`, `CategoryId`,
+`CategoryReport`, `Deduction`, `ReadinessInputs`, `ReadinessOptions`,
+`ScoreReport`, `ReadinessSeverity`, `BindingComponentName`, `BoundVerdict`,
+`ComputedStateBinding`, `IndependenceAssessment`, `IndependenceBasis`,
+`StateBindingComponents`, `Verdict`, `VerdictFreshness`, `VerdictRecord`,
+`WorkflowStateLoaded`.
+
 Additions require ADR + contract test update; the allowlist test fails on accidental export.
 
 ## Package contract
@@ -67,7 +81,10 @@ Additions require ADR + contract test update; the allowlist test fails on accide
 ## Error model
 
 For scanning, packs, graphs, skills and rule-pack loading, `root` is a descriptor
-`{ canonicalPath: string }`, not a path string. Resolve it with Node's `realpath`:
+`{ canonicalPath: string }` (`RepositoryRoot`), not a path string: this applies to
+`scanRepository`, `buildContextPack`, `buildInstructionGraph`, `analyzeOptimize`,
+`validateSkills`, and `loadRulePacks`. The exceptions are `loadAckitConfig` and
+`inspectRepository`, which take a plain string path. Resolve descriptors with Node's `realpath`:
 
 ```js
 import { realpath } from "node:fs/promises";

@@ -80,8 +80,10 @@ jobs:
     name: verify ${{ matrix.os }} / node-${{ matrix.node }}
     needs: [scope]
     # Fail-closed: scope failure/skip (empty output) runs FULL. DOCS_ONLY
-    # skips honestly here; that skip is NOT product proof (see TASK-0136).
-    if: ${{ always() && needs.scope.outputs.scope != 'DOCS_ONLY' }}
+    # runs LIGHT mode (lint/format/text-hygiene + docs contract tests) so
+    # the required check names always report; light success is docs-scope
+    # proof only, NOT full product proof (see TASK-0136, docs/guides/ci.md).
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -110,23 +112,38 @@ jobs:
         run: pnpm lint
       - name: Format check
         run: pnpm format:check
+      - name: Docs-only light mode notice
+        if: ${{ needs.scope.outputs.scope == 'DOCS_ONLY' }}
+        run: |
+          echo "DOCS_ONLY light verification: lint/format/text-hygiene + docs contract tests only." >> "${GITHUB_STEP_SUMMARY}"
+          echo "Full build/typecheck/test intentionally skipped for this prose-only change (scripts/ci-scope.mjs). This success is not full product proof." >> "${GITHUB_STEP_SUMMARY}"
       - name: Typecheck
+        if: ${{ needs.scope.outputs.scope != 'DOCS_ONLY' }}
         run: pnpm typecheck
       - name: Build
+        if: ${{ needs.scope.outputs.scope != 'DOCS_ONLY' }}
         run: pnpm build
       - name: Schema drift
+        if: ${{ needs.scope.outputs.scope != 'DOCS_ONLY' }}
         run: |
           pnpm gen:schemas
           git diff --exit-code -- schemas
       - name: CLI smoke
+        if: ${{ needs.scope.outputs.scope != 'DOCS_ONLY' }}
         run: pnpm smoke:cli
       - name: Version parity
+        if: ${{ needs.scope.outputs.scope != 'DOCS_ONLY' }}
         run: node scripts/check-version-parity.mjs
       - name: Offline-egress static gate
+        if: ${{ needs.scope.outputs.scope != 'DOCS_ONLY' }}
         run: node scripts/check-offline-egress.mjs
       - name: Text hygiene (C0 controls)
         run: node scripts/check-text-hygiene.mjs --repo
+      - name: Docs contract tests (light)
+        if: ${{ needs.scope.outputs.scope == 'DOCS_ONLY' }}
+        run: pnpm vitest run tests/contract/context7-index.test.ts tests/contract/docs-evaluation.test.ts tests/contract/docs-gate.test.ts tests/contract/readme-current.test.ts tests/unit/ci-scope.test.ts
       - name: Tests (unit/integration/contract/security)
+        if: ${{ needs.scope.outputs.scope != 'DOCS_ONLY' }}
         run: pnpm test
 
   self-scan:
@@ -155,8 +172,10 @@ jobs:
   package-smoke:
     name: package-smoke ${{ matrix.os }}
     needs: [scope]
-    # Fail-closed: scope failure/skip (empty output) runs FULL.
-    if: ${{ always() && needs.scope.outputs.scope != 'DOCS_ONLY' }}
+    # Fail-closed: scope failure/skip (empty output) runs FULL. DOCS_ONLY
+    # runs light mode (build + version probe) so the required check name
+    # reports; the tarball smoke itself is FULL-only (see verify comment).
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -173,14 +192,23 @@ jobs:
           cache: 'pnpm'
       - run: pnpm install --frozen-lockfile --prefer-offline
       - run: pnpm build
+      - name: Docs-only light mode notice
+        if: ${{ needs.scope.outputs.scope == 'DOCS_ONLY' }}
+        run: |
+          echo "DOCS_ONLY light mode: tarball smoke intentionally skipped for this prose-only change." >> "${GITHUB_STEP_SUMMARY}"
+          echo "Build + version probe below only; this success is not package-smoke proof." >> "${GITHUB_STEP_SUMMARY}"
+          node dist/cli/index.js --version
       - name: Tarball install + installed-CLI smoke
+        if: ${{ needs.scope.outputs.scope != 'DOCS_ONLY' }}
         run: pnpm run smoke:package
 
   extension:
     name: extension / node-22 (vsce + Electron)
     needs: [scope]
-    # Fail-closed: scope failure/skip (empty output) runs FULL.
-    if: ${{ always() && needs.scope.outputs.scope != 'DOCS_ONLY' }}
+    # Fail-closed: scope failure/skip (empty output) runs FULL. DOCS_ONLY
+    # runs light mode (install + manifest contract + version parity) so
+    # the required check name reports; Electron/VSIX proof is FULL-only.
+    timeout-minutes: 30
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
@@ -193,7 +221,13 @@ jobs:
           cache: 'pnpm'
       - name: Frozen install (workspace)
         run: pnpm install --frozen-lockfile --prefer-offline
+      - name: Docs-only light mode notice
+        if: ${{ needs.scope.outputs.scope == 'DOCS_ONLY' }}
+        run: |
+          echo "DOCS_ONLY light mode: extension build/Electron/VSIX steps intentionally skipped for this prose-only change." >> "${GITHUB_STEP_SUMMARY}"
+          echo "Manifest contract + version parity below only; this success is not extension proof." >> "${GITHUB_STEP_SUMMARY}"
       - name: Build root (for SDK)
+        if: ${{ needs.scope.outputs.scope != 'DOCS_ONLY' }}
         run: pnpm build
       - name: Extension manifest contract
         run: |
@@ -209,24 +243,31 @@ jobs:
           console.log('manifest contract PASS');
           "
       - name: Extension typecheck
+        if: ${{ needs.scope.outputs.scope != 'DOCS_ONLY' }}
         run: pnpm --filter ackit-vscode run typecheck
       - name: Extension lint (vscode src)
+        if: ${{ needs.scope.outputs.scope != 'DOCS_ONLY' }}
         run: pnpm --filter ackit-vscode run lint
       - name: Extension build
+        if: ${{ needs.scope.outputs.scope != 'DOCS_ONLY' }}
         run: |
           pnpm --filter ackit-vscode run build
           test -f extensions/vscode/dist/extension.js
       - name: Extension unit tests
+        if: ${{ needs.scope.outputs.scope != 'DOCS_ONLY' }}
         run: pnpm --filter ackit-vscode run test:unit
       - name: VS Code Electron integration (xvfb)
+        if: ${{ needs.scope.outputs.scope != 'DOCS_ONLY' }}
         run: xvfb-run -a pnpm --filter ackit-vscode test
       - name: Version parity
         run: node scripts/check-version-parity.mjs
       - name: vsce ls
+        if: ${{ needs.scope.outputs.scope != 'DOCS_ONLY' }}
         run: |
           cd extensions/vscode
           npx --yes @vscode/vsce@4.1.1 ls --no-dependencies --no-yarn
       - name: vsce package --no-dependencies
+        if: ${{ needs.scope.outputs.scope != 'DOCS_ONLY' }}
         run: |
           pkgver=$(node -p "require('./extensions/vscode/package.json').version")
           vsix="ackit-vscode-${pkgver}.vsix"
@@ -234,8 +275,10 @@ jobs:
           npx --yes @vscode/vsce@4.1.1 package --no-dependencies --no-yarn --out "${vsix}"
           echo "VSIX_PATH=$(pwd)/${vsix}" >> "${GITHUB_ENV}"
       - name: VSIX content audit and packaged parity
+        if: ${{ needs.scope.outputs.scope != 'DOCS_ONLY' }}
         run: node scripts/check-vsix.mjs "${VSIX_PATH}"
       - name: Offline-egress extension audit
+        if: ${{ needs.scope.outputs.scope != 'DOCS_ONLY' }}
         run: node scripts/check-offline-egress.mjs
 
   docs-light:

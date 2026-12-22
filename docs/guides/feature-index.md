@@ -52,4 +52,11 @@ This index covers the implemented ACKit surfaces. Find the exact contracts in th
 
 ## Documentation availability
 
-Context7 indexes selected maintained documentation and the root README. Docs7 presents the human-readable navigation and agent endpoints. Neither service is a dependency of the offline-first ACKit runtime. See [Context7/Docs7 administration](context7-docs7.md).
+Context7 indexes the maintained folders selected in `context7.json`
+(`docs/guides`, `docs/reference`, `docs/concepts`, `docs/architecture`,
+`docs/security`, `docs/benchmarks`) plus the root `README.md`, which Context7
+always includes. Historical trees (tasks, decisions/ADRs, evidence, rebuild,
+`v0.2.0`) are excluded from the index but remain in the repository. Docs7
+presents the human-readable navigation and agent endpoints. Neither service
+is a dependency of the offline-first ACKit runtime. See
+[Context7/Docs7 administration](context7-docs7.md).

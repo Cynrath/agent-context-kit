@@ -26,9 +26,14 @@ ackit workflow verify TASK-0007 --outcome pass   # verify/fix-loop state
 ```
 
 Stage transitions are validated deterministically: skipping or moving
-backwards is rejected with `WORKFLOW_STAGE_INVALID`. The one sanctioned
-regression is the verify/fix loop: recording a `fail` attempt rewinds the stage
-to `implement` deterministically; recording the later `pass` unblocks.
+backwards is rejected with `WORKFLOW_STAGE_INVALID`.
+
+### The verify/fix loop
+
+The one sanctioned regression is the verify/fix loop: recording a `fail`
+verification attempt rewinds the stage to `implement` deterministically;
+recording the later `pass` unblocks completion again. A failed attempt is
+therefore visible, recoverable work — never a silent skip.
 
 ## Stage advancement gates
 
@@ -43,7 +48,10 @@ Advancing past a stage requires that stage's declared artifacts to exist
 
 ## Completion gate
 
-For workflow-enabled tasks, `ackit task complete` additionally blocks on:
+The workflow completion gate blocks `ackit task complete` on the items
+below. Each item is a hard block: completion refuses to proceed while any
+block remains unresolved. For workflow-enabled tasks, `ackit task complete`
+additionally blocks on:
 
 1. **Evidence completeness** — every acceptance criterion verified with
    qualifying evidence (manual-only evidence is insufficient by default).

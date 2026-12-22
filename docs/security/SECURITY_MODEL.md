@@ -15,7 +15,7 @@
 
 ## Default behaviors
 
-- No telemetry, analytics, update checks, or uploads (REQ-GOV-001/002).
+- No telemetry, analytics, update checks, uploads, or any other network calls at runtime (REQ-GOV-001/002).
 - User files are never overwritten without an explicit intent flag; init and
   skills install append managed blocks or refuse (REQ-GOV-008).
 - Secrets are redacted at finding construction; baselines never store values;

@@ -60,8 +60,13 @@ ackit --root . mcp setup --client codex --uninstall
 ```
 
 These setup commands describe the source checkout until they ship in a
-package release. From a built checkout replace the initial `ackit` with
-`node dist/cli/index.js` and select the target repository explicitly.
+package release. To run a built ACKit CLI from your checkout against a
+different repository path, replace the initial `ackit` with
+`node dist/cli/index.js` and select the target repository explicitly with
+the global `--root <path>` option — for example
+`node dist/cli/index.js --root ./other-repo mcp setup --client codex --apply`
+(the same `--root` selection works for every other command, such as
+`node dist/cli/index.js --root ./other-repo readiness`).
 
 | Client | Project configuration written |
 |---|---|

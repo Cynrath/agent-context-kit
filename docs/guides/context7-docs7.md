@@ -6,6 +6,36 @@ This guide describes documentation distribution only. It does not introduce netw
 
 The repository root `context7.json` sets the library title, description, best-practice rules and current documentation folders. The README and maintained `docs/guides`, `docs/reference` and `docs/concepts` pages remain the source of truth. Historical tasks, generated output and tests are excluded.
 
+Selection semantics that matter (official Library Owners docs): `excludeFolders`
+always wins over `folders`, and a bare folder name excludes folders of that
+name at **any depth** — the previous configuration listed `benchmarks` in
+`excludeFolders` while also listing `docs/benchmarks` in `folders`, so
+`docs/benchmarks/public-evidence.md` was silently excluded even though the
+Docs7 navigation publishes it. The current repository configuration therefore:
+
+- includes `docs/guides`, `docs/reference`, `docs/concepts`,
+  `docs/architecture`, `docs/security`, and `docs/benchmarks` (public
+  benchmark evidence page included; the root `benchmarks/` fixture scripts
+  and raw outputs stay out because they are outside every included folder);
+- excludes `docs/decisions` explicitly: ADR files stay in the repository as
+  history and are summarized by the living architecture/concept pages, so
+  indexing thirty release-wave ADR documents only dilutes current guidance;
+- also excludes `docs/tasks`, `docs/rebuild`, `docs/v0.2.0`, `docs/evidence`,
+  and `docs/history` by path;
+- always also includes the root `README.md` (Context7 includes root README
+  files even when `folders` is set);
+- excludes `CHANGELOG.md`, `CODE_OF_CONDUCT.md`, and the agent-instruction
+  shims (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `SECURITY.md`, `SUPPORT.md`)
+  by basename — safe here because no maintained page under the included
+  folders shares those basenames (pinned by `tests/contract/context7-index.test.ts`).
+
+`docs/index.mdx` is the Docs7 entry page only; it is not under an included
+folder and is intentionally not part of the Context7 corpus (its content
+duplicates the README and getting-started guide). Whether the Context7
+dashboard currently reads this repository file or dashboard-side settings is
+a separate, panel-side state — see section 2; committing this file does not
+by itself switch the panel's config source.
+
 Context7 library ID convention: `/cynrath/agent-context-kit`. **Confirm the actual library ID in your Context7 dashboard before switching configuration sources**. Indexing, ownership and verified-badge status are separate.
 
 ## 2. Existing ownership and configuration source

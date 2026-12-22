@@ -23,8 +23,9 @@ warm store when possible without ever forcing `--offline` on a cold miss.
 never cached. Remote warm-run savings are still under observation and no
 percentage gain is claimed.
 
-TASK-0286 hardens this further (SHA-pinned actions, package smoke, self-scan,
-MCP smoke).
+The committed `ci.yml` additionally pins every action by full commit SHA and
+runs package smoke, a dogfood self-scan (`doctor` + `scan --ci`), and the
+full test suite (including MCP conformance tests) on every matrix job.
 
 ## GitHub Action distribution
 
@@ -99,8 +100,15 @@ not permission to republish or move a tag. See ADR-0033's latest amendment.
 
 ## Protected-branch documentation changes
 
-The current master ruleset requires the named platform matrix checks.
-DOCS_ONLY runs may therefore pass CI while remaining merge-blocked because
-the skipped matrix jobs do not expose the required expanded check names.
-Do not bypass required checks or treat missing checks as successful.
-Changes to the current CI guide require FULL validation.
+The master ruleset requires the named platform matrix checks
+(`verify …`, `package-smoke …`, `extension / node-22`, `self-scan`,
+action smoke). To keep docs-only PRs mergeable without running code
+checks for prose changes, those jobs no longer skip on `DOCS_ONLY`: they
+run a disclosed **light mode** (frozen install, lint/format, text hygiene,
+docs contract tests for `verify`; build + version probe for
+`package-smoke`; manifest contract + version parity for `extension`) and
+state in the step summary that full build/test/smoke was intentionally
+skipped. Light success is docs-scope proof only — never quote it as full
+product proof. Any code, test, script, or mixed change classifies FULL
+(`scripts/ci-scope.mjs`, fail-closed on uncertainty) and runs everything.
+Changes to this CI guide or the workflow itself require FULL validation.
