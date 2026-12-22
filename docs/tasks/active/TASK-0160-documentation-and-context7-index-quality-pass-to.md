@@ -96,16 +96,16 @@ start). No reset/clean/stash/rebase/force/history rewrite.
 
 ## Acceptance criteria
 
-- [~] AC-001 Every current doc inventoried and classified; verified defects fixed at source; the three diagnostic questions each answered completely in one canonical section (prereq, cwd, exact commands, expected result, side effects, errors/recovery).
-- [ ] AC-002 `context7.json` conflict removed with official semantics proven by tests (docs/benchmarks/public-evidence.md included; root benchmarks fixtures excluded; no unintended folder pulled in); root README effect documented; historical ADRs kept on disk, not indexed blindly.
-- [ ] AC-003 CLI/config/API parity tests derive truth from real registrations/schemas (both directions: missing-in-docs and invented-in-docs), not from comparing a generated list to itself.
-- [ ] AC-004 Allowlisted markdown examples execute against the local CLI in isolated temp repos (separate HOME/config/cache, local Git identity, timeout, cleanup); non-executable/external blocks counted with reasons.
-- [ ] AC-005 Workflow/init/sync/pack/scan-threshold behaviors covered by positive+negative tests (wrong bundle extension and missing evidence really fail; no `--force` bypass; fixture verdicts never presented as real approval).
-- [ ] AC-006 Index/link tests: schema validity, include/exclude examples, parent-exclusion priority, basename collisions, broken links/anchors, case sensitivity, duplicate headings, broken code fences; remote link checks NOT required in offline CI.
-- [ ] AC-007 100-question evaluation measured before and after with the same tool; target >=96/100 complete local answers with zero missing critical scenarios; failures fixed and re-measured; unevaluated/semantic items reported separately; no question silently dropped; local score never presented as the official Context7 benchmark.
-- [ ] AC-008 Full local gate run with recorded results: lint, format:check, typecheck, build, test, smoke:cli, smoke:package, CLI --version/config check/doctor/task doctor/skills validate/instructions/scan --ci, git diff --check (plus gen:schemas diff review if schema surface changed).
-- [ ] AC-009 Final review pass: no false security advice, no broken example, no out-of-scope doc churn, no fake-positive test, no publish risk; findings recorded with severity + file/line; high-severity issues fixed and retested.
-- [ ] AC-010 Task evidence/checkpoint/completion synchronized per repo rules; local commits only (no push/PR/release); final Turkish review report delivered; work stops for joint user+ChatGPT review.
+- [x] AC-001 Every current doc inventoried and classified; verified defects fixed at source; the three diagnostic questions each answered completely in one canonical section (prereq, cwd, exact commands, expected result, side effects, errors/recovery).
+- [x] AC-002 `context7.json` conflict removed with official semantics proven by tests (docs/benchmarks/public-evidence.md included; root benchmarks fixtures excluded; no unintended folder pulled in); root README effect documented; historical ADRs kept on disk, not indexed blindly.
+- [x] AC-003 CLI/config/API parity tests derive truth from real registrations/schemas (both directions: missing-in-docs and invented-in-docs), not from comparing a generated list to itself.
+- [x] AC-004 Allowlisted markdown examples execute against the local CLI in isolated temp repos (separate HOME/config/cache, local Git identity, timeout, cleanup); non-executable/external blocks counted with reasons.
+- [x] AC-005 Workflow/init/sync/pack/scan-threshold behaviors covered by positive+negative tests (wrong bundle extension and missing evidence really fail; no `--force` bypass; fixture verdicts never presented as real approval).
+- [x] AC-006 Index/link tests: schema validity, include/exclude examples, parent-exclusion priority, basename collisions, broken links/anchors, case sensitivity, duplicate headings, broken code fences; remote link checks NOT required in offline CI.
+- [x] AC-007 100-question evaluation measured before and after with the same tool; target >=96/100 complete local answers with zero missing critical scenarios; failures fixed and re-measured; unevaluated/semantic items reported separately; no question silently dropped; local score never presented as the official Context7 benchmark.
+- [x] AC-008 Full local gate run with recorded results: lint, format:check, typecheck, build, test, smoke:cli, smoke:package, CLI --version/config check/doctor/task doctor/skills validate/instructions/scan --ci, git diff --check (plus gen:schemas diff review if schema surface changed).
+- [x] AC-009 Final review pass: no false security advice, no broken example, no out-of-scope doc churn, no fake-positive test, no publish risk; findings recorded with severity + file/line; high-severity issues fixed and retested.
+- [!] AC-010 Task evidence/checkpoint/completion synchronized per repo rules; local commits only (no push/PR/release); final Turkish review report delivered; work stops for joint user+ChatGPT review. BLOCKED (external): `ackit task start TASK-0160` refused — TASK-0159 (pre-existing, not owned by this task) is the single active task. This task remains `pending` with evidence AC-001..AC-009 verified; do not complete/block TASK-0159 from here. Unblock: after TASK-0159 concludes, `ackit task start TASK-0160` then `ackit task complete TASK-0160`, then archive.
 
 ## Test steps
 
@@ -146,6 +146,67 @@ are never deleted, so no content recovery is needed.
 
 ## Completion notes
 
-(placeholder — filled with real command outputs and pass counts before any
-completion claim; verifier bundle/verdict flow per repo rules if the workflow
-gate requires it, never self-approved as independent verification)
+Local-only work; NOT published, NOT pushed. Starting point:
+`859bbb983816a4c9a0410cd2d35f059ba217d77b` on `master` (clean tree).
+Plan committed first as `73a7b88` (local only). Implementation follows in
+focused local commits (docs/config, tests/scripts, this task file); verify
+with `git log --oneline 859bbb9..HEAD` — `master` is ahead of `origin/master`
+by local commits only.
+
+**Evaluation (area H, same frozen BM25 tool + same 100 questions):**
+baseline on starting tree **54/100** (install 3/10, cli 0/20, config 5/10,
+context 6/10, agent-integration 10/10, tasks 6/10, mcp-sdk 10/10,
+security 8/10, evidence 6/10; critical INS-01/CTX-01/EVD-01 all failing;
+374 corpus sections) → final **100/100** (all categories full; 200 corpus
+sections; zero critical misses). This is a LOCAL retrieval measure, not the
+official Context7 benchmark; no live score is claimed. Dataset expectations
+for CFG-08/CFG-09 were corrected to the canonical policy.md sections and
+applied identically to both measurements (baseline recomputed on the
+starting tree with the final tool/questions).
+
+**New permanent tests (all offline, temp-fixture isolated):**
+`tests/contract/context7-index.test.ts` (10), `cli-parity.test.ts` (6),
+`config-parity.test.ts` (6), `docs-behavior.test.ts` (6),
+`docs-examples.test.ts` (1; executed=42 lines, skips counted with reasons),
+`docs-evaluation.test.ts` (4). Dist-spawning suites added to `test:heavy`
+and excluded from `test:unit` in `package.json`; CI `verify` already runs
+`pnpm test` after build, so no workflow file change was needed (publish
+jobs/permissions/triggers untouched).
+
+**Gate results (2026-12-22, this checkout):** `pnpm lint` exit 0 (1
+pre-existing warning in packages/local-tools), `format:check` exit 0,
+`typecheck` exit 0, `gen:schemas` exit 0 with NO diff, `build` exit 0,
+`smoke:cli` PASS, `smoke:package` PASS (875 entries, tarball SHA in log),
+`--version` 0.6.1, `config check` OK, `doctor`/`task doctor`/
+`skills validate`/`instructions`/`scan --ci` all exit 0 (scan readiness
+98/100, threshold pass), `check-text-hygiene --repo` clean (2838 files).
+Full `pnpm test`: run 1 = 1518 passed / 5 failed / 4 skipped — 1 real
+failure in pre-existing `docs-gate.test.ts` (cli.md lacked literal
+`ackit status [id]`; fixed, rerun green), 4 ENOTEMPTY temp-cleanup flakes
+in untouched desktop/local-tools files (standalone rerun: green). Run 2 =
+1521 passed / 2 failed / 4 skipped — two different load flakes in untouched
+files (`ci-pinning`, `verification`), both standalone-rerun green (56/56).
+Starting-tree scan baseline had the same 7 LOW findings; no new findings.
+
+**Key verified fixes:** context7.json benchmarks basename conflict removed
+(official: excludeFolders wins, bare names match any depth), decisions moved
+out of the Context7 index (kept on disk), root README auto-inclusion
+documented; cli.md rebuilt from real `--help` tree (pack --profile/
+--manifest/defaults, scan --compare, doctor row, instructions/optimize/
+readiness options); severityThreshold default `low` proven by fixture
+(LOW fails default `scan --ci`, passes under repo `medium`) and documented
+separately from readiness gates; workflow-example bundle/record path
+mismatch reproduced (exit 2, "has no v2 bundle digest" / "not found") and
+fixed to `.ackit/reviews/*.json`; workflow-adoption verdict path + missing
+plan-file step fixed; architecture "reserved/not implemented" stale section
+corrected; SDK root-type table + 12 missing exported types added; MCP
+`ackit_project_doctor` tunnel alias documented.
+
+**Blocked tail (AC-010):** `ackit task start TASK-0160` exits 2 —
+"another task is already active (TASK-0159 …)". TASK-0159 is pre-existing
+and not owned by this task; it was not modified. This task therefore stays
+`pending` (evidence registry: AC-001..AC-009 verified, AC-010 unverified;
+`evidence validate` exit 1 on AC-010 only) until TASK-0159 concludes. No
+independent verdict was self-issued; fixture verdicts in tests are never
+presented as real approval. Stop point reached: joint user + ChatGPT review
+before any publishing decision.
