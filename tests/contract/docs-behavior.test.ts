@@ -170,7 +170,10 @@ describe("scan --ci threshold semantics (config reference)", () => {
 describe("pack manifest inspection (context budget)", () => {
   it("records budget, secret and scrubbed reasons in full mode; compact is digest+counts", async () => {
     const root = await makeFixture(async (r) => {
-      await writeFile(path.join(r, "README.md"), `# fixture\nLocal checkout: ${r}\n`, "utf8");
+      // Machine-local path shapes differ per platform: the pack scrubber
+      // matches drive-letter/home shapes, not bare POSIX temp dirs.
+      const localPath = process.platform === "win32" ? r : "/home/runner/work/local-fixture";
+      await writeFile(path.join(r, "README.md"), `# fixture\nLocal checkout: ${localPath}\n`, "utf8");
       await writeFile(path.join(r, "big.md"), `${"word ".repeat(400)}\n`, "utf8");
       // Fake AWS-shaped fixture key, assembled at runtime so the literal
       // pattern never appears in tracked source (push-protection hygiene);
