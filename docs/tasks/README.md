@@ -5,13 +5,16 @@ The current TypeScript task store reads `docs/tasks/active/` and, with `--all`,
 new records with the repository-built CLI; `task doctor` validates their IDs,
 dependencies and single-active state.
 
-Root-level `TASK-*.md` and `PROJECT-CONTROL-*.md` files preserve the earlier
-implementation and migration history. They use a separate namespace: a matching
-numeric ID in that history and in the current store is not a duplicate live
-task. The historical files are intentionally not loaded or renumbered by the
-current task store. Keep their contents and paths as evidence.
+On 2026-12-22 the maintainer directed a cleanup (check first, then archive):
+the legacy root-level `TASK-*.md` / `PROJECT-CONTROL-*.md` files (earlier
+implementation and migration history, separate ID namespace) were **removed
+from the working tree** — they remain recoverable from git history before
+this change. They were not moved into `archive/` because their numeric IDs
+collide with the current store's namespace. Remaining unfinished tasks were
+likewise archived uncompleted on the same date; each carries an
+"Archive closure (2026-12-22)" note saying so.
 
-Completed current tasks are archived only after their literal acceptance
+Completed current tasks are archived after their literal acceptance
 criteria and completion evidence pass. Historical blocked records retain the
 unperformed/superseded acceptance items they describe; a later successful release
 does not retroactively complete them.
