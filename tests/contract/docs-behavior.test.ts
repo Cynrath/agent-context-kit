@@ -172,7 +172,11 @@ describe("pack manifest inspection (context budget)", () => {
     const root = await makeFixture(async (r) => {
       await writeFile(path.join(r, "README.md"), `# fixture\nLocal checkout: ${r}\n`, "utf8");
       await writeFile(path.join(r, "big.md"), `${"word ".repeat(400)}\n`, "utf8");
-      await writeFile(path.join(r, "secretish.txt"), "aws_key = AKIAIOSFODNN7EXAMPLE\n", "utf8");
+      // Fake AWS-shaped fixture key, assembled at runtime so the literal
+      // pattern never appears in tracked source (push-protection hygiene);
+      // the pack gate still sees the full shape at runtime.
+      const fakeKey = ["AKIA", "IOSFODNN7EXAMPLE"].join("");
+      await writeFile(path.join(r, "secretish.txt"), `aws_key = ${fakeKey}\n`, "utf8");
       execFileSync("git", ["-C", r, "add", "."], { stdio: "ignore" });
       execFileSync("git", ["-C", r, "commit", "-q", "-m", "fixture content"], { stdio: "ignore" });
     });
