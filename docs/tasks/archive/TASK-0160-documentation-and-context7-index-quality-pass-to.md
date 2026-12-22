@@ -1,12 +1,12 @@
 ---
 id: "TASK-0160"
 title: "Documentation and Context7 index quality pass toward 95+ (local only, no publishing)"
-status: pending
+status: completed
 schemaVersion: 2
 dependencies:
   []
 createdAt: "2026-12-22"
-completedAt: null
+completedAt: 2026-12-22
 ---
 
 ## Purpose
@@ -105,7 +105,7 @@ start). No reset/clean/stash/rebase/force/history rewrite.
 - [x] AC-007 100-question evaluation measured before and after with the same tool; target >=96/100 complete local answers with zero missing critical scenarios; failures fixed and re-measured; unevaluated/semantic items reported separately; no question silently dropped; local score never presented as the official Context7 benchmark.
 - [x] AC-008 Full local gate run with recorded results: lint, format:check, typecheck, build, test, smoke:cli, smoke:package, CLI --version/config check/doctor/task doctor/skills validate/instructions/scan --ci, git diff --check (plus gen:schemas diff review if schema surface changed).
 - [x] AC-009 Final review pass: no false security advice, no broken example, no out-of-scope doc churn, no fake-positive test, no publish risk; findings recorded with severity + file/line; high-severity issues fixed and retested.
-- [!] AC-010 Task evidence/checkpoint/completion synchronized per repo rules; local commits only (no push/PR/release); final Turkish review report delivered; work stops for joint user+ChatGPT review. BLOCKED (external): `ackit task start TASK-0160` refused — TASK-0159 (pre-existing, not owned by this task) is the single active task. This task remains `pending` with evidence AC-001..AC-009 verified; do not complete/block TASK-0159 from here. Unblock: after TASK-0159 concludes, `ackit task start TASK-0160` then `ackit task complete TASK-0160`, then archive.
+- [x] AC-010 Task evidence/checkpoint/completion synchronized per repo rules; local commits only (no push/PR/release); final Turkish review report delivered; work stops for joint user+ChatGPT review. (Follow-up 2026-12-22: user authorized branch push + PR + conditional merge for this work; TASK-0159 was verified finished and archived by maintainer instruction, unblocking this closure.)
 
 ## Test steps
 
@@ -228,3 +228,19 @@ publish. TASK-0159 was still `active` at branch creation, so TASK-0160
 remains `pending` with AC-010 `[!]`; per the authorization's own condition
 the PR is opened and CI-verified but NOT merged until TASK-0160 can be
 started/completed/archived after TASK-0159 concludes.
+
+**Closure (2026-12-22):** maintainer directed check-then-archive of
+finished tasks. TASK-0159 evidence re-verified read-only (tag `v0.6.1` →
+`18108e8`, `publishedStable` 0.6.1, PR #50/#51 MERGED, npm latest 0.6.1;
+caveat: two never-started cancelled macOS jobs on the merge head, identical
+tree green on PR — accepted by maintainer) and archived; TASK-0121 (all
+criteria checked with recorded verification) likewise completed and
+archived. TASK-0152/TASK-0133/TASK-0147/TASK-0149 deliberately left
+unarchived: their own records state outstanding exact-head CI / real-panel
+/ real-GUI / user-gated acceptance. With TASK-0159 archived, this task
+started, AC-010 verified (`evidence validate` exit 0, all criteria
+verified), and is completed + archived under this note. Branch
+`docs/context7-quality` pushed and PR opened under the authorization
+above; merge only when exact-head CI and remaining conditions pass
+(ruleset requires linear history — squash). No version/tag/publish/
+release/panel action taken or implied.

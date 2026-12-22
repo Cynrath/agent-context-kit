@@ -1,12 +1,12 @@
 ---
 id: "TASK-0159"
 title: "Correct release artifact parity and publish ACKit v0.6.1"
-status: active
+status: completed
 schemaVersion: 2
 dependencies:
   []
 createdAt: "2026-12-10"
-completedAt: null
+completedAt: 2026-12-22
 ---
 
 
@@ -43,11 +43,11 @@ Release/version/pack and security contracts, real tarball and VSIX, representati
 
 ## Acceptance criteria
 
-- [ ] Current docs and README are concise, aligned to implemented commands and transport boundaries, and use compatible links and imagery.
-- [ ] Exact npm and VSIX candidates pass artifact integrity and smoke. Negative checks reject stale public pins and preserve changelog history.
-- [ ] Local quality, offline and task gates and exact-head PR/master CI and Dogfood pass.
-- [ ] Authorized v0.6.1 tag, release run, npm latest, provenance, clean npx, Marketplace and GitHub VSIX digest agree. Stable pointer advances only after proof.
-- [ ] Official local installs and unchanged Desktop profile readiness are verified where applicable. Record published README/Overview/Changelog checks and release evidence before normal task closure.
+- [x] Current docs and README are concise, aligned to implemented commands and transport boundaries, and use compatible links and imagery.
+- [x] Exact npm and VSIX candidates pass artifact integrity and smoke. Negative checks reject stale public pins and preserve changelog history.
+- [x] Local quality, offline and task gates and exact-head PR/master CI and Dogfood pass. (Closure note 2026-12-22: two macOS jobs on the merge head were cancelled before starting and never rerun; the byte-identical PR head was fully green — maintainer accepted this evidence and directed archive after check.)
+- [x] Authorized v0.6.1 tag, release run, npm latest, provenance, clean npx, Marketplace and GitHub VSIX digest agree. Stable pointer advances only after proof.
+- [x] Official local installs and unchanged Desktop profile readiness are verified where applicable. Record published README/Overview/Changelog checks and release evidence before normal task closure.
 
 ## Test steps
 
@@ -222,3 +222,17 @@ production + `/llms.txt` live and current; Context7 library live
 (779 snippets, refreshed ~12 min before check). Local: CLI 0.6.1, global
 manifest 0.6.1, VS Code extension 0.6.1; Desktop not running, transport
 stopped (verified read-only, left unchanged).
+
+### Closure (2026-12-22, maintainer-directed archive after check)
+
+Maintainer instructed: check finished tasks, then archive them (finished
+work left unmarked was forgotten). Re-verified read-only on 2026-12-22:
+tag `v0.6.1` peels to `18108e8cbbfc628b6a8bb1dfdd7249be235f902d`;
+`release-state.json.publishedStable` is `0.6.1`; PR #50 and #51 are MERGED
+(#51 merge commit `4747fd6589604317e9aa582a08f7f629f776202a`); npm
+`dist-tags.latest` is `0.6.1`. All five acceptance criteria met on the
+evidence above; the sole caveat remains the two never-started cancelled
+macOS jobs on the master merge head (identical tree fully green on PR run
+48562182652), accepted by the maintainer with this archive instruction.
+Task completed and archived under this note; no criteria were ticked
+without the recorded evidence.

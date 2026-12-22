@@ -1,11 +1,11 @@
 ---
 id: "TASK-0121"
 title: "Branch history privacy remediation - narrow maintainer-approved redaction"
-status: pending
+status: completed
 schemaVersion: 2
 dependencies: []
 createdAt: "2026-11-30"
-completedAt: null
+completedAt: 2026-12-22
 ---
 
 ## Purpose
@@ -124,3 +124,10 @@ matches (one benign prose line in TASK-0134). No real credentials visible,
 so no redaction and no rotation recommendation; the prior classification
 (fixtures vs public values) stands. Status stays pending; any future rewrite
 remains under this task's narrow authorization only.
+
+Closure (2026-12-22, maintainer-directed archive after check): all
+acceptance criteria above are checked with recorded verification (rewrite
+verified, rescan clean, scoped push reconciled, residual exposure
+documented; Round-04 re-check found no real credentials). The `pending`
+status was the forgotten marking the maintainer directed to clean up.
+Completed and archived under this note; TASK-0120/TASK-0114 untouched.
