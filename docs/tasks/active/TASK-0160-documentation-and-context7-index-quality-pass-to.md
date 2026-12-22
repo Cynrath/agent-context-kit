@@ -210,3 +210,21 @@ and not owned by this task; it was not modified. This task therefore stays
 independent verdict was self-issued; fixture verdicts in tests are never
 presented as real approval. Stop point reached: joint user + ChatGPT review
 before any publishing decision.
+
+**Follow-up authorization (2026-12-22, user-authorized on branch
+`docs/context7-quality`):** the user explicitly authorized creating the
+local branch from `d6db105`, pushing only that branch, opening/updating the
+`master`-targeted PR, merging that PR only when required review/CI (and
+task-closure) conditions are met, then deleting only this work's local and
+remote branch and fast-forwarding local `master`. Explicitly NOT authorized
+and not done: direct `master` push, force-push/rebase/reset-hard/clean,
+version change, tag, npm/NuGet/Marketplace publish, GitHub Release,
+workflow dispatch, Context7/Docs7 panel changes. Verified before push:
+`origin/master` still `859bbb9`, the four local commits are linear on it,
+no pre-existing PR/branch for this work; ruleset `protect-master` requires
+linear history (squash-only) plus 12 status checks and has no approval
+rule; `release.yml` triggers only on `v*.*.*` tags, so a merge cannot
+publish. TASK-0159 was still `active` at branch creation, so TASK-0160
+remains `pending` with AC-010 `[!]`; per the authorization's own condition
+the PR is opened and CI-verified but NOT merged until TASK-0160 can be
+started/completed/archived after TASK-0159 concludes.
