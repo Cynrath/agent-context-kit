@@ -308,4 +308,3 @@ Round-39 graph-fix 2026-11-30 (unified execution order correction): this task is
 ## Archive closure (2026-12-22)
 
 Maintainer-directed archive after check: this task was unfinished at archive time (see criteria above). Archived uncompleted to empty docs/tasks/active/ per maintainer instruction; record preserved verbatim. Reopen by moving back to active/ when resuming.
-

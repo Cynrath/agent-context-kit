@@ -250,4 +250,3 @@ paths untouched); no GUI behavior change, no AC boxes touched here.
 ## Archive closure (2026-12-22)
 
 Maintainer-directed archive after check: this task was unfinished at archive time (see criteria above). Archived uncompleted to empty docs/tasks/active/ per maintainer instruction; record preserved verbatim. Reopen by moving back to active/ when resuming.
-

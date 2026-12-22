@@ -103,4 +103,3 @@ Implementation candidate: root add/edit uses explicit exact-path native confirma
 ## Archive closure (2026-12-22)
 
 Maintainer-directed archive after check: this task was unfinished at archive time (see criteria above). Archived uncompleted to empty docs/tasks/active/ per maintainer instruction; record preserved verbatim. Reopen by moving back to active/ when resuming.
-

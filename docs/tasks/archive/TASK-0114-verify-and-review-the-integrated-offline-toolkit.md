@@ -200,4 +200,3 @@ Addendum 2026-11-28 (TASK-0119 completed, HEAD 61b0522): full suite 153 files, 8
 ## Archive closure (2026-12-22)
 
 Maintainer-directed archive after check: this task was unfinished at archive time (see criteria above). Archived uncompleted to empty docs/tasks/active/ per maintainer instruction; record preserved verbatim. Reopen by moving back to active/ when resuming.
-
