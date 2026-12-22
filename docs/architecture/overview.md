@@ -54,19 +54,18 @@ shared/           exit codes, diagnostics sanitizer, version source, tokens
 
 `src/index.ts` is the frozen public SDK surface (contract-tested). CLI (`src/cli/**`), MCP (`src/mcp/**`), dashboard, GitHub Action, and VS Code extension all reuse `scanRepository` / `buildContextPack` / `buildInstructionGraph` / `loadAckitConfig` via this boundary. External consumers (`npm install @cynrath/agent-context-kit` → `import { scanRepository }`) use the same ESM import. `src/core/**` is internal; the distributed `package.json` `exports` exposes only `"."` and `"./mcp"`.
 
-### Reserved subsystems (v0.2.0)
+### Implemented subsystems
 
-The following modules are reserved for v0.2.0 and not yet implemented in this baseline:
+All of the following shipped subsystems exist in this tree (the v0.2.0 plan
+that reserved them is historical; see `docs/v0.2.0/EXECUTION_PLAN.md`):
 
 - `src/core/readiness/` — deterministic readiness scoring engine (`scoreRepository`)
 - `src/core/profiles/` — provider-aware context profiles (Codex, Claude, Copilot, Gemini, generic)
 - `src/core/policy/packs/` — declarative rule packs (YAML/JSON, collision handling, ReDoS-safe)
-- `src/core/dashboard/` + `src/dashboard/ui/` — local localhost-only dashboard/report server
-- `src/core/diagnostics/` — diagnostics and sanitized bundle
+- `src/core/dashboard/` — local localhost-only dashboard/report server
+- `src/cli/commands/diagnostics.ts` + `src/shared/diagnostics.ts` — diagnostics and sanitized bundle
 - `benchmarks/` — performance benchmark fixtures/harness (deterministic, multiplier thresholds)
 - `extensions/vscode/` — official VS Code extension (SDK consumer, VSIX)
-
-No code exists for these subsystems in this baseline commit; they are documented here to pin architecture boundaries before implementation starts. See `docs/v0.2.0/EXECUTION_PLAN.md` and ADRs 0015–0024.
 
 Details: `docs/concepts/*.md`, ADRs under `docs/rebuild/decisions/` and `docs/decisions/`.
 

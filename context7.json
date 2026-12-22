@@ -7,29 +7,18 @@
     "docs/reference",
     "docs/concepts",
     "docs/architecture",
-    "docs/decisions",
     "docs/security",
     "docs/benchmarks"
   ],
   "excludeFolders": [
+    "docs/decisions",
     "docs/tasks",
-    "docs/history",
     "docs/rebuild",
     "docs/v0.2.0",
     "docs/evidence",
-    "node_modules",
-    "dist",
-    "fixtures",
-    "tests",
-    "benchmarks",
-    "specs",
-    "src",
-    ".agents",
-    ".specify",
-    ".ackit-spec-kit"
+    "docs/history"
   ],
   "excludeFiles": [
-    "ADR-0015-v0.2.0-consolidated-release-architecture.md",
     "CHANGELOG.md",
     "CODE_OF_CONDUCT.md",
     "AGENTS.md",

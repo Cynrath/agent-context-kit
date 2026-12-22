@@ -24,6 +24,8 @@ that do not adopt it — this is proven by the legacy-compatibility tests.
 
    ```
    ackit intent new "Make cold scans fast"     # fill + accept the doc
+   # create docs/plans/perf.md with the plan (referenced artifacts must
+   # exist on disk before workflow advance and verification bundle)
    ackit task create "Faster cold scans" \
      --intent INTENT-0001 --plan docs/plans/perf.md
    ackit workflow set TASK-0007 --profile standard
@@ -48,8 +50,8 @@ that do not adopt it — this is proven by the legacy-compatibility tests.
 
    ```
    ackit verification bundle TASK-0007 --format json --out .ackit/reviews/bundle.json
-   # fresh verifier reviews the bundle + authors ackit.verdict.v1
-   ackit verification record TASK-0007 --verdict docs/verdict-7.yaml --bundle .ackit/reviews/bundle.json
+   # fresh verifier reviews the bundle + authors ackit.verdict.v1 at .ackit/reviews/verdict-7.yaml
+   ackit verification record TASK-0007 --verdict .ackit/reviews/verdict-7.yaml --bundle .ackit/reviews/bundle.json
    # stored as ackit.verdict.v2 (state-bound); fresh-context verdicts REQUIRE --bundle proof
    ```
 

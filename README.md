@@ -41,7 +41,7 @@ ackit scan --ci
 ackit pack --profile codex --max-tokens 50000
 ```
 
-Use `init --dry-run` to preview onboarding. The instruction graph explains precedence and scope for Codex, Claude Code, Copilot and Gemini. The CI scan gates findings at the configured severity. The context pack selects and explains what fits the chosen provider and budget.
+Use `init --dry-run` to preview onboarding. An existing `AGENTS.md` without an ACKit managed block is refused and preserved byte-for-byte — see [Initialize an existing repository](https://cynrath-agent-context-kit.docs7.io/guides/getting-started) for the adoption path. The instruction graph explains precedence and scope for Codex, Claude Code, Copilot and Gemini. The CI scan gates findings at the configured severity. The context pack selects and explains what fits the chosen provider and budget.
 
 ### Explore the results
 

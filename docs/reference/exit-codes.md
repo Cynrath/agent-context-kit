@@ -1,6 +1,9 @@
 # Exit Codes
 
-Frozen taxonomy for every `ackit` command (ADR-0007):
+Frozen taxonomy for every `ackit` command (ADR-0007). The global CLI options
+(`--root`, `--config`, `--json`, `--quiet`, `--no-color`, `--verbose`,
+`--debug`, `--strict`) apply before every subcommand and do not change this
+taxonomy:
 
 | Code | Meaning |
 |---|---|

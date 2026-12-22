@@ -97,6 +97,49 @@ ackit verification record TASK-0007 --verdict .ackit/reviews/verdict-7.yaml --bu
 ackit verification show TASK-0007            # --json adds bound/fresh/problemCode + independent/reviewedBundleDigest/independenceCode
 ```
 
+## Complete a task with fresh evidence and an independent verdict
+
+Exact sequence for a workflow task (replace `TASK-0007` with your ID). Run
+from the repository root; review artifacts stay under `.ackit/reviews/`
+(gitignored and excluded from state binding, so authoring them never stales
+the proof). `--out` creates parent directories automatically.
+
+```bash
+# 1. Derive the evidence registry from the task's acceptance criteria,
+#    then link fresh, typed proof to every criterion:
+ackit evidence sync TASK-0007
+ackit evidence verify TASK-0007 --criterion AC-001 --type test --ref "pnpm test (guard suite green)"
+ackit evidence validate TASK-0007   # exit 1 while any criterion is unverified
+
+# 2. Advance to the verify stage and record the verification attempt:
+ackit workflow advance TASK-0007
+ackit workflow verify TASK-0007 --outcome pass
+
+# 3. Export the state-bound bundle in the JSON format record accepts
+#    (the default markdown bundle is refused by record --bundle):
+ackit verification bundle TASK-0007 --format json --out .ackit/reviews/bundle-7.json
+
+# 4. A fresh-context verifier reviews that exact bundle and authors
+#    ackit.verdict.v1 at .ackit/reviews/verdict-7.yaml, then registers it
+#    against the same bundle path:
+ackit verification record TASK-0007 --verdict .ackit/reviews/verdict-7.yaml --bundle .ackit/reviews/bundle-7.json
+
+# 5. Confirm the composed gate passes, then complete (no --force):
+ackit evidence validate TASK-0007
+ackit task complete TASK-0007
+```
+
+Failure handling: if `task complete` still blocks, the message names the
+blocker — missing/stale evidence (`CRITERION_UNVERIFIED`), a stale verdict
+(`VERDICT-STATE-STALE`: state moved after review — re-export the bundle and
+re-verify), a missing independence proof (`VERDICT-INDEPENDENCE-UNPROVEN`:
+register a fresh-context verdict with `--bundle`), or drift. Fix the named
+cause and repeat from the bundle step; do not bypass with `--force`, which
+is a tier-2 policy boundary, not a routine path. A verdict recorded before
+any later source/evidence/config change is stale by design — re-verify
+instead of reusing it (replayed content is refused with
+`VERDICT-REPLAY-REJECTED`).
+
 ## Verifier independence (ADR-0031)
 
 `context: "fresh"` in the verdict file is a claim; the reviewed bundle is
@@ -108,8 +151,8 @@ accepted where independence is required:
 - fresh claim without `--bundle` proof → registration refused with
   `VERDICT-INDEPENDENCE-UNPROVEN` (self-issued artifacts cannot silently
   qualify as independent);
-- `context: "same"` verdicts register fine without proof but are marked
-  non-independent — and block `task complete` with
+- Same-context verdicts (`context: "same"`) register fine without proof but
+  are marked non-independent — and block `task complete` with
   `VERDICT-INDEPENDENCE-UNPROVEN` wherever the effective profile requires
   a verdict;
 - re-presenting already-registered verdict content is refused with

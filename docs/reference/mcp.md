@@ -110,7 +110,8 @@ the root install downloads no browser and compiles no native code.
 | `ackit_process_terminate`, `ackit_process_kill`, `ackit_process_list` | Owned-tree termination (kill is owned-only by design); owned session list |
 
 Connected sessions (`ACKIT_LOCAL_TUNNEL_SESSION=1`) additionally expose
-tunnel-only legacy aliases bound to the same guarded handlers — fileops
+tunnel-only legacy aliases bound to the same guarded handlers —
+`ackit_project_doctor`, fileops
 (`write_text_file`, `create_directory`, `move_file`, `delete_path`,
 `write_file`, `edit_block`, `write_pdf`, `read_file`, `start_search`,
 `list_directory`, `read_text_file`), process (`run_command`,
