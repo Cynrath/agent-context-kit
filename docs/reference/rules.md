@@ -30,8 +30,12 @@ credential-shaped literals, root escapes).
 ACKIT003 distinguishes typed declarations, comparisons and structured test
 tallies from literal assignments. Quoted JSON keys and literal initializers
 still count. A status label never grants an exception to a whole line.
-The export guard checks decoded JSON text, including escaped line breaks,
-keys and values. It checks Markdown as text. Scan suppressions do not authorize
+Scan and the export guard both check decoded JSON text, including escaped
+line breaks, keys and values: for files that parse as JSON containers, the
+secret rules (ACKIT001–004) also run over decoded string tokens with raw
+offset mapping, de-duplicated against raw findings, so an assignment hidden
+behind JSON escaping cannot pass scan while failing pack (or vice versa).
+The export guard checks Markdown as text. Scan suppressions do not authorize
 a secret in a pack, handoff or verification bundle.
 
 ## Suppression

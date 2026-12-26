@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { RepositoryRoot } from "../filesystem/root.js";
 import { collectScanTargets } from "../filesystem/scan-targets.js";
 import { DEFAULT_CONCURRENCY } from "../filesystem/types.js";
+import { collectDecodedSecretDrafts } from "./decoded-json.js";
 import { readInlineSuppressions } from "./inline-suppressions.js";
 import { computeFingerprint, redactEvidence } from "./redact.js";
 import { SUPPRESSION_ADVISORY_ID } from "./rules/catalog.js";
@@ -208,6 +209,69 @@ async function evaluateTarget(
   }
   const suppressions = readInlineSuppressions(content, target.relativePath, knownRules);
   diagnostics.push(...suppressions.diagnostics);
+
+  const emitDraft = (draft: FindingDraft): void => {
+    const position = offsetToLineColumn(content, draft.offset);
+    const evidence = redactEvidence(draft.rawEvidence);
+    const relativePath = target.relativePath;
+    const matchesRule = (directive: { ids: Set<string> }): boolean =>
+      directive.ids.has(draft.ruleId);
+    const suppression =
+      suppressions.directives.get(position.line)?.find(matchesRule) ??
+      suppressions.directives.get(position.line - 1)?.find(matchesRule);
+    if (suppression) suppression.used = true;
+    const finding = FindingSchema.parse({
+      ruleId: draft.ruleId,
+      severity: draft.severity,
+      category: draft.category,
+      message: draft.message,
+      relativePath,
+      line: position.line,
+      column: position.column,
+      fingerprint: computeFingerprint({
+        ruleId: draft.ruleId,
+        relativePath,
+        line: position.line,
+        column: position.column,
+        redactedEvidence: evidence,
+      }),
+      evidence,
+      remediation: draft.remediation,
+      documentationKey: draft.documentationKey,
+      suppressed: suppression !== undefined,
+      suppressionReason:
+        suppression !== undefined ? `inline ackit-ignore on line ${suppression.line}` : null,
+    });
+    findings.push(finding);
+    if (suppression !== undefined) {
+      // Every applied bypass is itself a visible, non-suppressible advisory.
+      findings.push(
+        FindingSchema.parse({
+          ruleId: SUPPRESSION_ADVISORY_ID,
+          severity: "low",
+          category: "hygiene",
+          message: `finding ${draft.ruleId} suppressed via inline marker; verify the reason is still valid`,
+          relativePath,
+          line: suppression.line,
+          column: 1,
+          fingerprint: computeFingerprint({
+            ruleId: SUPPRESSION_ADVISORY_ID,
+            relativePath,
+            line: suppression.line,
+            column: 1,
+            redactedEvidence: `suppressed:${draft.ruleId}`,
+          }),
+          evidence: `ackit-ignore:${draft.ruleId}`,
+          remediation:
+            "Remove the stale ackit-ignore marker once the underlying finding is resolved.",
+          documentationKey: "rules/ACKIT099",
+          suppressed: false,
+          suppressionReason: null,
+        }),
+      );
+    }
+  };
+
   for (const rule of rules) {
     if (!rule.appliesTo(target.relativePath)) continue;
     let drafts: FindingDraft[];
@@ -221,67 +285,28 @@ async function evaluateTarget(
       });
       continue;
     }
-    for (const draft of drafts) {
+    for (const draft of drafts) emitDraft(draft);
+  }
+
+  // Decoded-JSON pass: the pack secret gate decodes JSON-container
+  // candidates, so scan must agree on the same content — secret rules run
+  // again over decoded string tokens with raw-offset mapping, de-duplicated
+  // against raw findings (same rule, line and redacted evidence keep the
+  // precise raw finding). Failures here never break raw scanning.
+  try {
+    for (const draft of collectDecodedSecretDrafts(content, target.relativePath, rules)) {
       const position = offsetToLineColumn(content, draft.offset);
       const evidence = redactEvidence(draft.rawEvidence);
-      const relativePath = target.relativePath;
-      const matchesRule = (directive: { ids: Set<string> }): boolean =>
-        directive.ids.has(draft.ruleId);
-      const suppression =
-        suppressions.directives.get(position.line)?.find(matchesRule) ??
-        suppressions.directives.get(position.line - 1)?.find(matchesRule);
-      if (suppression) suppression.used = true;
-      const finding = FindingSchema.parse({
-        ruleId: draft.ruleId,
-        severity: draft.severity,
-        category: draft.category,
-        message: draft.message,
-        relativePath,
-        line: position.line,
-        column: position.column,
-        fingerprint: computeFingerprint({
-          ruleId: draft.ruleId,
-          relativePath,
-          line: position.line,
-          column: position.column,
-          redactedEvidence: evidence,
-        }),
-        evidence,
-        remediation: draft.remediation,
-        documentationKey: draft.documentationKey,
-        suppressed: suppression !== undefined,
-        suppressionReason:
-          suppression !== undefined ? `inline ackit-ignore on line ${suppression.line}` : null,
-      });
-      findings.push(finding);
-      if (suppression !== undefined) {
-        // Every applied bypass is itself a visible, non-suppressible advisory.
-        findings.push(
-          FindingSchema.parse({
-            ruleId: SUPPRESSION_ADVISORY_ID,
-            severity: "low",
-            category: "hygiene",
-            message: `finding ${draft.ruleId} suppressed via inline marker; verify the reason is still valid`,
-            relativePath,
-            line: suppression.line,
-            column: 1,
-            fingerprint: computeFingerprint({
-              ruleId: SUPPRESSION_ADVISORY_ID,
-              relativePath,
-              line: suppression.line,
-              column: 1,
-              redactedEvidence: `suppressed:${draft.ruleId}`,
-            }),
-            evidence: `ackit-ignore:${draft.ruleId}`,
-            remediation:
-              "Remove the stale ackit-ignore marker once the underlying finding is resolved.",
-            documentationKey: "rules/ACKIT099",
-            suppressed: false,
-            suppressionReason: null,
-          }),
-        );
-      }
+      const duplicate = findings.some(
+        (finding) =>
+          finding.ruleId === draft.ruleId &&
+          finding.line === position.line &&
+          finding.evidence === evidence,
+      );
+      if (!duplicate) emitDraft(draft);
     }
+  } catch {
+    // Decoded pass is additive; raw results above stand.
   }
 
   for (const markers of suppressions.directives.values()) {

@@ -148,6 +148,49 @@ describe("security fixtures over the catalog", () => {
     expect(devGit.findings.some((f) => f.ruleId === "ACKIT080")).toBe(true);
   });
 
+  it("scan decodes JSON string values: escaped credential assignment fires ACKIT003 (pack parity)", async () => {
+    const inner = ["line1", 'password = "fixture-value-127"', "line3"].join("\n");
+    const result = await scanCaseFiles({
+      "data.json": `${JSON.stringify({ note: inner })}\n`,
+    });
+    const hits = result.findings.filter(
+      (f) => f.ruleId === "ACKIT003" && f.relativePath === "data.json",
+    );
+    expect(hits.length).toBeGreaterThanOrEqual(1);
+    expect(hits.every((f) => !f.suppressed)).toBe(true);
+  });
+
+  it("scan decodes \\u-escaped credential keys in JSON (adjacency)", async () => {
+    const result = await scanCaseFiles({
+      "data.json": '{"pass\\u0077ord":"fixture-value-127","password":false}\n',
+    });
+    const hits = result.findings.filter(
+      (f) => f.ruleId === "ACKIT003" && f.relativePath === "data.json",
+    );
+    expect(hits.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("decoded pass does not double-report raw JSON credential findings", async () => {
+    const result = await scanCaseFiles({
+      "data.json": '{"password":"fixture-value-127"}\n',
+    });
+    const hits = result.findings.filter(
+      (f) => f.ruleId === "ACKIT003" && f.relativePath === "data.json",
+    );
+    expect(hits).toHaveLength(1);
+  });
+
+  it("decoded pass keeps benign JSON clean", async () => {
+    const result = await scanCaseFiles({
+      "data.json": `${JSON.stringify({ note: "hello world", count: 3 })}\n`,
+    });
+    expect(
+      result.findings.some((f) =>
+        ["ACKIT001", "ACKIT002", "ACKIT003", "ACKIT004"].includes(f.ruleId),
+      ),
+    ).toBe(false);
+  });
+
   it("ACKIT080 ignores non-dependency sections and pinned specs", async () => {
     const scripts = await scanCaseFiles({
       "package.json": `${JSON.stringify({ name: "x", scripts: { tag: "latest" } }, null, 2)}\n`,

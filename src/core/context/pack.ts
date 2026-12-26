@@ -5,6 +5,7 @@ import { estimateTokens } from "../../shared/tokens.js";
 import { getPackageIdentity } from "../../shared/version.js";
 import type { RepositoryRoot } from "../filesystem/root.js";
 import { collectScanTargets } from "../filesystem/scan-targets.js";
+import { decodedJsonGateLines } from "../scanner/decoded-json.js";
 import {
   ackit001TokenFormats,
   ackit002PrivateKeyBlock,
@@ -98,45 +99,10 @@ function runSecretGate(content: string, rules = PACK_SECRET_GATE_RULES): string[
 }
 
 /**
- * Decoded-JSON gate lines: when a candidate's whole content parses as a JSON
- * container, string keys and values (including escaped line breaks produced
- * by JSON encoding) are collected for a second gate pass. This closes the
- * escape-obfuscation gap where `{"note":"password = \"…\""}` evades the raw
- * catalog pass because the raw text never contains a literal assignment.
- * Key/value adjacency lines (`key: "value"`) are emitted alongside bare
- * values so quoted-key credential fields stay detectable after decoding.
+ * Second gate pass over decoded JSON lines (shared helper in
+ * scanner/decoded-json.ts — same decoding the scanner pipeline uses, so
+ * scan and pack agree on JSON-container content).
  */
-function collectDecodedJsonLines(value: unknown, out: string[]): void {
-  if (typeof value === "string") {
-    out.push(value);
-    return;
-  }
-  if (Array.isArray(value)) {
-    for (const item of value) collectDecodedJsonLines(item, out);
-    return;
-  }
-  if (value !== null && typeof value === "object") {
-    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-      out.push(key);
-      if (typeof entry === "string") out.push(`${key}: ${JSON.stringify(entry)}`);
-      collectDecodedJsonLines(entry, out);
-    }
-  }
-}
-
-function decodedJsonGateLines(content: string): string[] {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(content);
-  } catch {
-    return [];
-  }
-  if (parsed === null || typeof parsed !== "object") return [];
-  const lines: string[] = [];
-  collectDecodedJsonLines(parsed, lines);
-  return lines;
-}
-
 function runSecretGateWithDecodedJson(content: string): string[] {
   const hits = runSecretGate(content);
   if (hits.length > 0) return hits;
