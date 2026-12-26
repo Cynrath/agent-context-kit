@@ -1,11 +1,11 @@
 ---
 id: "TASK-0172"
 title: "0.6.2 follow-up: evidence gate integrity, scan-pack JSON consistency, token and scanner performance, doctor/sync and Windows test flakes"
-status: active
+status: completed
 schemaVersion: 2
 dependencies: []
 createdAt: "2026-12-26"
-completedAt: null
+completedAt: 2026-12-26
 ---
 
 ## Purpose
@@ -111,22 +111,22 @@ ACKit anywhere.
 
 ## Acceptance criteria
 
-- [ ] AC-001: 3317f77 pushed; PR #54 head is this branch; final CI checked.
-- [ ] AC-002: Manual evidence cannot flip status or pass validate by
+- [x] AC-001: 3317f77 pushed; PR #54 head is this branch; final CI checked.
+- [x] AC-002: Manual evidence cannot flip status or pass validate by
       relabelling; config-allowed manual passes explicitly; tests prove it.
-- [ ] AC-003: `scan` catches the escaped-JSON assignment that pack catches;
+- [x] AC-003: `scan` catches the escaped-JSON assignment that pack catches;
       no duplicate findings; benign JSON clean; tests prove it.
-- [ ] AC-004: Final accuracy matrix published with post-fix seeded counts.
-- [ ] AC-005: Skill discovery proven repo-scoped under isolated env and
+- [x] AC-004: Final accuracy matrix published with post-fix seeded counts.
+- [x] AC-005: Skill discovery proven repo-scoped under isolated env and
       with a no-skills fixture despite real global skills existing.
-- [ ] AC-006: Token spend by class measured before/after; archived records
+- [x] AC-006: Token spend by class measured before/after; archived records
       no longer crowd out active material at constrained budgets (test).
-- [ ] AC-007: Scan perf regression root-caused; hotspot fixed; medians
+- [x] AC-007: Scan perf regression root-caused; hotspot fixed; medians
       re-measured and reported (no claim without numbers).
-- [ ] AC-008: Windows desktop flakes root-caused and fixed; isolated
+- [x] AC-008: Windows desktop flakes root-caused and fixed; isolated
       repeat passes; doctor managed-assets ok mirrors sync --check.
-- [ ] AC-009: Temp test tree securely deleted and verified absent.
-- [ ] AC-010: All required gates green on final head (or pre-existing
+- [x] AC-009: Temp test tree securely deleted and verified absent.
+- [x] AC-010: All required gates green on final head (or pre-existing
       failures distinguished with evidence); no merge/tag/release/publish.
 
 ## Test steps
@@ -162,4 +162,82 @@ compatible (absent = current defaults).
 
 ## Completion notes
 
-(placeholder — filled with exact outputs before completion)
+Evidence (repo-built CLI only; per-fix commits pushed to
+`fix/ackit-0.6.2-stabilization` as completed):
+
+- Push/CI (AC-001/AC-010): 3317f77 pushed first (PR #54 OPEN, head
+  verified via `gh pr view 54`). Fix commits: 4d3fa38 (this plan),
+  f8997e0 evidence gate, b26a8a4 scan/pack JSON, de5371e perf(tokens),
+  ee239e6+bbdd6c2 pack token ranking, 95ac224 doctor+Windows cleanup,
+  fec5dee accuracy-matrix test, 54f2109 schema regen + cleanup retries,
+  f5f8fbd pack scrubbed-reason CI fix, c4d5857 ci-pinning timeout.
+  PR #54 CI for head c4d5857: run completed/success — verify
+  ubuntu/windows/macos × node 22/24 all pass, package-smokes pass.
+  macOS jobs were cancelled twice pre-start (empty runner_name, 15m
+  queue timeout = infra capacity, not code) and passed on rerun with
+  an assigned runner; one macOS node-24 ETIMEDOUT flake in ci-pinning
+  fixed by c4d5857. No merge/tag/release/publish; version unchanged.
+- Evidence gate (AC-002): root cause was `verify` flipping status on
+  any append plus `allowedTypes` never being wired from config, so
+  manual criteria had no honest path. Now status flips only with a
+  qualifying entry; `evidence.allowedTypes` in ackit.yml is resolved
+  (`resolveEvidenceRequirements`) into CLI verify/validate, MCP
+  evidence status, status projection and the completion gate.
+  CLI smoke on a temp fixture: default manual record stays
+  unverified with guidance; with config-allowed manual it verifies
+  honestly. Regression tests in tests/unit/evidence (manual does not
+  flip, history preserved, config resolver).
+- Scan/pack JSON (AC-003): shared `src/core/scanner/decoded-json.ts`
+  (pack imports it now; no private copies). Scan pipeline evaluates
+  ACKIT001–004 over decoded tokens with raw-offset mapping and
+  de-duplicates vs raw findings; cache RULE_SCHEMA_VERSION 8→9.
+  Seeded escaped assignment now fires in scan; repo-copy scan totals
+  unchanged (210 / 186 on the two validation copies).
+- Accuracy matrix (AC-004), 54 corrected seeded cases:
+  0.6.2-final TP37/TN17/FP0/FN0; 0.6.1 TP32/TN13/FP4/FN5. 0.6.1 misses:
+  benign-code FP ×3 (call-result, PASS tally, negated bool), decoded/
+  quoted-JSON FN ×4, ACKIT080 compact FN + scripts FP. Encoded as a
+  durable single-scan contract test (fec5dee). ACKIT050 note: invalid
+  ackit config aborts scan exit 2 in both versions (hard gate, probe).
+- Skill isolation (AC-005), experiments A–F: skillsiz fixture with
+  real HOME (global skills present) → CLI [] and MCP []; repo-skill
+  fixture with sentinel-global temp HOME → [repo-skill] only (CLI+MCP);
+  empty temp HOME → [repo-skill]. No global fallback or leakage;
+  no code change needed. Host-client auto-activation itself (Codex/
+  Claude/Cursor loaders) remains outside CLI/MCP proof scope.
+- Token optimization (AC-006): measured pack spend before — archived
+  tasks were 86% (ACKit copy) and 99–100% (consumer copy) of file
+  tokens at 4k/16k budgets. `archivedHistoryPenalty` 60 for
+  docs/tasks/archive/ paths added; after: archived share 0% at both
+  budgets on both copies (spend moves to active task docs, skills,
+  instructions, docs). Regression test: constrained budget includes
+  AGENTS.md + source, history budget-excluded (failed pre-fix).
+- Scanner performance (AC-007): CPU profile (cold cache) showed
+  estimateTokens dominant in 0.6.2 (310 vs 58 self samples in 0.6.1) —
+  per-char JS loop over every readiness pack candidate. Regex CJK
+  count (BMP ranges, identical arithmetic; exact-value tests added):
+  micro-benchmark 363→62 ms per 20×1.6MB with identical output;
+  cold scan wall 6674→4888 ms; warm interleaved medians 2644 vs
+  2518 ms (ranges overlap). Remaining delta is new detection work
+  (decoded pass, stricter ACKIT003), not waste.
+- Windows flakes + doctor (AC-008): doctor managed-assets ok now
+  mirrors sync --check (verified exit 1 = exit 1 on this repo, whose
+  hand-owned AGENTS.md is refused-non-managed by design; `doctor`
+  without --ci still exits 0). Desktop/local-tools cleanup retries
+  (102 sites, 34 files, lifecycle convention); vault/workspace/
+  tunnel-client/policy-rules pass isolated repeatedly; full suite
+  green. Committed ackit.schema.json regenerated (contract test).
+  Ubuntu CI docs-behavior failure root-caused to the single-entry
+  manifest change (f5f8fbd: scrubbing fact appended to
+  budget-exhausted reasons) — fixed and green in CI.
+- Secure cleanup (AC-009): temp validation tree zero-overwritten
+  (29,573 files, 1633.6 MB) then deleted and verified absent;
+  same-day leaked test scratch under TEMP and Users\\Public also
+  zeroed/deleted. Older pre-existing ackit-* scratch dirs (not from
+  this work, synthetic fixtures only) were left untouched.
+- Final gates on the code head (AC-010): build/typecheck/lint
+  (1 pre-existing warning)/format:check/smoke:cli/check:markdown
+  (73 files)/text-hygiene/config check/skills validate/task doctor/
+  scan --ci all exit 0; full suite 212 files, 1602 passed, 4 skipped.
+  Independent subagent review unavailable this session (spawner
+  error in the parent session); all checks ran in the main session.
