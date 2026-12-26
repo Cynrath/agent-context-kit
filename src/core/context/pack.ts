@@ -97,6 +97,54 @@ function runSecretGate(content: string, rules = PACK_SECRET_GATE_RULES): string[
   return hits;
 }
 
+/**
+ * Decoded-JSON gate lines: when a candidate's whole content parses as a JSON
+ * container, string keys and values (including escaped line breaks produced
+ * by JSON encoding) are collected for a second gate pass. This closes the
+ * escape-obfuscation gap where `{"note":"password = \"…\""}` evades the raw
+ * catalog pass because the raw text never contains a literal assignment.
+ * Key/value adjacency lines (`key: "value"`) are emitted alongside bare
+ * values so quoted-key credential fields stay detectable after decoding.
+ */
+function collectDecodedJsonLines(value: unknown, out: string[]): void {
+  if (typeof value === "string") {
+    out.push(value);
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) collectDecodedJsonLines(item, out);
+    return;
+  }
+  if (value !== null && typeof value === "object") {
+    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+      out.push(key);
+      if (typeof entry === "string") out.push(`${key}: ${JSON.stringify(entry)}`);
+      collectDecodedJsonLines(entry, out);
+    }
+  }
+}
+
+function decodedJsonGateLines(content: string): string[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(content);
+  } catch {
+    return [];
+  }
+  if (parsed === null || typeof parsed !== "object") return [];
+  const lines: string[] = [];
+  collectDecodedJsonLines(parsed, lines);
+  return lines;
+}
+
+function runSecretGateWithDecodedJson(content: string): string[] {
+  const hits = runSecretGate(content);
+  if (hits.length > 0) return hits;
+  const decoded = decodedJsonGateLines(content);
+  if (decoded.length === 0) return hits;
+  return runSecretGate(decoded.join("\n"));
+}
+
 export interface PackManifestEntry {
   relativePath: string;
   action: "included" | "excluded" | "scrubbed" | "context-section";
@@ -309,8 +357,9 @@ export async function buildContextPack(
     // Checkpoint 5: after each expensive read.
     if (signal?.aborted) throw new DOMException(PACK_ABORTED_MESSAGE, "AbortError");
 
-    // G2: canonical catalog secret gate (single source of truth with scan).
-    const secretRuleIds = runSecretGate(content);
+    // G2: canonical catalog secret gate (single source of truth with scan),
+    // plus a decoded-JSON pass for candidates that parse as JSON containers.
+    const secretRuleIds = runSecretGateWithDecodedJson(content);
     if (secretRuleIds.length > 0) {
       manifestDraft.push({
         relativePath: target.relativePath,
@@ -424,17 +473,8 @@ export async function buildContextPack(
       tokens: estimateTokens(content),
       hash,
       bytes: Buffer.byteLength(content),
+      scrubbed,
     });
-    if (scrubbed > 0) {
-      manifestDraft.push({
-        relativePath: target.relativePath,
-        action: "scrubbed",
-        reason: `${scrubbed} machine-local absolute path(s) scrubbed`,
-        estimatedTokens: estimateTokens(content),
-        sha256: hash,
-        bytes: Buffer.byteLength(content),
-      });
-    }
   }
 
   scored.sort((a, b) => b.score - a.score || (a.relativePath < b.relativePath ? -1 : 1));
@@ -446,10 +486,16 @@ export async function buildContextPack(
     if (usedTokens + candidate.tokens <= maxTokens) {
       included.push(candidate);
       usedTokens += candidate.tokens;
+      // One manifest entry per candidate: a scrubbed file is included in
+      // scrubbed form, so its single entry carries the scrubbed action and
+      // reason instead of a second contradictory included/excluded entry.
       manifestDraft.push({
         relativePath: candidate.relativePath,
-        action: "included",
-        reason: `score ${candidate.score}`,
+        action: candidate.scrubbed > 0 ? "scrubbed" : "included",
+        reason:
+          candidate.scrubbed > 0
+            ? `${candidate.scrubbed} machine-local absolute path(s) scrubbed; score ${candidate.score}`
+            : `score ${candidate.score}`,
         estimatedTokens: candidate.tokens,
         sha256: candidate.hash,
         bytes: candidate.bytes,
@@ -514,6 +560,7 @@ interface Scored {
   tokens: number;
   hash: string;
   bytes: number;
+  scrubbed: number;
 }
 
 function changedSetHas(
@@ -683,6 +730,13 @@ export function assertNoJsonSecretShapes(json: string): void {
       key = value;
     }
   }
+  // Second decoding level: a decoded string value that is itself a JSON
+  // container (e.g. a .json candidate embedded as pack file content) gets
+  // its string keys/values re-checked, so escape-obfuscated assignments
+  // cannot hide behind one encoding level.
+  const decodedExtra: string[] = [];
+  for (const line of lines) decodedExtra.push(...decodedJsonGateLines(line));
+  if (decodedExtra.length > 0) lines.push(...decodedExtra);
   assertNoSecretShapes(lines.join("\n"));
   const otherHits = runSecretGate(
     json,

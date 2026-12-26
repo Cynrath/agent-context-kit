@@ -133,6 +133,32 @@ describe("security fixtures over the catalog", () => {
     expect(ids(result)).toContain("ACKIT070");
   });
 
+  it("ACKIT080 flags floating specs in pretty and compact package.json dependency sections", async () => {
+    const pretty = await scanCaseFiles({
+      "package.json": `${JSON.stringify({ dependencies: { "left-pad": "latest" } }, null, 2)}\n`,
+    });
+    expect(pretty.findings.some((f) => f.ruleId === "ACKIT080")).toBe(true);
+    const compact = await scanCaseFiles({
+      "package.json": '{"dependencies":{"left-pad":"latest"}}\n',
+    });
+    expect(compact.findings.some((f) => f.ruleId === "ACKIT080")).toBe(true);
+    const devGit = await scanCaseFiles({
+      "package.json": `${JSON.stringify({ devDependencies: { tool: "github:org/tool#main" } }, null, 2)}\n`,
+    });
+    expect(devGit.findings.some((f) => f.ruleId === "ACKIT080")).toBe(true);
+  });
+
+  it("ACKIT080 ignores non-dependency sections and pinned specs", async () => {
+    const scripts = await scanCaseFiles({
+      "package.json": `${JSON.stringify({ name: "x", scripts: { tag: "latest" } }, null, 2)}\n`,
+    });
+    expect(scripts.findings.some((f) => f.ruleId === "ACKIT080")).toBe(false);
+    const pinned = await scanCaseFiles({
+      "package.json": `${JSON.stringify({ dependencies: { "left-pad": "1.3.0" } }, null, 2)}\n`,
+    });
+    expect(pinned.findings.some((f) => f.ruleId === "ACKIT080")).toBe(false);
+  });
+
   it("output stays deterministic across runs (byte-identical JSON)", async () => {
     const first = await scan();
     const second = await scan();

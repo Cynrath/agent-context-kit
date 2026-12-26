@@ -7,6 +7,9 @@ This project follows Semantic Versioning.
 ## [0.6.2-dev.0] (unreleased)
 
 - Scan decoded JSON fields in context packs, handoffs and verification bundles.
+- Close the escaped-JSON bypass in the pack secret gate: candidates that parse as JSON containers now pass decoded string keys/values through the gate, and the emitted-JSON guard re-decodes nested JSON strings.
+- Emit exactly one manifest entry per pack candidate; scrubbed-and-included files use the `scrubbed` action instead of a duplicate included/excluded pair.
+- ACKIT080 evaluates `package.json` dependency sections structurally: compact manifests are caught and non-dependency sections (e.g. `scripts`) no longer fire.
 - Distinguish report counts and code expressions from literal assignments.
 - Apply scan exclusions during CLI, MCP and readiness file discovery for packs.
 - Reconcile skill references alongside SKILL.md and preserve unrelated files.

@@ -61,6 +61,25 @@ describe("context pack engine (REQ-CTX-001..004)", () => {
     void WIN_ABS;
   });
 
+  it("emits exactly one manifest entry per file, scrubbed-included files keep the scrubbed action", async () => {
+    const result = await pack({ format: "json" });
+    const paths = result.manifest.map((item) => item.relativePath);
+    expect(new Set(paths).size).toBe(paths.length);
+    const notesEntries = result.manifest.filter((item) => item.relativePath === "notes.md");
+    expect(notesEntries).toHaveLength(1);
+    expect(notesEntries[0]?.action).toBe("scrubbed");
+    expect(notesEntries[0]?.reason).toContain("machine-local absolute path");
+    expect(notesEntries[0]?.reason).toContain("score ");
+  });
+
+  it("budget-exhausted scrubbed candidates get a single excluded entry (no contradictory scrubbed entry)", async () => {
+    const result = await pack({ format: "json", maxTokens: 1 });
+    const notesEntries = result.manifest.filter((item) => item.relativePath === "notes.md");
+    expect(notesEntries).toHaveLength(1);
+    expect(notesEntries[0]?.action).toBe("excluded");
+    expect(notesEntries[0]?.reason.startsWith("budget exhausted")).toBe(true);
+  });
+
   it("ranking order matches the documented weight table for a golden fixture", async () => {
     // Explicit include + changed + instruction scope beats plain docs file.
     const result = await pack({ format: "json", includeGlobs: ["src/**"], maxTokens: 100000 });

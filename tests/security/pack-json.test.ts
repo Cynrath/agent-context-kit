@@ -75,6 +75,33 @@ describe("credential precision across raw input and emitted data", () => {
     expect(() => assertNoJsonSecretShapes("{invalid")).toThrow(/invalid JSON/);
   });
 
+  it("detects credential assignments hidden one JSON encoding level deeper", () => {
+    const inner = ["line1", `password = ${JSON.stringify(testLiteral)}`, "line3"].join("\n");
+    const outer = JSON.stringify({ body: JSON.stringify({ note: inner }) });
+    expect(() => assertNoJsonSecretShapes(outer)).toThrow(/ACKIT003/);
+  });
+
+  it("excludes JSON candidates whose decoded string values carry credential assignments", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "ackit-pack-decoded-"));
+    try {
+      const inner = ["line1", `password = ${JSON.stringify(testLiteral)}`, "line3"].join("\n");
+      await writeFile(path.join(dir, "data.json"), `${JSON.stringify({ note: inner })}\n`);
+      await writeFile(
+        path.join(dir, "benign.json"),
+        `${JSON.stringify({ note: "hello world" })}\n`,
+      );
+      const output = await buildContextPack({ canonicalPath: dir }, { format: "json" });
+      const byPath = (name: string) => output.manifest.find((entry) => entry.relativePath === name);
+      expect(byPath("data.json")?.action).toBe("excluded");
+      expect(byPath("data.json")?.reason).toContain("ACKIT003");
+      expect(byPath("benign.json")?.action).toBe("included");
+      expect(output.json).not.toContain(testLiteral);
+      expect(output.markdown).not.toContain(testLiteral);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it("keeps all secret families gated without disclosing raw values", () => {
     const samples = [
       ["ghp_", "a".repeat(36)].join(""),
