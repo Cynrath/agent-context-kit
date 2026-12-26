@@ -22,7 +22,7 @@ describe("product-update store (durable, versioned, legacy-safe)", () => {
   });
 
   afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it("starts from safe defaults: stable channel, manual, no slots", () => {
@@ -114,7 +114,7 @@ describe("product-update installation detection (explicit, fail-closed)", () => 
   });
 
   afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it("reports unknown instead of guessing", async () => {

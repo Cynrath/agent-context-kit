@@ -59,7 +59,7 @@ describe("task-5 logs/audit view + clear (disposable state only)", () => {
 
   afterEach(async () => {
     for (const h of handles) await closeBroker(h).catch(() => {});
-    rmSync(root, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it("reads seeded logs with level/source tags and UTC instants", async () => {

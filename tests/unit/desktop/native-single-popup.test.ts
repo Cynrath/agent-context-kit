@@ -230,7 +230,7 @@ describe("task-7 native single popup/hotkey (mock presentation; live Windows val
     } finally {
       if (handle)
         await (await import("../../../packages/desktop/src/broker.js")).closeBroker(handle);
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -281,7 +281,7 @@ describe("task-7 native single popup/hotkey (mock presentation; live Windows val
     } finally {
       if (handle)
         await (await import("../../../packages/desktop/src/broker.js")).closeBroker(handle);
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 

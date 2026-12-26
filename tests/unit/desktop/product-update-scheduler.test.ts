@@ -13,7 +13,7 @@ describe("product-update scheduler (resident-owned, bounded, no 429 retry)", () 
     dir = await mkdtemp(path.join(tmpdir(), "ackit-sched-"));
   });
   afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   function controller(result: {

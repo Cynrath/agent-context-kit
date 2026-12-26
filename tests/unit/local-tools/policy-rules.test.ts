@@ -83,8 +83,8 @@ describe("ackit command rule persistence (exact argv grants)", () => {
   });
 
   afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
-    await rm(fakeAppData, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await rm(fakeAppData, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   async function openCore() {
@@ -212,8 +212,8 @@ describe("withRuleLock ownership and stale recovery", () => {
   });
 
   afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
-    await rm(fakeAppData, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await rm(fakeAppData, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   function lockEnv(): Env {
@@ -299,8 +299,8 @@ describe("scoped command rules and read consents (TASK-0135)", () => {
   });
 
   afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
-    await rm(fakeAppData, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await rm(fakeAppData, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   async function openCore() {

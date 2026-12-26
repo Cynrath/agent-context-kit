@@ -121,7 +121,7 @@ describe("canonical client resolver", () => {
       expect(resolved?.path).toBe(path.resolve(target));
       expect(managedClientBinary(dir, platform)).toBe(target);
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -138,7 +138,7 @@ describe("canonical client resolver", () => {
       expect(resolved?.path).toBe(path.resolve(exe));
       expect(resolved?.source).toBe("env");
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -192,7 +192,7 @@ describe("external client validation", () => {
         }),
       ).rejects.toThrow(/could not be verified/);
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 });
@@ -272,7 +272,7 @@ describe("user-selected external record", () => {
         saveExternalClientRecord(dir, path.join(dir, "missing"), { platform }),
       ).rejects.toThrow();
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 });
@@ -288,7 +288,10 @@ describe("upstream profile setup (doctor-gated init, secret-free)", () => {
   // leak into these tests (a real local-readonly.yaml would flip outcomes).
   async function emptyUpstreamDir(): Promise<{ dir: string; cleanup: () => Promise<void> }> {
     const dir = await mkdtemp(path.join(tmpdir(), "ackit-tc-upstream-"));
-    return { dir, cleanup: () => rm(dir, { recursive: true, force: true }) };
+    return {
+      dir,
+      cleanup: () => rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }),
+    };
   }
   it("reuses a valid profile without running init", async () => {
     const seen: Array<{ exe: string; args: string[] }> = [];
@@ -513,7 +516,7 @@ describe("upstream profile setup (doctor-gated init, secret-free)", () => {
       ).rejects.toThrow("not overwritten");
       expect(seen.every((c) => c.args[0] === "doctor")).toBe(true);
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 });
@@ -560,7 +563,10 @@ describe("upstream profile tunnel-ID detection", () => {
     for (const [name, content] of Object.entries(files)) {
       await writeFile(path.join(dir, name), content, "utf8");
     }
-    return { dir, cleanup: () => rm(dir, { recursive: true, force: true }) };
+    return {
+      dir,
+      cleanup: () => rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }),
+    };
   }
   it("reads the tunnel ID from a real-shaped upstream profile", async () => {
     const { dir, cleanup } = await fixtureDir({
@@ -654,8 +660,8 @@ describe("upstream profile tunnel-ID detection", () => {
         }),
       ).toBeNull();
     } finally {
-      await rm(first, { recursive: true, force: true });
-      await rm(second, { recursive: true, force: true });
+      await rm(first, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+      await rm(second, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 });
@@ -715,7 +721,7 @@ describe("explicit managed install (fixture archives)", () => {
       expect(resolved?.source).toBe("ackit-managed");
       await tick();
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -756,7 +762,7 @@ describe("explicit managed install (fixture archives)", () => {
       expect(second).toEqual({ path: first.path, version: "0.0.22", reused: true });
       expect(fetches).toBe(1);
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -801,7 +807,7 @@ describe("explicit managed install (fixture archives)", () => {
       const resolved = await resolveTunnelClient(sterileEnv(dir), { stateDir: dir, platform });
       expect(resolved).toEqual({ path: installed.path, source: "ackit-managed" });
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -823,7 +829,7 @@ describe("explicit managed install (fixture archives)", () => {
       });
       expect(result.version).toBe("0.0.22");
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -876,7 +882,7 @@ describe("explicit managed install (fixture archives)", () => {
         }),
       ).rejects.toThrow(/Homebrew/);
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 });

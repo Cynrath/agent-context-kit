@@ -39,7 +39,7 @@ describe("ackit desktop broker (private IPC, fail-closed)", () => {
 
   afterEach(async () => {
     for (const h of handles) await closeBroker(h).catch(() => {});
-    await rm(dir, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   async function open() {
@@ -204,7 +204,7 @@ describe("ackit desktop broker (private IPC, fail-closed)", () => {
       await expect(decide(peer, id, stored?.nonce ?? "", "once")).rejects.toThrow(BrokerError);
       expect(await pending(peer)).toHaveLength(0);
     } finally {
-      await rm(dirB, { recursive: true, force: true });
+      await rm(dirB, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
     // The owning broker still holds the undecided request exactly once.
     expect(await pending(h)).toHaveLength(1);

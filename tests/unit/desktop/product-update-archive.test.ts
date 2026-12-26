@@ -43,7 +43,7 @@ describe("product-update tar.gz extraction (strict USTAR)", () => {
     dir = await mkdtemp(path.join(tmpdir(), "ackit-tar-"));
   });
   afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it("extracts a valid tree and refuses to overwrite", async () => {

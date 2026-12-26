@@ -55,8 +55,8 @@ describe("product-update managed install (explicit tree, allowlisted payload)", 
     await fixtureTree(dir);
   });
   afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
-    await rm(state, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await rm(state, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it("collects the runtime allowlist and refuses foreign trees", async () => {

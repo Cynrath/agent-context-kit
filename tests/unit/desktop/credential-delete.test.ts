@@ -241,7 +241,7 @@ describe("Phase-2 guarded credential delete (disposable vault only)", () => {
   });
 
   afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it("uses typed locale phrases from the same catalog (NFC exact match)", () => {

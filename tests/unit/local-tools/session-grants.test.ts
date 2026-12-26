@@ -44,8 +44,8 @@ describe("canonical session grants (TASK-0149)", () => {
   });
 
   afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
-    await rm(fakeAppData, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await rm(fakeAppData, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   function envFor(root: string, approval: string, extra: Record<string, string> = {}) {
@@ -191,7 +191,7 @@ describe("canonical session grants (TASK-0149)", () => {
     await expect(freshCore.authorize("READ FILE", file, "fixture")).rejects.toThrow();
     expect(probe).toHaveBeenCalledTimes(1);
     probe.mockRestore();
-    await rm(freshApproval, { recursive: true, force: true });
+    await rm(freshApproval, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it("bridge persistence: one modal file-write grant covers 6 create/edit/re-read cycles across fresh cores", async () => {

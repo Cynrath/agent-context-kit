@@ -138,7 +138,7 @@ describe("ackit local-tools documents (isolated, fictional)", () => {
         // Fails on the pre-heartbeat fake: the marker would be untouched.
         expect(after).toBeGreaterThan(before);
       } finally {
-        await rm(dir, { recursive: true, force: true });
+        await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
       }
     } finally {
       vi.useRealTimers();
@@ -165,8 +165,8 @@ describe("ackit local-tools documents (isolated, fictional)", () => {
 
   afterEach(async () => {
     if (stopApprover) await stopApprover();
-    await rm(root, { recursive: true, force: true });
-    await rm(approval, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await rm(approval, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it("creates, reads and verifies a fictional XLSX workbook", async () => {

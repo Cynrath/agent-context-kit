@@ -67,7 +67,7 @@ describe("product-update supervised handoff (verify, boot, prove, then commit)",
     dir = await mkdtemp(path.join(tmpdir(), "ackit-handoff-"));
   });
   afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   async function stagedSlot(

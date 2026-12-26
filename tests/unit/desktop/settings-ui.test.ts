@@ -22,7 +22,7 @@ describe("ackit desktop settings service (canonical stores, no native form)", ()
     dir = await mkdtemp(path.join(tmpdir(), "ackit-settings-ui-"));
     stateDir = path.join(dir, "state");
     await mkdtemp(path.join(tmpdir(), "ackit-settings-x-")).then((d) =>
-      rm(d, { recursive: true, force: true }),
+      rm(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }),
     );
     localEnv = {
       ...process.env,
@@ -37,7 +37,7 @@ describe("ackit desktop settings service (canonical stores, no native form)", ()
     // next test's isolation.
     for (let i = 0; i < 5; i++) {
       try {
-        await rm(dir, { recursive: true, force: true });
+        await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
         break;
       } catch (error) {
         if (i === 4) throw error;

@@ -30,7 +30,7 @@ describe("ackit desktop secure tunnel adapter (explicit opt-in)", () => {
     dir = await mkdtemp(path.join(tmpdir(), "ackit-tunnel-"));
   });
   afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
   // Fixture client name must match the platform's expected binary name
   // (`tunnel-client` vs `tunnel-client.exe`); the locate tests below pass an

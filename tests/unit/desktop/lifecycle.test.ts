@@ -693,8 +693,15 @@ describe("ackit desktop lifecycle (isolated state, owned processes only)", () =>
       await ctrl.tunnelDisconnect();
     } finally {
       await ctrl.stop();
-      await rm(wsRoot, { recursive: true, force: true }).catch(() => {});
-      await rm(fakeAppData, { recursive: true, force: true }).catch(() => {});
+      await rm(wsRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(
+        () => {},
+      );
+      await rm(fakeAppData, {
+        recursive: true,
+        force: true,
+        maxRetries: 10,
+        retryDelay: 100,
+      }).catch(() => {});
     }
   });
 
@@ -818,8 +825,15 @@ describe("ackit desktop lifecycle (isolated state, owned processes only)", () =>
       await ctrl.tunnelDisconnect();
     } finally {
       await ctrl.stop();
-      await rm(wsRoot, { recursive: true, force: true }).catch(() => {});
-      await rm(fakeAppData, { recursive: true, force: true }).catch(() => {});
+      await rm(wsRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(
+        () => {},
+      );
+      await rm(fakeAppData, {
+        recursive: true,
+        force: true,
+        maxRetries: 10,
+        retryDelay: 100,
+      }).catch(() => {});
     }
   });
 });
