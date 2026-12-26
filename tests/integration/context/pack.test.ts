@@ -108,6 +108,7 @@ describe("context pack engine (REQ-CTX-001..004)", () => {
     expect(notesEntries).toHaveLength(1);
     expect(notesEntries[0]?.action).toBe("excluded");
     expect(notesEntries[0]?.reason.startsWith("budget exhausted")).toBe(true);
+    expect(notesEntries[0]?.reason).toContain("machine-local absolute path");
   });
 
   it("ranking order matches the documented weight table for a golden fixture", async () => {

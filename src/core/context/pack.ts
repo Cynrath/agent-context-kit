@@ -482,7 +482,13 @@ export async function buildContextPack(
       manifestDraft.push({
         relativePath: candidate.relativePath,
         action: "excluded",
-        reason: `budget exhausted (needs ${candidate.tokens}, remaining ${maxTokens - usedTokens})`,
+        // Preserve the scrubbing fact on the single entry even when the
+        // file is not emitted (nothing leaks either way): consumers can
+        // still tell the candidate contained machine-local paths.
+        reason:
+          candidate.scrubbed > 0
+            ? `budget exhausted (needs ${candidate.tokens}, remaining ${maxTokens - usedTokens}); ${candidate.scrubbed} machine-local absolute path(s) scrubbed`
+            : `budget exhausted (needs ${candidate.tokens}, remaining ${maxTokens - usedTokens})`,
         estimatedTokens: candidate.tokens,
         sha256: candidate.hash,
         bytes: candidate.bytes,

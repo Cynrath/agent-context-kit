@@ -32,7 +32,8 @@ Read the exclusions directly from `reason`. Verified reason shapes:
 
 - `budget exhausted (needs X, remaining Y)` — the candidate did not fit the
   remaining budget; X is its estimated size, Y the tokens left when it was
-  considered.
+  considered. When the candidate contained machine-local paths, the reason
+  appends `; N machine-local absolute path(s) scrubbed`.
 - `potential secret detected (ACKIT001)` — secret-shaped content; excluded
   outright by the safety gate before scoring.
 - `N machine-local absolute path(s) scrubbed; score NN` — recorded on the
