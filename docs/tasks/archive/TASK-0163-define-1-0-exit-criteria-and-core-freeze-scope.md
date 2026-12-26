@@ -107,8 +107,18 @@ Completed 2026-12-26 (user accepted ADR-0044 as proposed).
   proposed (core freeze in §1; updater/desktop/documents/tunnel out of the
   frozen core, VS Code + Action in as coupled artifacts). Post-acceptance
   edits landed: `docs/reference/sdk.md` Compatibility now cites the ADR-0044
-  freeze rule, and `CHANGELOG.md` gained an `[Unreleased]` skeleton above
-  `[0.6.2-dev.0] (unreleased)`. No 1.0 version bump, tag, or publication is
-  authorized by this decision.
+  freeze rule. `CHANGELOG.md` initially gained an empty `[Unreleased]`
+  skeleton above `[0.6.2-dev.0] (unreleased)`; that empty heading was later
+  removed (see correction below) because package-smoke rejects it. No 1.0
+  version bump, tag, or publication is authorized by this decision.
 
-- Sonradan (2026-12-26, kullanici yetkisiyle): yerel commitler 2cc37bb (docs/tasks+ADR), 10bb9be (scanner/context), f15ac82 (skills), 7e18aec (docs/version); pnpm test:unit 85 dosya/733 test gecti. Push/PR/tag/publish yapilmadi.
+- Sonradan (2026-12-26, kullanici yetkisiyle): yerel commitler 2cc37bb (docs/tasks+ADR), 10bb9be (scanner/context), f15ac82 (skills), 7e18aec (docs/version); pnpm test:unit 85 dosya/733 test gecti.
+- Correction (2026-12-26, PR #54): the branch was pushed and a Draft PR opened
+  on user instruction. The empty `## [Unreleased]` heading in root
+  `CHANGELOG.md` was confirmed as the root cause of the Windows and Ubuntu
+  package-smoke failures; it was removed without loosening any validation
+  rule, leaving `## [0.6.2-dev.0] (unreleased)` as the first version heading
+  (the unreleased skeleton for this line). Re-run after the fix:
+  `pnpm run smoke:package` PASS (`0.6.2-dev.0`, 876 entries), version parity
+  PASS, changelog/version/release-notes tests 45/45 pass. No validation rule
+  was loosened. No merge, tag, release, or publish.

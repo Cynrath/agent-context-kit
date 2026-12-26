@@ -4,8 +4,6 @@ All notable changes to ACKit (`@cynrath/agent-context-kit`) are documented in th
 
 This project follows Semantic Versioning.
 
-## [Unreleased]
-
 ## [0.6.2-dev.0] (unreleased)
 
 - Scan decoded JSON fields in context packs, handoffs and verification bundles.
