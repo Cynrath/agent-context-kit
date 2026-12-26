@@ -16,7 +16,7 @@ export interface EvidenceRequirements {
   allowedTypes?: readonly EvidenceType[] | undefined;
 }
 
-const DEFAULT_ALLOWED: readonly EvidenceType[] = [
+export const EVIDENCE_DEFAULT_ALLOWED_TYPES: readonly EvidenceType[] = [
   "test",
   "build",
   "lint",
@@ -31,6 +31,35 @@ const DEFAULT_ALLOWED: readonly EvidenceType[] = [
   "external",
   "verifier-verdict",
 ];
+
+const DEFAULT_ALLOWED: readonly EvidenceType[] = EVIDENCE_DEFAULT_ALLOWED_TYPES;
+
+/** One entry qualifies when its type is allowed and its ref is non-empty. */
+export function evidenceEntryQualifies(
+  entry: { type: EvidenceType; ref: string },
+  allowed: readonly EvidenceType[],
+): boolean {
+  return allowed.includes(entry.type) && entry.ref.trim().length > 0;
+}
+
+/**
+ * Resolve effective evidence requirements from repo config
+ * (`evidence.allowedTypes` in ackit.yml). This is the ONLY sanctioned way
+ * manual-only evidence can qualify: an explicit, reviewable config entry —
+ * never by re-recording the same proof under a stronger type label.
+ * Missing/invalid config yields the defaults (manual excluded).
+ */
+export async function resolveEvidenceRequirements(rootPath: string): Promise<EvidenceRequirements> {
+  try {
+    const { loadAckitConfig } = await import("../config/index.js");
+    const result = await loadAckitConfig(rootPath);
+    if (!result.ok) return {};
+    const allowed = result.config.evidence?.allowedTypes;
+    return allowed !== undefined && allowed.length > 0 ? { allowedTypes: [...allowed] } : {};
+  } catch {
+    return {};
+  }
+}
 
 /**
  * Deterministic completeness validation (ADR-0026 §2): structure and coverage
@@ -86,7 +115,7 @@ export function validateEvidence(
         criterionId: criterion.id,
         message:
           criterion.evidence.length > 0
-            ? `${criterion.id}: recorded evidence does not satisfy the allowed types (${criterion.evidence.map((e) => e.type).join(", ")}) — manual-only evidence is insufficient unless configured`
+            ? `${criterion.id}: recorded evidence does not satisfy the allowed types (${criterion.evidence.map((e) => e.type).join(", ")}) — manual-only evidence is insufficient unless configured via evidence.allowedTypes in ackit.yml; record qualifying proof instead of relabelling manual evidence`
             : `${criterion.id}: no qualifying evidence recorded`,
       });
     }

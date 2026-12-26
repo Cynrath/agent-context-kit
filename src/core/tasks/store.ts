@@ -228,12 +228,20 @@ export class TaskStore {
       requireVerifier?: boolean | undefined;
       requireEvidence?: boolean | undefined;
     } = {};
+    let evidenceRequirements: import("../evidence/index.js").EvidenceRequirements = {};
     try {
       const { loadAckitConfig } = await import("../config/index.js");
       const configResult = await loadAckitConfig(this.repositoryRoot, {});
-      if (configResult.ok) overrides = workflowOverridesFromConfig(configResult.config);
+      if (configResult.ok) {
+        overrides = workflowOverridesFromConfig(configResult.config);
+        const allowedTypes = configResult.config.evidence?.allowedTypes;
+        if (allowedTypes !== undefined && allowedTypes.length > 0) {
+          evidenceRequirements = { allowedTypes: [...allowedTypes] };
+        }
+      }
     } catch {
       overrides = {};
+      evidenceRequirements = {};
     }
     const effective = resolveProfileRequirements(wf.profile, overrides);
 
@@ -248,7 +256,7 @@ export class TaskStore {
           "MISSING_REQUIRED_ARTIFACT: no evidence registry (run 'ackit evidence sync')",
         );
       } else {
-        for (const problem of validateEvidence(registry).problems) {
+        for (const problem of validateEvidence(registry, evidenceRequirements).problems) {
           blockers.push(`${problem.code}: ${problem.message}`);
         }
       }

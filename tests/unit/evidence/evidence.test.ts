@@ -3,10 +3,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+  EVIDENCE_DEFAULT_ALLOWED_TYPES,
   EVIDENCE_PROBLEM_CODES,
   type EvidenceRegistry,
   EvidenceStore,
   type EvidenceType,
+  resolveEvidenceRequirements,
   validateEvidence,
 } from "../../../src/core/evidence/index.js";
 import { criteriaFromTaskDoc, syncRegistry } from "../../../src/core/evidence/sync.js";
@@ -219,12 +221,66 @@ describe("EvidenceStore (ackit.evidence.v2)", () => {
       store.verify("../../escape", "AC-001", { type: "test", ref: "x" }),
     ).rejects.toMatchObject({ code: "EVIDENCE-TASK-ID-INVALID" });
 
+    // Manual proof is recorded (history) but must NOT flip status under
+    // default requirements — the gate cannot be passed by relabelling.
+    const manualOnly = await store.verify("TASK-0003", "AC-001", {
+      type: "manual",
+      ref: "eyeballed by operator",
+    });
+    expect(manualOnly.criteria[0]?.status).toBe("unverified");
+    expect(manualOnly.criteria[0]?.evidence.map((e) => e.type)).toEqual(["manual"]);
+    expect(validateEvidence(manualOnly).ok).toBe(false);
+
     const verified = await store.verify("TASK-0003", "AC-001", {
       type: "test",
       ref: "pnpm vitest run (12 passed)",
     });
     expect(verified.criteria[0]?.status).toBe("verified");
-    expect(verified.criteria[0]?.evidence).toHaveLength(1);
+    // History preserved in order: manual first, qualifying proof second.
+    expect(verified.criteria[0]?.evidence.map((e) => e.type)).toEqual(["manual", "test"]);
+    expect(validateEvidence(verified).ok).toBe(true);
+  });
+
+  it("manual record flips status only when config requirements allow manual", async () => {
+    const resolved = await resolveRepositoryRoot(rootPath);
+    if (!resolved.ok) throw new Error(resolved.diagnostic.message);
+    const store = new EvidenceStore(resolved.root);
+    await store.save(
+      "TASK-0005",
+      registryWith({
+        taskId: "TASK-0005",
+        criteria: [{ id: "AC-001", requirement: "Criterion.", status: "unverified", evidence: [] }],
+      }),
+    );
+    const recorded = await store.verify(
+      "TASK-0005",
+      "AC-001",
+      { type: "manual", ref: "operator checked the panel" },
+      { allowedTypes: [...EVIDENCE_DEFAULT_ALLOWED_TYPES, "manual"] },
+    );
+    expect(recorded.criteria[0]?.status).toBe("verified");
+    expect(
+      validateEvidence(recorded, {
+        allowedTypes: [...EVIDENCE_DEFAULT_ALLOWED_TYPES, "manual"],
+      }).ok,
+    ).toBe(true);
+    expect(validateEvidence(recorded).ok).toBe(false);
+  });
+
+  it("resolveEvidenceRequirements reads evidence.allowedTypes from ackit.yml", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "ackit-evidence-req-"));
+    try {
+      expect(await resolveEvidenceRequirements(dir)).toEqual({});
+      await writeFile(
+        path.join(dir, "ackit.yml"),
+        "schemaVersion: 1\nevidence:\n  allowedTypes: [manual, test]\n",
+        "utf8",
+      );
+      const resolved = await resolveEvidenceRequirements(dir);
+      expect(resolved.allowedTypes).toEqual(["manual", "test"]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it("tampered registry files are rejected on load (T17)", async () => {

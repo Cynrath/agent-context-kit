@@ -222,6 +222,7 @@ const SECTION_KEYS: Record<string, readonly string[]> = {
   workflow: ["defaultProfile", "requireVerifier", "profiles"],
   autonomy: ["tier0", "tier1", "tier2", "tier3", "tier4"],
   review: ["required", "blockingSeverity"],
+  evidence: ["allowedTypes"],
 };
 
 const ROOT_KEYS = [
@@ -243,6 +244,7 @@ const ROOT_KEYS = [
   "workflow",
   "autonomy",
   "review",
+  "evidence",
 ];
 
 /**

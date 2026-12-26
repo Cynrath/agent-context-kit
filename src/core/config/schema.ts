@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { EVIDENCE_TYPES } from "../evidence/types.js";
 
 export const CONFIG_SCHEMA_VERSION = 1;
 
@@ -93,6 +94,17 @@ export const AckitConfigSchema = z.object({
       strictThreshold: z.number().int().min(0).max(100).optional(),
     })
     .strict()
+    .optional(),
+  evidence: z
+    .strictObject({
+      /**
+       * Evidence types that satisfy a criterion (ADR-0026): defaults to every
+       * type except `manual`. Listing `manual` here is the explicit,
+       * reviewable way to let manual-only evidence qualify — never relabel
+       * manual proof under a stronger type to pass the gate.
+       */
+      allowedTypes: z.array(z.enum(EVIDENCE_TYPES)).min(1).max(14).optional(),
+    })
     .optional(),
   workflow: z
     .object({

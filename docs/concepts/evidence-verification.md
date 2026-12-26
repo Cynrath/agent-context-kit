@@ -29,8 +29,13 @@ Evidence types: `test`, `build`, `lint`, `typecheck`, `benchmark`, `runtime`,
 The task document's `## Acceptance criteria` section is the criterion source
 of truth; `ackit evidence sync` derives registry criteria from it in document
 order. Checkbox state is never copied — checking a box records intent, not
-verification. **Manual-only evidence is insufficient by default** (configurable
-via `allowedTypes`). Secret-shaped evidence refs are rejected at registration
+verification. **Manual-only evidence is insufficient by default.** Recording
+manual proof never flips a criterion to verified by itself, and re-recording
+the same proof under a stronger type label is not a supported path: either
+record qualifying proof (a test/build/run record), or allow `manual`
+explicitly and reviewably via `evidence.allowedTypes` in `ackit.yml` — the
+CLI, MCP status, status projection and the completion gate all resolve the
+same requirements. Secret-shaped evidence refs are rejected at registration
 and validation.
 
 ```
