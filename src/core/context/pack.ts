@@ -10,6 +10,7 @@ import {
   ackit002PrivateKeyBlock,
   ackit003GenericCredentialAssignment,
   ackit004ConnectionString,
+  CREDENTIAL_FIELD_END,
 } from "../scanner/rules/secret-rules.js";
 import type { FindingDraft, ScanRule } from "../scanner/types.js";
 
@@ -81,9 +82,9 @@ export const PACK_SECRET_GATE_RULES: readonly ScanRule[] = [
   ackit004ConnectionString,
 ];
 
-function runSecretGate(content: string): string[] {
+function runSecretGate(content: string, rules = PACK_SECRET_GATE_RULES): string[] {
   const hits: string[] = [];
-  for (const rule of PACK_SECRET_GATE_RULES) {
+  for (const rule of rules) {
     try {
       if (rule.evaluate({ relativePath: "(gate)", content }).some((_draft: FindingDraft) => true)) {
         hits.push(rule.id);
@@ -120,6 +121,7 @@ export interface PackContextSection {
 
 export interface BuildPackOptions {
   maxTokens?: number | undefined;
+  userExcludeGlobs?: readonly string[] | undefined;
   includeGlobs?: readonly string[] | undefined;
   /** Restrict file candidates to exactly this set (git-changed mode). */
   restrictToFiles?: readonly string[] | undefined;
@@ -212,6 +214,7 @@ export async function buildContextPack(
     // before the token budget ran, so untrusted repo size directly drove
     // operator memory/CPU/time.
     limits: options.limits,
+    userExcludeGlobs: options.userExcludeGlobs,
   });
   // Checkpoint 2: after discovery, before any content work.
   if (signal?.aborted) throw new DOMException(PACK_ABORTED_MESSAGE, "AbortError");
@@ -491,7 +494,7 @@ export async function buildContextPack(
 
   // Final defense-in-depth: the same catalog rules verify EMITTED surfaces.
   assertNoSecretShapes(markdown);
-  assertNoSecretShapes(json);
+  assertNoJsonSecretShapes(json);
 
   return {
     format: options.format ?? "markdown",
@@ -648,6 +651,47 @@ export function assertNoSecretShapes(emitted: string): void {
   const hits = runSecretGate(emitted);
   if (hits.length > 0) {
     throw new Error(`internal error: secret-shaped value reached pack output (${hits.join(", ")})`);
+  }
+}
+
+/**
+ * Scan the exact string tokens of the emitted JSON, including keys and
+ * duplicate fields on import. Do not treat JSON escapes as source syntax.
+ * Preserve key/value adjacency for credential fields and keep raw text
+ * checks for the other catalog rules. Invalid JSON fails closed.
+ */
+export function assertNoJsonSecretShapes(json: string): void {
+  try {
+    JSON.parse(json);
+  } catch {
+    throw new Error("invalid JSON at pack safety gate");
+  }
+  const lines: string[] = [];
+  let key: string | undefined;
+  const field = /\s*:\s*(?=["\d-])/y;
+  for (const token of json.matchAll(/"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g)) {
+    const raw = token[0];
+    const value: string = raw.startsWith('"') ? JSON.parse(raw) : raw;
+    lines.push(value);
+    if (key !== undefined) {
+      lines.push(`${key}: ${raw.startsWith('"') ? JSON.stringify(value) : raw}`);
+      key = undefined;
+    }
+    const after = token.index + raw.length;
+    field.lastIndex = after;
+    if (field.test(json) && CREDENTIAL_FIELD_END.test(value)) {
+      key = value;
+    }
+  }
+  assertNoSecretShapes(lines.join("\n"));
+  const otherHits = runSecretGate(
+    json,
+    PACK_SECRET_GATE_RULES.filter((rule) => rule !== ackit003GenericCredentialAssignment),
+  );
+  if (otherHits.length > 0) {
+    throw new Error(
+      `internal error: secret-shaped value reached pack output (${otherHits.join(", ")})`,
+    );
   }
 }
 

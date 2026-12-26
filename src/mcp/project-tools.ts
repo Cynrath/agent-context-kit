@@ -59,6 +59,7 @@ export async function buildProjectPack(
     maxTokens,
     contextSections,
     limits: config.ok ? config.config.limits : undefined,
+    userExcludeGlobs: config.ok ? config.config.scan.exclude : undefined,
   });
 }
 

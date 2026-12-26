@@ -52,6 +52,7 @@ export interface OptimizeSuggestion {
 
 export interface AnalyzeOptions {
   maxTokens?: number | undefined;
+  userExcludeGlobs?: readonly string[] | undefined;
   profile?:
     | import("../profiles/types.js").ResolvedProfile
     | import("../profiles/types.js").Profile
@@ -76,9 +77,12 @@ export async function analyzeOptimize(
   const maxTokens = options.maxTokens ?? 20_000;
   const suggestions: OptimizeSuggestion[] = [];
   const graph = await buildInstructionGraph(root, { signal: options.signal });
-  const knownFiles = (await collectScanTargets(root, { skipClassification: true })).targets.map(
-    (target) => target.relativePath,
-  );
+  const knownFiles = (
+    await collectScanTargets(root, {
+      skipClassification: true,
+      userExcludeGlobs: options.userExcludeGlobs,
+    })
+  ).targets.map((target) => target.relativePath);
   const analysisFindings = await analyzeInstructions(root, graph, { knownFiles });
 
   const push = (
@@ -322,6 +326,7 @@ export async function analyzeOptimize(
     const pack = await buildContextPack(root, {
       format: "json",
       maxTokens,
+      userExcludeGlobs: options.userExcludeGlobs,
       profile: options.profile as unknown as import("./pack.js").BuildPackOptions["profile"],
     });
     const overruns = pack.manifest.filter(
@@ -352,8 +357,13 @@ function canonicalInner(provider: string): string {
       return [
         "# ACKit canonical workflow",
         "",
+        "- Start with .agents/skills/ackit-workflow/SKILL.md. Read additional skills only for their specific task.",
+        "- Inspect applicable instructions, git status, both diffs and the existing task before editing. Preserve unrelated work.",
+        "- Use the repository toolchain and local tests. Never invent results or publish without explicit authorization.",
+        "- For Markdown, preserve frontmatter, heading hierarchy, links, fences and tables. Run the repository documentation checks.",
         "- Docs-first, task-first: keep one active task under docs/tasks/ with a single `[~]` checklist item.",
         "- Complete tasks only with recorded evidence; then continue with the next dependency-ready task.",
+        "- Prefer ACKit MCP for project queries. Use the repository-built CLI for operations the active profile does not expose.",
         "- Run `ackit doctor` and `ackit scan --ci` as standing quality gates.",
         "- Offline-first: never send repository content to external services.",
       ].join("\n");

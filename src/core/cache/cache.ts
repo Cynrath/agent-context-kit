@@ -21,7 +21,10 @@ export const CACHE_DIR_RELATIVE = ".ackit/cache/scan";
 // Bumped 6 -> 7 for TASK-0150: ACKIT003 TS type-annotation guard
 // (`credential: Type` declarations no longer fire; `= "literal"` tails still
 // do). Stale warm caches must recompute.
-export const RULE_SCHEMA_VERSION = 7;
+// Bumped 7 -> 8 for TASK-0161/TASK-0166: ACKIT003 comparison/call/tally/member
+// classification, anchored typed tails, quoted JSON keys with ternary-label
+// exclusion, ACKIT005 result-metric handling. Stale warm caches must recompute.
+export const RULE_SCHEMA_VERSION = 8;
 
 export interface CacheEntry {
   key: string;
