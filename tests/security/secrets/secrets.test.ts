@@ -191,6 +191,57 @@ describe("security fixtures over the catalog", () => {
     ).toBe(false);
   });
 
+  it("final accuracy matrix: corrected seeded expectations hold per rule family", async () => {
+    // One scan over a seeded file set. Expectations encode verified rule
+    // definitions (shape lengths, section scopes, decoded-JSON parity);
+    // benign counterparts must stay silent in the same scan.
+    const result = await scanCaseFiles({
+      "aws.txt": "k = AKIAIOSFODNN7EXAMPLE\n",
+      "gh.txt": `t = ghp_${"a".repeat(36)}\n`,
+      "key.txt": "-----BEGIN PRIVATE KEY-----\nZm9vYmFy\n-----END PRIVATE KEY-----\n",
+      "lit.ts": 'const password = "fixture-value-127";\n',
+      "cmp.ts": "if (password === expected) {}\n",
+      "call.ts": "const secret = readSecret();\n",
+      "user.txt": 'username = "fixture-value-127"\n',
+      "uri.txt": "url = postgres://appuser:fixture-123@db.internal:5432/app\n",
+      "guid.txt": 'request_id = "3f2504e0-4f89-41d3-9a0c-0305e82c3301"\n',
+      "sha.txt": 'commit = "da39a3ee5e6b4b0d3255bfef95601890afd80709"\n',
+      "win.txt": "path = C:\\Users\\alice\\secret.txt\n",
+      "todo.txt": "TODO: fix later\n",
+      "big.md": `# Big\n\n${"lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\n".repeat(420)}`,
+      "small.md": "# Small\n\nhello\n",
+      ".github/workflows/mut.yml":
+        "name: ci\njobs:\n  a:\n    steps:\n      - uses: actions/checkout@v4\n",
+      ".github/workflows/pin.yml": `name: ci\njobs:\n  a:\n    steps:\n      - uses: actions/checkout@${"a".repeat(40)}\n`,
+      "decoded.json": `${JSON.stringify({ note: 'x\npassword = "fixture-value-127"\ny' })}\n`,
+      "benign.json": `${JSON.stringify({ note: "hello world" })}\n`,
+    });
+    const rulesOn = (file: string): string[] =>
+      result.findings.filter((f) => f.relativePath === file && !f.suppressed).map((f) => f.ruleId);
+    expect(rulesOn("aws.txt")).toContain("ACKIT001");
+    expect(rulesOn("gh.txt")).toContain("ACKIT001");
+    expect(rulesOn("key.txt")).toContain("ACKIT002");
+    expect(rulesOn("lit.ts")).toContain("ACKIT003");
+    expect(rulesOn("cmp.ts")).not.toContain("ACKIT003");
+    expect(rulesOn("call.ts")).not.toContain("ACKIT003");
+    expect(rulesOn("user.txt")).not.toContain("ACKIT003");
+    expect(rulesOn("uri.txt")).toContain("ACKIT004");
+    expect(rulesOn("guid.txt")).not.toContain("ACKIT005");
+    expect(rulesOn("sha.txt")).not.toContain("ACKIT005");
+    expect(rulesOn("win.txt")).toContain("ACKIT010");
+    expect(rulesOn("todo.txt")).toContain("ACKIT020");
+    expect(rulesOn("big.md")).toContain("ACKIT040");
+    expect(rulesOn("small.md")).not.toContain("ACKIT040");
+    expect(rulesOn(".github/workflows/mut.yml")).toContain("ACKIT070");
+    expect(rulesOn(".github/workflows/pin.yml")).not.toContain("ACKIT070");
+    expect(rulesOn("decoded.json")).toContain("ACKIT003");
+    expect(
+      ["ACKIT001", "ACKIT002", "ACKIT003", "ACKIT004"].filter((r) =>
+        rulesOn("benign.json").includes(r),
+      ),
+    ).toEqual([]);
+  });
+
   it("ACKIT080 ignores non-dependency sections and pinned specs", async () => {
     const scripts = await scanCaseFiles({
       "package.json": `${JSON.stringify({ name: "x", scripts: { tag: "latest" } }, null, 2)}\n`,
