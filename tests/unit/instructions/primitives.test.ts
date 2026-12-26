@@ -16,6 +16,19 @@ describe("estimateTokens", () => {
   it("counts CJK text at a higher density", () => {
     expect(estimateTokens("漢字漢字漢字")).toBeGreaterThan(estimateTokens("abcdef".repeat(2)));
   });
+
+  it("matches the exact mixed-script arithmetic of the reference loop", () => {
+    // 6 CJK chars: ceil(0/4 + 6/1.5) = 4
+    expect(estimateTokens("漢字漢字漢字")).toBe(4);
+    // 4 latin + 2 CJK: ceil(4/4 + 2/1.5) = ceil(2.333) = 3
+    expect(estimateTokens("abcd漢字")).toBe(3);
+    // Hangul syllables (U+AC00 range): ceil(4/1.5) = 3
+    expect(estimateTokens("한글한글")).toBe(3);
+    // Astral characters are not CJK-range: 4 code units -> ceil(4/4) = 1
+    expect(estimateTokens("😀😀")).toBe(1);
+    // CJK punctuation (U+3002): ceil(2/1.5) = 2
+    expect(estimateTokens("。。")).toBe(2);
+  });
 });
 
 describe("extractFrontmatter", () => {
