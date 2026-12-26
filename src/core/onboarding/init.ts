@@ -28,6 +28,10 @@ const MANAGED_INNER: Record<InitProvider, string> = {
   codex: [
     "# ACKit canonical workflow",
     "",
+    "- Start with .agents/skills/ackit-workflow/SKILL.md. Read additional skills only for their specific task.",
+    "- Inspect applicable instructions, git status, both diffs and the existing task before editing. Preserve unrelated work.",
+    "- Use the repository toolchain and local tests. Never invent results or publish without explicit authorization.",
+    "- For Markdown, preserve frontmatter, heading hierarchy, links, fences and tables. Run the repository documentation checks.",
     "- Docs-first, task-first: keep one active task under docs/tasks/ with a single `[~]` checklist item.",
     "- Complete tasks only with recorded evidence; then continue with the next dependency-ready task.",
     "- Prefer ACKit MCP for project queries. Use the repository-built CLI for operations the active profile does not expose.",
@@ -60,8 +64,9 @@ function resolveAgents(requested?: readonly string[] | undefined): InitProvider[
 async function readIfExists(absolute: string): Promise<string | null> {
   try {
     return await fsp.readFile(absolute, "utf8");
-  } catch {
-    return null;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
   }
 }
 
@@ -90,16 +95,20 @@ export async function planOrApplyInit(
     });
   }
 
-  if (!options.dryRun) {
-    const skillOutcomes = await installSkills(root);
-    for (const outcome of skillOutcomes) {
-      actions.push({
-        file: `.agents/skills/${outcome.skill}`,
-        provider: "codex",
-        action: outcome.status === "installed" ? "created" : "unchanged",
-        detail: `skill ${outcome.status}: ${outcome.message}`,
-      });
+  const skills = await installSkills(root, { dryRun: options.dryRun });
+  for (const { skill, status, message } of skills) {
+    let action: InitAction["action"] = "unchanged";
+    if (status === "installed") action = "created";
+    if (status === "updated" || status === "reinstalled") action = "updated-managed";
+    if (status === "conflict-user-modified" || status === "refused-third-party") {
+      action = "refused-non-managed";
     }
+    actions.push({
+      file: `.agents/skills/${skill}`,
+      provider: "codex",
+      action,
+      detail: `skill ${status}: ${message}`,
+    });
   }
   return actions;
 }

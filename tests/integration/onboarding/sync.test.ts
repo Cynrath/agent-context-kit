@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -565,8 +565,11 @@ describe("managed-asset sync — modes, determinism, idempotence (14-19)", () =>
     const fixture = await makeFixture();
     try {
       // init still works exactly as before on a fresh legacy-shaped repo.
+      // Dry-run now also previews the four built-in skills (TASK-0167).
       const initActions = await planOrApplyInit(fixture.root, { dryRun: true });
-      expect(initActions.filter((action) => action.action === "created")).toHaveLength(4);
+      const created = initActions.filter((action) => action.action === "created");
+      expect(created.filter(({ file }) => !file.startsWith(".agents/skills/"))).toHaveLength(4);
+      expect(created.filter(({ file }) => file.startsWith(".agents/skills/"))).toHaveLength(4);
       const applied = await planOrApplyInit(fixture.root, { agents: ["codex"] });
       expect(
         applied.some((action) => action.provider === "codex" && action.action === "created"),
@@ -574,6 +577,81 @@ describe("managed-asset sync — modes, determinism, idempotence (14-19)", () =>
       // skills install path unchanged: same statuses the sync engine maps.
       const skills = await installSkills(fixture.root, { builtinsDir: fixture.builtinsDir });
       expect(skills.map((outcome) => outcome.status)).toEqual(["installed"]);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+});
+
+describe("reference file ownership", () => {
+  it("previews reference-only upgrades and preserves user files on update", async () => {
+    const fixture = await makeFixture();
+    try {
+      const { root, builtinsDir, rootPath } = fixture;
+      const source = path.join(builtinsDir, "demo-skill", "references");
+      const target = path.join(rootPath, ".agents", "skills", "demo-skill");
+      const reference = path.join(target, "references", "guide.md");
+      await mkdir(source);
+      await writeFile(path.join(source, "guide.md"), "first");
+      await planOrApplyManagedSync(root, { builtinsDir });
+      await writeFile(path.join(target, "mine.md"), "local");
+      await writeFile(path.join(source, "guide.md"), "second");
+      const before = await snapshot(rootPath);
+      const plan = await planOrApplyManagedSync(root, { builtinsDir, check: true });
+      expect(row(plan.rows, ".agents/skills/demo-skill")?.status).toBe("would-update-managed");
+      await expectSameTree(before, await snapshot(rootPath));
+      await planOrApplyManagedSync(root, { builtinsDir });
+      expect(await readFile(reference, "utf8")).toBe("second");
+      await writeFile(reference, "custom");
+      const conflict = await planOrApplyManagedSync(root, { builtinsDir });
+      expect(conflict.blocked).toBe(true);
+      expect(await readFile(reference, "utf8")).toBe("custom");
+      await planOrApplyManagedSync(root, { builtinsDir, force: true });
+      expect(await readFile(reference, "utf8")).toBe("second");
+      expect(await readFile(path.join(target, "mine.md"), "utf8")).toBe("local");
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it("refuses to overwrite when a legacy lock cannot prove ownership", async () => {
+    const fixture = await makeFixture();
+    try {
+      const { root, builtinsDir, rootPath } = fixture;
+      const source = path.join(builtinsDir, "demo-skill", "references");
+      const target = path.join(rootPath, ".agents", "skills", "demo-skill");
+      const reference = path.join(target, "references", "guide.md");
+      await mkdir(source);
+      await writeFile(path.join(source, "guide.md"), "first");
+      await planOrApplyManagedSync(root, { builtinsDir });
+      await rm(path.join(rootPath, ".ackit", "skills.lock.json"));
+      await writeFile(path.join(source, "guide.md"), "second");
+      const result = await planOrApplyManagedSync(root, { builtinsDir, force: true });
+      expect(row(result.rows, ".agents/skills/demo-skill")?.status).toBe("refused-third-party");
+      expect(await readFile(reference, "utf8")).toBe("first");
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it("rejects a symlink at a managed skill destination", async () => {
+    const fixture = await makeFixture();
+    try {
+      const { root, builtinsDir, rootPath } = fixture;
+      const source = path.join(builtinsDir, "demo-skill", "references");
+      const target = path.join(rootPath, ".agents", "skills", "demo-skill");
+      const reference = path.join(target, "references", "guide.md");
+      await mkdir(source);
+      await writeFile(path.join(source, "guide.md"), "first");
+      await planOrApplyManagedSync(root, { builtinsDir });
+      const skillMd = path.join(target, "SKILL.md");
+      await rm(reference);
+      try {
+        await symlink(skillMd, reference, "file");
+      } catch {
+        return; // symlink creation unavailable on this host; guard itself is unit-covered by lstat checks
+      }
+      await expect(planOrApplyManagedSync(root, { builtinsDir })).rejects.toThrow(/unsafe managed/);
     } finally {
       await fixture.cleanup();
     }
