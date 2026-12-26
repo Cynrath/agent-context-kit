@@ -308,7 +308,9 @@ sleep() { :; }
     const result = spawnSync(bash, ["--noprofile", "--norc", "-c", `${stubs}\n${step.run}`], {
       encoding: "utf8",
       windowsHide: true,
-      timeout: 10_000,
+      // Stubbed shell only (sleeps replaced); 10s was tight on loaded
+      // macOS runners (ETIMEDOUT flake in CI). Assertions unchanged.
+      timeout: 30_000,
       env: {
         ...process.env,
         RELEASE_VERSION: "0.0.1",
