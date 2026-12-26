@@ -42,6 +42,15 @@ export const RANKING_WEIGHTS = {
   taskDeclaredScope: 80,
   /** Task-aware ranking: files referenced by task/intent/plan/evidence docs. */
   taskReference: 70,
+  /**
+   * Completed-task history penalty: archived task records often share the
+   * instruction-scope path weight, so at constrained budgets they crowded
+   * out active instructions/source (measured 86–100% of pack file tokens
+   * on real repos). The penalty drops them below skills/active material;
+   * explicit includes and task references still outrank it, and large
+   * budgets still include history when it fits.
+   */
+  archivedHistoryPenalty: 60,
 } as const;
 
 const ABSOLUTE_PATH_PATTERNS: readonly RegExp[] = [
@@ -431,11 +440,14 @@ export async function buildContextPack(
       Math.floor(Buffer.byteLength(content) / 4096) * RANKING_WEIGHTS.sizePenaltyPer4k,
       RANKING_WEIGHTS.sizePenaltyCap,
     );
+    const archivedPenalty = target.relativePath.startsWith("docs/tasks/archive/")
+      ? RANKING_WEIGHTS.archivedHistoryPenalty
+      : 0;
 
     scored.push({
       relativePath: target.relativePath,
       content,
-      score: score - penalty,
+      score: score - penalty - archivedPenalty,
       tokens: estimateTokens(content),
       hash,
       bytes: Buffer.byteLength(content),

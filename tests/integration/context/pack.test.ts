@@ -72,6 +72,36 @@ describe("context pack engine (REQ-CTX-001..004)", () => {
     expect(notesEntries[0]?.reason).toContain("score ");
   });
 
+  it("archived task history does not crowd out active material at constrained budgets", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "ackit-pack-archive-"));
+    try {
+      const agents = "# Agents\n" + "follow the repository rules carefully\n".repeat(72);
+      const source = "export const value = 1;\n// source line with enough body\n".repeat(45);
+      const history = "# Completed\n" + "historical filler text from a finished task\n".repeat(130);
+      await writeFile(path.join(dir, "AGENTS.md"), agents);
+      await mkdir(path.join(dir, "src"), { recursive: true });
+      await writeFile(path.join(dir, "src", "main.ts"), source);
+      await mkdir(path.join(dir, "docs", "tasks", "archive"), { recursive: true });
+      await writeFile(path.join(dir, "docs", "tasks", "archive", "history.md"), history);
+      const result = await buildContextPack(
+        { canonicalPath: dir },
+        { format: "json", maxTokens: 1600 },
+      );
+      const included = result.manifest
+        .filter((entry) => entry.action === "included" || entry.action === "scrubbed")
+        .map((entry) => entry.relativePath);
+      expect(included).toContain("AGENTS.md");
+      expect(included).toContain("src/main.ts");
+      expect(included).not.toContain("docs/tasks/archive/history.md");
+      const historyEntry = result.manifest.find(
+        (entry) => entry.relativePath === "docs/tasks/archive/history.md",
+      );
+      expect(historyEntry?.action).toBe("excluded");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it("budget-exhausted scrubbed candidates get a single excluded entry (no contradictory scrubbed entry)", async () => {
     const result = await pack({ format: "json", maxTokens: 1 });
     const notesEntries = result.manifest.filter((item) => item.relativePath === "notes.md");

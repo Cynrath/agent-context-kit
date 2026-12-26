@@ -73,6 +73,7 @@ import/reference proximity +30
 README/architecture/docs   +20
 type base                  md 10 · code 8 · config 6 · other 2
 size penalty               −5 per 4KB, capped −40
+archived task history      −60 (docs/tasks/archive/ only)
 ```
 
 Ties break by ascending repo-relative path. No embeddings, no LLM ranking.
