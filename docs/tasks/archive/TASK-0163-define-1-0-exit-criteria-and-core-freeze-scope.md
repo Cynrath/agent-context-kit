@@ -110,3 +110,5 @@ Completed 2026-12-26 (user accepted ADR-0044 as proposed).
   freeze rule, and `CHANGELOG.md` gained an `[Unreleased]` skeleton above
   `[0.6.2-dev.0] (unreleased)`. No 1.0 version bump, tag, or publication is
   authorized by this decision.
+
+- Sonradan (2026-12-26, kullanici yetkisiyle): yerel commitler 2cc37bb (docs/tasks+ADR), 10bb9be (scanner/context), f15ac82 (skills), 7e18aec (docs/version); pnpm test:unit 85 dosya/733 test gecti. Push/PR/tag/publish yapilmadi.

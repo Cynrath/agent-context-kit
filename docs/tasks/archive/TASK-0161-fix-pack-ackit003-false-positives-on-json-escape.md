@@ -149,3 +149,5 @@ Completed 2026-12-26 (local working tree, no commit/push/publish).
   (median 3891 ms; includes full discovery+readiness-free pack, no speed claim).
 - Final repo scan: 1010 files, 7 active LOW (identical set to baseline), readiness
   98/100, `scan --ci` exit 0.
+
+- Sonradan (2026-12-26, kullanici yetkisiyle): yerel commitler 2cc37bb (docs/tasks+ADR), 10bb9be (scanner/context), f15ac82 (skills), 7e18aec (docs/version); pnpm test:unit 85 dosya/733 test gecti. Push/PR/tag/publish yapilmadi.
