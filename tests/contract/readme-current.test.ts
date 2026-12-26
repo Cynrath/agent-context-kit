@@ -6,7 +6,12 @@ import { describe, expect, it } from "vitest";
 // commands. Candidate-specific content is audited from the actual artifacts.
 const CURRENT_INSTALL_FILES = ["README.md", "docs/guides/getting-started.md"];
 
-const VERSION_AGNOSTIC_FILES = ["AGENTS.md", "CLAUDE.md", ".github/copilot-instructions.md"];
+const VERSION_AGNOSTIC_FILES = [
+  "AGENTS.md",
+  "CLAUDE.md",
+  "GEMINI.md",
+  ".github/copilot-instructions.md",
+];
 
 function readRepo(file: string): string {
   return readFileSync(path.join(process.cwd(), file), "utf8");
@@ -59,6 +64,7 @@ describe("current docs advertise the current release (post-release closure)", ()
     "docs/guides/getting-started.md",
     "AGENTS.md",
     "CLAUDE.md",
+    "GEMINI.md",
     ".github/copilot-instructions.md",
   ])("%s does not instruct active use of rebuild/ackit-vnext", (file) => {
     const content = readRepo(file);

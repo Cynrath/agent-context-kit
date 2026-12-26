@@ -1,4 +1,4 @@
-# Demo: the v0.5 trust flow (60 seconds + full test)
+# Demo: the trust flow (60 seconds + full test)
 
 ACKit in one arc: a task claims done → completion is blocked until proof
 exists → evidence and an independent, state-bound verdict are registered

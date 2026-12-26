@@ -34,7 +34,7 @@
 
 See `THREAT_MODEL.md` for the enumerated threat table and regression map.
 
-## Offline-first permanent enforcement (v0.2.1)
+## Offline-first permanent enforcement
 
 Product/runtime invariant (REQ-GOV-001/002): **zero outbound product egress** after installation. Verified by:
 

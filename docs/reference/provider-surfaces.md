@@ -50,7 +50,7 @@ two-tier shape; progressive disclosure.
   `--explain` provenance); the instruction graph resolves the effective
   chain per provider.
 
-## Projection parity statement (v0.5 snapshot)
+## Projection parity
 
 All surfaces expose the same canonical workflow/evidence/verdict/status
 snapshot; each surface was fixture-proven:
@@ -63,6 +63,5 @@ snapshot; each surface was fixture-proven:
 | GitHub Action | CLI passthrough (`command: status`, `drift` equally supported); description documents read-only surfaces | `tests/contract/projection-parity.test.ts` (spawns the committed bundle, asserts the snapshot in `findings-json`) |
 | VS Code | Tasks view renders the SDK status snapshot (blockers + next actions); no write paths added | `tsc --noEmit`, esbuild bundle, extension CI job (host-run suite) |
 
-Out of scope (deferred, not drift): MCP mutation/write control plane,
-new provider integrations for breadth, large builtin-skill catalog —
-each explicitly deferred for v0.5.0 per TASK-0083.
+This table covers status reads. See [MCP tools](mcp.md) for operations
+available under each profile.

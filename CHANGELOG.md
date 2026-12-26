@@ -4,6 +4,16 @@ All notable changes to ACKit (`@cynrath/agent-context-kit`) are documented in th
 
 This project follows Semantic Versioning.
 
+## [Unreleased]
+
+## [0.6.2-dev.0] (unreleased)
+
+- Scan decoded JSON fields in context packs, handoffs and verification bundles.
+- Distinguish report counts and code expressions from literal assignments.
+- Apply scan exclusions during CLI, MCP and readiness file discovery for packs.
+- Reconcile skill references alongside SKILL.md and preserve unrelated files.
+- Route everyday work through the workflow skill and check current Markdown.
+
 ## [0.6.1]
 
 ### Fixed

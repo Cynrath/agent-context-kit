@@ -146,4 +146,4 @@ profiles:
 ```
 
 Validate anytime: `ackit config check` (`ackit.yml OK — schemaVersion 1, digest …` still valid; `readiness`/`profile` additive). Full reference:
-`docs/reference/config.md` · `docs/v0.2.0/config-v2-design.md`.
+[Configuration reference](../reference/config.md).

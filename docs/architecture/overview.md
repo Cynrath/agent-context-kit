@@ -50,14 +50,11 @@ shared/           exit codes, diagnostics sanitizer, version source, tokens
 4. **Offline by construction** — resolution paths cannot reach the network.
 5. **Single identity source** — package.json feeds CLI/MCP/reports alike.
 
-## SDK as shared engine (v0.2.0, ADR-0021)
+## SDK as shared engine (ADR-0021)
 
 `src/index.ts` is the frozen public SDK surface (contract-tested). CLI (`src/cli/**`), MCP (`src/mcp/**`), dashboard, GitHub Action, and VS Code extension all reuse `scanRepository` / `buildContextPack` / `buildInstructionGraph` / `loadAckitConfig` via this boundary. External consumers (`npm install @cynrath/agent-context-kit` → `import { scanRepository }`) use the same ESM import. `src/core/**` is internal; the distributed `package.json` `exports` exposes only `"."` and `"./mcp"`.
 
 ### Implemented subsystems
-
-All of the following shipped subsystems exist in this tree (the v0.2.0 plan
-that reserved them is historical; see `docs/v0.2.0/EXECUTION_PLAN.md`):
 
 - `src/core/readiness/` — deterministic readiness scoring engine (`scoreRepository`)
 - `src/core/profiles/` — provider-aware context profiles (Codex, Claude, Copilot, Gemini, generic)
@@ -67,7 +64,7 @@ that reserved them is historical; see `docs/v0.2.0/EXECUTION_PLAN.md`):
 - `benchmarks/` — performance benchmark fixtures/harness (deterministic, multiplier thresholds)
 - `extensions/vscode/` — official VS Code extension (SDK consumer, VSIX)
 
-Details: `docs/concepts/*.md`, ADRs under `docs/rebuild/decisions/` and `docs/decisions/`.
+Details: `docs/concepts/*.md`, current decisions under `docs/decisions/`.
 
 ## Workflow expansion architecture (ADR-0025 … 0028)
 
@@ -142,7 +139,7 @@ deterministic provider projections.
 - **Execution journal** — sanitized local-only event log of ACKit-observable
   transitions; not telemetry; never uploaded.
 
-## v0.5 trust chain
+## Verification and trust chain
 
 Task/intent/workflow → evidence → bound verification
 (`ackit.verification-bundle.v2` + persisted `ackit.verdict.v2`) →

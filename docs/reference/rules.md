@@ -25,6 +25,15 @@ Instruction-graph analysis adds ACKIT300–314 (conflicts, duplicates, stale
 refs, unreachable globs, hidden unicode, external refs, massive data,
 credential-shaped literals, root escapes).
 
+## Credential detection and exported content
+
+ACKIT003 distinguishes typed declarations, comparisons and structured test
+tallies from literal assignments. Quoted JSON keys and literal initializers
+still count. A status label never grants an exception to a whole line.
+The export guard checks decoded JSON text, including escaped line breaks,
+keys and values. It checks Markdown as text. Scan suppressions do not authorize
+a secret in a pack, handoff or verification bundle.
+
 ## Suppression
 
 Use an exact rule ID and write a reason in a comment on the finding's line or

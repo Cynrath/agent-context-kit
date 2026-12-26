@@ -25,7 +25,7 @@ ACKit treats the open Agent Skills standard as first-class product surface
 ## Ownership
 
 `.ackit/skills.lock.json` records ACKit-owned skills with version + sha256 +
-repo-relative file list. `ackit skills install` is idempotent:
+repo-relative file list. New locks also store a checksum for each managed file. `ackit skills install` is idempotent:
 
 | Target state | Result |
 |---|---|
@@ -34,6 +34,15 @@ repo-relative file list. `ackit skills install` is idempotent:
 | differs, untracked | **refused** (third-party) — exit 4 |
 | owned + locally modified | conflict unless `--force` |
 | owned + unchanged | updated |
+
+References and assets participate in the same comparison as SKILL.md.
+If a legacy lock cannot prove ownership of changed bytes, review the conflict.
+Missing files can be restored. Extra user files are preserved. Files retired
+from a template remain on disk for manual review.
+
+Start with `ackit-workflow`. It includes a Markdown checklist and delegates
+only when the task needs the matching specialist. The text is readable
+without running a service. Automated gates require the corresponding tools.
 
 Four built-ins ship from `templates/skills/`: ackit-workflow,
 ackit-scan-and-fix, ackit-context-optimization, ackit-policy-authoring.
