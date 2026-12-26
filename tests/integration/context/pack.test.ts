@@ -75,9 +75,9 @@ describe("context pack engine (REQ-CTX-001..004)", () => {
   it("archived task history does not crowd out active material at constrained budgets", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "ackit-pack-archive-"));
     try {
-      const agents = "# Agents\n" + "follow the repository rules carefully\n".repeat(72);
+      const agents = `# Agents\n${"follow the repository rules carefully\n".repeat(72)}`;
       const source = "export const value = 1;\n// source line with enough body\n".repeat(45);
-      const history = "# Completed\n" + "historical filler text from a finished task\n".repeat(130);
+      const history = `# Completed\n${"historical filler text from a finished task\n".repeat(130)}`;
       await writeFile(path.join(dir, "AGENTS.md"), agents);
       await mkdir(path.join(dir, "src"), { recursive: true });
       await writeFile(path.join(dir, "src", "main.ts"), source);
