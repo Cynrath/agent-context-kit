@@ -5,9 +5,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { checksumContent } from "../../../src/core/instructions/references.js";
 
 /**
- * Doctor managed-assets integration (TASK-0072): the doctor row is READ-ONLY
- * (doctor must never write) and reports up-to-date / updates available /
- * conflict-user-modified correctly.
+ * Doctor managed-assets integration (TASK-0072; semantics aligned in
+ * TASK-0172): the doctor row is READ-ONLY (doctor must never write) and its
+ * ok flag mirrors `ackit sync --check` exactly (ok iff in sync) — doctor
+ * --ci fails while managed assets are stale/conflicting, passes after sync.
  */
 
 let rootPath = "";
@@ -53,7 +54,7 @@ describe("doctor managed-assets row (TASK-0072)", () => {
       config: undefined,
       debug: false,
     });
-    expect(codeEmpty).toBe(0); // advisory row never fails doctor
+    expect(codeEmpty).toBe(0); // ci:false — exit gated only with ci:true (below)
     await expectTree(before, await snapshot());
 
     // 2. Seed a fully-synced state via the real CLI sync, then doctor again.
@@ -94,7 +95,7 @@ describe("doctor managed-assets row (TASK-0072)", () => {
       config: undefined,
       debug: false,
     });
-    expect(codeStale).toBe(0); // still advisory
+    expect(codeStale).toBe(0); // ci:false exit stays 0; the row itself is not ok
     await expectTree(staleSnapshot, await snapshot());
     expect((await stat(agentsPath)).mtimeMs).toBe(mtimeBefore);
   });
@@ -116,12 +117,43 @@ describe("doctor managed-assets row (TASK-0072)", () => {
     };
     const managed = parsed.checks.find((check) => check.name === "managed assets");
     expect(managed).toBeDefined();
-    expect(managed?.ok).toBe(true); // advisory, never hard-fails doctor
+    // Tree is stale at this point (previous test): row must NOT claim ok —
+    // doctor mirrors sync --check (TASK-0172).
+    expect(managed?.ok).toBe(false);
     expect(
       managed?.detail === "up-to-date" ||
         managed?.detail === "updates available" ||
         managed?.detail.startsWith("conflict-user-modified"),
     ).toBe(true);
+  });
+
+  it("doctor --ci mirrors sync --check: fails until synced, passes after", async () => {
+    const { runDoctorCommand } = await import("../../../src/cli/commands/doctor.js");
+    const { runCli } = await import("../../../src/cli/index.js");
+    const dir = await mkdtemp(path.join(tmpdir(), "ackit-doctor-mirror-"));
+    try {
+      const before = await runDoctorCommand({
+        root: dir,
+        json: true,
+        quiet: true,
+        ci: true,
+        config: undefined,
+        debug: false,
+      });
+      expect(before).toBe(1); // thresholdExceeded: managed assets missing/stale
+      expect(await runCli(["node", "ackit", "--root", dir, "sync", "--quiet"])).toBe(0);
+      const after = await runDoctorCommand({
+        root: dir,
+        json: true,
+        quiet: true,
+        ci: true,
+        config: undefined,
+        debug: false,
+      });
+      expect(after).toBe(0);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
 

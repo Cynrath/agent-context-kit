@@ -17,7 +17,10 @@ describe("ackit desktop sealed vault (DPAPI, no plaintext fallback)", () => {
   });
 
   afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
+    // Retry-tolerant cleanup (convention in lifecycle/controller tests):
+    // DPAPI child processes can still hold/flush files briefly after a
+    // test ends, and Windows rm then fails ENOTEMPTY without retries.
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it.runIf(process.platform === "win32")(
