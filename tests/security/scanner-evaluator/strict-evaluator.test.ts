@@ -149,6 +149,37 @@ describe("strict evaluator self-tests (fabricated outputs must never pass)", () 
     expect(diff.advisories.extra).toEqual(["ACKIT099|a.ts|1|1"]);
   });
 
+  it("expected ACKIT099 advisory but actual active finding at same location fails both streams (TASK-0175)", () => {
+    const oracleCase: OracleCase = {
+      id: "selftest-advisory-to-active-swap",
+      status: "expect",
+      files: {},
+      expect: oracleExpectation({
+        advisories: [{ ruleId: "ACKIT099", relativePath: "a.ts", line: 1, column: 1 }],
+      }),
+    };
+    const diff = compareCase(
+      oracleCase,
+      splitStreams([fakeFinding({ ruleId: "ACKIT003", line: 1, column: 1 })]),
+      [],
+    );
+    expect(isExact(diff)).toBe(false);
+    expect(diff.advisories.missing).toEqual(["ACKIT099|a.ts|1|1"]);
+    expect(diff.active.extra).toEqual(["ACKIT003|a.ts|1|1"]);
+  });
+
+  it("duplicated ACKIT099 advisory (expected once, actual twice) fails (TASK-0175)", () => {
+    const diff = compareStream(
+      [{ ruleId: "ACKIT099", relativePath: "a.ts", line: 1, column: 1 }],
+      [
+        fakeFinding({ ruleId: "ACKIT099", category: "hygiene" }),
+        fakeFinding({ ruleId: "ACKIT099", category: "hygiene" }),
+      ],
+    );
+    expect(diff.extra).toEqual(["ACKIT099|a.ts|1|1"]);
+    expect(diff.missing).toEqual([]);
+  });
+
   it("evidence disagreement at the right location fails", () => {
     const diff = compareStream(
       [
