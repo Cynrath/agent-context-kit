@@ -204,7 +204,8 @@ export interface PackResult {
  *      (extension-agnostic; unknown-extension binaries included in that);
  *   G2 secret detection delegated to the canonical catalog rules — a file
  *      matching any secret rule is excluded with the rule ids in the reason;
- *   G3 content-hash dedupe;
+ *   G3 content-hash dedupe over eligible scored candidates (highest score
+ *      wins each hash; an excluded file never claims a hash);
  *   G4 machine-local absolute paths scrubbed to `<local-path>`.
  * The same secret rules re-verify every EMITTED surface as a final guard.
  * Same repo+config ⇒ byte-identical output (no timestamps in contract).
@@ -263,7 +264,6 @@ export async function buildContextPack(
 
   const scored: Scored[] = [];
   const manifestDraft: PackManifestEntry[] = [];
-  const seenHashes = new Map<string, string>();
 
   // ---- Canonical context sections first (REQ-CTX-001), budget-prioritized.
   let usedTokens = 0;
@@ -347,23 +347,12 @@ export async function buildContextPack(
       continue;
     }
 
-    // G3: dedupe by content hash.
     const hash = createHash("sha256").update(content).digest("hex");
-    const originalOwner = seenHashes.get(hash);
-    if (originalOwner !== undefined) {
-      manifestDraft.push({
-        relativePath: target.relativePath,
-        action: "excluded",
-        reason: `duplicate of ${originalOwner}`,
-        estimatedTokens: 0,
-        sha256: hash,
-        bytes: Buffer.byteLength(content),
-      });
-      continue;
-    }
-    seenHashes.set(hash, target.relativePath);
 
     // Restrictive git-changed mode: candidates limited to the changed set.
+    // This eligibility filter runs BEFORE content-hash dedupe (G3 below) so
+    // an out-of-scope file can never claim a hash and thereby exclude an
+    // eligible file with identical content (TASK-0173).
     if (restrictSet !== null && !restrictSet.has(target.relativePath)) {
       manifestDraft.push({
         relativePath: target.relativePath,
@@ -382,13 +371,18 @@ export async function buildContextPack(
     content = scrubResult.content;
     const scrubbed = scrubResult.scrubbed;
 
+    // The documented `changed` weight applies once per file, however the
+    // changed signal arrives (restrict set and/or task-changed set can
+    // describe the same git working set; see docs/concepts/context-budget.md).
+    const isChanged =
+      (restrictSet !== null && restrictSet.has(target.relativePath)) ||
+      taskChangedSet.has(target.relativePath);
+
     let score =
       (includeMatch?.(target.relativePath) ? RANKING_WEIGHTS.explicitInclude : 0) +
-      (restrictSet !== null ? RANKING_WEIGHTS.changed : 0) +
-      (changedSetHas(options.restrictToFiles, target.relativePath) ? RANKING_WEIGHTS.changed : 0) +
+      (isChanged ? RANKING_WEIGHTS.changed : 0) +
       (taskDeclaredMatch?.(target.relativePath) === true ? RANKING_WEIGHTS.taskDeclaredScope : 0) +
       (taskReferenceSet.has(target.relativePath) ? RANKING_WEIGHTS.taskReference : 0) +
-      (taskChangedSet.has(target.relativePath) ? RANKING_WEIGHTS.changed : 0) +
       (activeTaskText.length > 0 && activeTaskText.includes(target.relativePath)
         ? RANKING_WEIGHTS.activeTaskRef
         : 0) +
@@ -459,8 +453,31 @@ export async function buildContextPack(
   // Checkpoint 6: after ranking, before budget selection and rendering.
   if (signal?.aborted) throw new DOMException(PACK_ABORTED_MESSAGE, "AbortError");
 
-  const included: Scored[] = [];
+  // G3: content-hash dedupe over ELIGIBLE scored candidates only. The sort
+  // above makes the winner deterministic: highest score wins each hash,
+  // ties break by ascending path. Losers get one manifest entry each and
+  // never consume budget (TASK-0173).
+  const deduped: Scored[] = [];
+  const winnerByHash = new Map<string, string>();
   for (const candidate of scored) {
+    const winner = winnerByHash.get(candidate.hash);
+    if (winner !== undefined) {
+      manifestDraft.push({
+        relativePath: candidate.relativePath,
+        action: "excluded",
+        reason: `duplicate of ${winner}`,
+        estimatedTokens: 0,
+        sha256: candidate.hash,
+        bytes: candidate.bytes,
+      });
+      continue;
+    }
+    winnerByHash.set(candidate.hash, candidate.relativePath);
+    deduped.push(candidate);
+  }
+
+  const included: Scored[] = [];
+  for (const candidate of deduped) {
     if (usedTokens + candidate.tokens <= maxTokens) {
       included.push(candidate);
       usedTokens += candidate.tokens;
@@ -545,14 +562,6 @@ interface Scored {
   hash: string;
   bytes: number;
   scrubbed: number;
-}
-
-function changedSetHas(
-  restrictToFiles: readonly string[] | undefined,
-  relativePath: string,
-): boolean {
-  if (restrictToFiles === undefined) return false;
-  return restrictToFiles.includes(relativePath);
 }
 
 function isInstructionScope(relativePath: string): boolean {

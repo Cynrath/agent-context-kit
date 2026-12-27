@@ -160,6 +160,141 @@ describe("context pack engine (REQ-CTX-001..004)", () => {
     expect(dupes.length).toBeGreaterThanOrEqual(1);
   });
 
+  // TASK-0173: dedupe must never let an excluded candidate claim the hash,
+  // and the documented single `changed` weight must be applied exactly once.
+  async function packFixture(
+    files: Record<string, string>,
+    options: Parameters<typeof buildContextPack>[1],
+  ) {
+    const dir = await mkdtemp(path.join(tmpdir(), "ackit-pack-dedupe-"));
+    try {
+      for (const [name, body] of Object.entries(files)) {
+        const full = path.join(dir, name);
+        await mkdir(path.dirname(full), { recursive: true });
+        await writeFile(full, body, "utf8");
+      }
+      return await buildContextPack({ canonicalPath: dir }, { format: "json", ...options });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+
+  function entryOf(
+    result: Awaited<ReturnType<typeof packFixture>>,
+    relativePath: string,
+  ): { action: string; reason: string } {
+    const entry = result.manifest.find((item) => item.relativePath === relativePath);
+    if (!entry) throw new Error(`missing manifest entry for ${relativePath}`);
+    return entry;
+  }
+
+  function scoreOf(entry: { reason: string }): number {
+    const match = /score (-?\d+)/.exec(entry.reason);
+    if (!match?.[1]) throw new Error(`no score in reason: ${entry.reason}`);
+    return Number.parseInt(match[1], 10);
+  }
+
+  const DUP_BODY = "identical content for dedupe experiments 0123456789\n";
+
+  it("changed-mode: out-of-scope duplicate visited first must not exclude the changed file", async () => {
+    const result = await packFixture(
+      { "aaa-out.txt": DUP_BODY, "zzz-changed.txt": DUP_BODY },
+      { maxTokens: 100000, restrictToFiles: ["zzz-changed.txt"] },
+    );
+    expect(entryOf(result, "aaa-out.txt").reason).toBe("outside requested changed-file set");
+    expect(entryOf(result, "zzz-changed.txt").action).toBe("included");
+  });
+
+  it("changed-mode: reverse order keeps the changed file and marks the other duplicate", async () => {
+    const result = await packFixture(
+      { "aaa-out.txt": DUP_BODY, "zzz-changed.txt": DUP_BODY },
+      { maxTokens: 100000, restrictToFiles: ["aaa-out.txt"] },
+    );
+    expect(entryOf(result, "aaa-out.txt").action).toBe("included");
+    // Out-of-scope files are eligibility-excluded before dedupe, so the
+    // reason names the restriction — never "duplicate of" an excluded owner.
+    expect(entryOf(result, "zzz-changed.txt").reason).toBe("outside requested changed-file set");
+  });
+
+  it("changed-mode: two out-of-scope duplicates are both outside-set, never duplicate-of-excluded", async () => {
+    const result = await packFixture(
+      { "aaa-out.txt": DUP_BODY, "bbb-out.txt": DUP_BODY, "ccc-in.txt": "unique in-scope body\n" },
+      { maxTokens: 100000, restrictToFiles: ["ccc-in.txt"] },
+    );
+    expect(entryOf(result, "aaa-out.txt").reason).toBe("outside requested changed-file set");
+    expect(entryOf(result, "bbb-out.txt").reason).toBe("outside requested changed-file set");
+    expect(entryOf(result, "ccc-in.txt").action).toBe("included");
+  });
+
+  it("changed weight is applied exactly once in restrict mode (documented +60)", async () => {
+    const result = await packFixture(
+      { "only.txt": "unique body for single changed-weight check\n" },
+      { maxTokens: 100000, restrictToFiles: ["only.txt"] },
+    );
+    // .txt type weight (2) + changed (60) = 62; double-counting would give 122.
+    expect(scoreOf(entryOf(result, "only.txt"))).toBe(62);
+  });
+
+  it("changed weight is applied exactly once when restrict and task-changed coincide", async () => {
+    const result = await packFixture(
+      { "only.txt": "unique body for single changed-weight check\n" },
+      {
+        maxTokens: 100000,
+        restrictToFiles: ["only.txt"],
+        taskContext: {
+          declaredScopeGlobs: [],
+          referencePaths: [],
+          changedFiles: ["only.txt"],
+        },
+      },
+    );
+    expect(scoreOf(entryOf(result, "only.txt"))).toBe(62);
+  });
+
+  it("changed weight is applied exactly once via task context alone", async () => {
+    const result = await packFixture(
+      { "only.txt": "unique body for single changed-weight check\n" },
+      {
+        maxTokens: 100000,
+        taskContext: { declaredScopeGlobs: [], referencePaths: [], changedFiles: ["only.txt"] },
+      },
+    );
+    expect(scoreOf(entryOf(result, "only.txt"))).toBe(62);
+  });
+
+  it("explicit include wins dedupe over an earlier plain duplicate", async () => {
+    const result = await packFixture(
+      { "aaa-plain.txt": DUP_BODY, "zzz-inc.txt": DUP_BODY },
+      { maxTokens: 100000, includeGlobs: ["zzz-inc.txt"] },
+    );
+    expect(entryOf(result, "zzz-inc.txt").action).toBe("included");
+    expect(entryOf(result, "aaa-plain.txt").reason).toBe("duplicate of zzz-inc.txt");
+  });
+
+  it("active file wins dedupe over same-content archived history", async () => {
+    // AGENTS.md carries instruction-scope weight; the archived twin carries
+    // the same scope weights minus the archived-history penalty, so the
+    // active file must win regardless of discovery order.
+    const result = await packFixture(
+      {
+        "docs/tasks/archive/old.md": DUP_BODY,
+        "AGENTS.md": DUP_BODY,
+      },
+      { maxTokens: 100000 },
+    );
+    expect(entryOf(result, "AGENTS.md").action).toBe("included");
+    expect(entryOf(result, "docs/tasks/archive/old.md").reason).toBe("duplicate of AGENTS.md");
+  });
+
+  it("equal-score duplicates resolve deterministically by path order", async () => {
+    const result = await packFixture(
+      { "bbb.txt": DUP_BODY, "aaa.txt": DUP_BODY },
+      { maxTokens: 100000 },
+    );
+    expect(entryOf(result, "aaa.txt").action).toBe("included");
+    expect(entryOf(result, "bbb.txt").reason).toBe("duplicate of aaa.txt");
+  });
+
   it("honors traversal limits during discovery (audit run-1 fix 3)", async () => {
     const unlimited = await pack({ format: "json", maxTokens: 100_000 });
     const unlimitedIncluded = unlimited.manifest.filter((item) => item.action === "included");
