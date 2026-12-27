@@ -1,11 +1,11 @@
 ---
 id: "TASK-0174"
 title: "TASK-0173 follow-up: evidence-chain repair, independent scanner control set, changed-scan profiling, pack efficacy"
-status: active
+status: completed
 schemaVersion: 2
 dependencies: []
 createdAt: "2026-12-27"
-completedAt: null
+completedAt: 2026-12-27
 ---
 
 ## Purpose
@@ -158,52 +158,52 @@ sessions. Focused commits + push to this branch only; no merge.
 
 ## Acceptance criteria
 
-- [ ] AC-001: TASK-0174 created via repo CLI, fully planned before
+- [x] AC-001: TASK-0174 created via repo CLI, fully planned before
       implementation, started and verified active; TASK-0173 AC-002/006/
       007/009/010/011 mapped proven/partial/missing without touching the
       archive; no bulk ticking (each AC evidenced when its work finished).
-- [ ] AC-002: Evidence contract demonstrated on synthetic fixture
+- [x] AC-002: Evidence contract demonstrated on synthetic fixture
       (allowed type vs reachable ref vs content truth separated); any
       misleading-acceptance defect fixed narrowly with regression test,
       or proven absent with the demonstrating test committed.
-- [ ] AC-003: Hand-labelled control set fixed before engine runs
+- [x] AC-003: Hand-labelled control set fixed before engine runs
       (positive+negative per rule); five known-gaps each decided
       defect/scope/policy with evidence; proven FP/FN fixed in owning
       rules with neighbouring positives preserved (tests fail-before/
       pass-after where behaviour changed).
-- [ ] AC-004: Three-engine comparison on the same fixed set with streams
+- [x] AC-004: Three-engine comparison on the same fixed set with streams
       separated; per-rule + micro TP/FP/FN/TN, precision/recall/F1
       (N/A markings), file exact-match; exclusions visible with reasons;
       crashes/missing outputs counted as failures, never passes.
-- [ ] AC-005: Real-snapshot finding-identity comparison per rule
+- [x] AC-005: Real-snapshot finding-identity comparison per rule
       (normalised rule+file+location+state) for both snapshots; count-only
       equality not claimed as equivalence; no private values recorded.
-- [ ] AC-006: Changed-scan experiment complete (edit/add/delete same
+- [x] AC-006: Changed-scan experiment complete (edit/add/delete same
       patch, rename, empty, staged/unstaged; full-vs-changed equivalence);
       deletion behaviour verified separately.
-- [ ] AC-007: Profiling separates process start, git children, discovery,
+- [x] AC-007: Profiling separates process start, git children, discovery,
       reads, decode, readiness, cache, JSON emit with ≥5 interleaved reps
       on material scenarios (cold/warm cache separated, spread recorded);
       verified bottleneck fixed minimally and re-measured, or proven
       necessary cost with rationale; inaccessible measures named.
-- [ ] AC-008: Pack efficacy pre-registered tasks measured at 4K/8K/16K
+- [x] AC-008: Pack efficacy pre-registered tasks measured at 4K/8K/16K
       (default/task/changed/resume as supported): required coverage,
       irrelevant share, repeats, archive share incl. history-required
       task, missed critical evidence; size-overflow separated from
       ranking misses.
-- [ ] AC-009: Full/compact/Markdown serialized bytes + estimated tokens
+- [x] AC-009: Full/compact/Markdown serialized bytes + estimated tokens
       recorded separately; byte differences at equal tokens diffed
       (file list/content/order/manifest); replayable synthetic task texts
       + independent acceptance checks committed; agent comparisons stay
       BLOCKED without traces.
-- [ ] AC-010: Full repo gates green on final code HEAD (or pre-existing
+- [x] AC-010: Full repo gates green on final code HEAD (or pre-existing
       failures distinguished with evidence); doctor/sync expected-red on
       this repo explained, not "fixed" for exit 0; exact-head CI results
       and skips named; final code HEAD vs PR head distinguished.
-- [ ] AC-011: Persistent evidence summaries outside repo+TEMP verified
+- [x] AC-011: Persistent evidence summaries outside repo+TEMP verified
       readable (no private code/values inside); this round's temp dirs
       cleaned; both originals unchanged (status compared before/after).
-- [ ] AC-012: Turkish final report: 0.6.2 merge/hold recommendation with
+- [x] AC-012: Turkish final report: 0.6.2 merge/hold recommendation with
       concrete rationale first; ADR-0044 §2/§3 mapped gate-by-gate
       (audit decision vs live registry run separate); agent-experiment
       question reported separately; no merge performed; any real missing
@@ -242,3 +242,146 @@ fixed-version install if local cache misses (record which path was used).
 
 Per-fix focused commits revert independently. Control-set/oracle
 additions are test-only. Temp snapshots disposable; originals unwritten.
+
+## Completion notes
+
+Process (this task ran single-agent, repo-built CLI only; each AC below
+was evidenced when its work finished — no bulk ticking, no force, no
+policy loosening; commits `2b12518` plan → `3eea146` evidence fix →
+`2af6f47` control set → `4da71e3` cache guard → `e5b4988` scope
+extraction → `0d13387` pack efficacy → `8405456` style):
+
+- TASK-0173 retrospectively mapped (archive untouched): AC-002
+  PARTIALLY proven (evaluator + self-tests real/committed green;
+  59/63 expectations harvested from the pre-fix engine, so accuracy
+  generalisation was circular); AC-006 PARTIALLY (interleaved 3-engine
+  runs executed and summarised, but raw TEMP records were deleted —
+  numbers were unverifiable after the fact); AC-007 PARTIALLY (budget
+  sweep executed/recorded, agent leg correctly BLOCKED, raw deleted);
+  AC-009 PROVEN (exact-head CI run 52104602764 durable + reproducible
+  local counts); AC-010 PARTIALLY (end state verifiable via git, the
+  cleanup act itself only asserted); AC-011 MISSING as evidence (its
+  `git` record pointed at this task family's own results section —
+  circular; the report content existed in-session only). The executed
+  tests were never invalidated by these chain defects.
+- Evidence contract (AC-002): synthetic probe (persistent summary in
+  the evidence dir) showed dead relative/absolute path-like refs with
+  allowed types validating as "verified" (exit 0). ADR-0026 §2 scopes
+  validation to structure+coverage and forbids semantic judgment, but
+  referential integrity is structural (same class as forged-criterion
+  rejection). Narrow fix in `validateEvidence`: when the repo root is
+  known (now always threaded through `resolveEvidenceRequirements`),
+  path-like refs (single-token path/extension shapes, optional
+  `:line` anchor; command/prose/glob/URL refs exempt) must exist or
+  the entry is `EVIDENCE_REF_INVALID`. Six regression tests
+  (`tests/unit/evidence/ref-reachability.test.ts`) + live probe re-run
+  (validate now exits 1 on both dead refs). Content truth remains
+  unjudged by design — documented limitation, not acceptance.
+- Scanner independence (AC-003/004): kept all 68 oracle cases; four
+  reclassified `expect` with contract citations (bare-identifier
+  fail-closed, quoted tally, quoted interpolation — all documented
+  design in rules.md/code comments; quoted `"1"` — loader strict
+  equality against numeric 1 makes ACKIT050 firing correct). ACKIT080
+  nested scope remains the single known-gap, now explicitly an
+  undecided-policy pin for 1.0 (no doc states root-only or
+  all-package.json; extending scope changes monorepo noise). Added
+  hand-labelled control set (42 expect + 1 ambiguous, expectations
+  written from contracts before any engine run; evidence fields
+  omitted by design). One label collision found a documentation
+  defect: docs claimed credential-slot GUIDs fire ACKIT005, but the
+  entropy gate applies in slots too (typical GUID ≈14 unique chars <
+  16); rules.md + code comment corrected, label fixed, no engine
+  change (ACKIT003 still reports the literal). Three-engine fixed-set
+  results (persistent `three-engine-matrix.txt`): candidate F1=1.000
+  on both sets (fileExact 67/67 oracle, 42/42 control); pre-fix
+  `5eeb237` F1=0.945/0.950; 0.6.1 F1=0.887/0.900 (ACKIT003 decoded
+  misses are the 0.6.1-era gap). No crashes in any engine.
+- Real snapshots (AC-005): finding identities (rule|path|line|col|
+  stream) compared per rule across engines. ACKit snapshot: active
+  identical (7) in all engines; v061↔pre-fix diff = 37 ACKIT003
+  identities (decoded/suppressed handling in synthetic test fixtures);
+  pre-fix↔candidate diff = exactly 2 identities (ACKIT001 dash-end +
+  ACKIT002 long-PEM in scanner-evaluator fixtures) — the targeted
+  fixes, no churn. Second snapshot: identities identical across all
+  three engines (values in session report only, nothing persisted).
+- Changed scan (AC-006/007): corrected equivalence definition
+  (changed findings == full-after findings restricted to changed
+  paths) holds for candidate (driver's first denominator was wrong —
+  it flagged the legitimate unchanged-file decoded finding that 0.6.1
+  misses). Deletion verified absent both sides; rename/staged/empty
+  exercised. GIT_TRACE + CPU profile attribution: only 2 git spawns
+  (status, ls-files); ~2.7s sits inside the first `git status` on a
+  freshly copied tree (stat-dirty index refresh; all git variants
+  equally slow, warm-index status ≈0.12s) — git's cost, not product
+  CPU (profile: 1790/2000 samples blocked in spawnSync). Narrow fix:
+  shipped-keys git spawn skipped when `.ackit/cache/scan` is absent
+  (post-fix trace: 1 builtin); fail-closed null preserved when the
+  tree exists but git cannot answer (tests). Warm changed ≈1.2s all
+  engines (≈0.65s startup + warm status + evaluation). Remaining
+  cold cost is necessary git work; no CI time gate added. Child peak
+  RSS not sampled (spawnSync boundary); in-process benchmark RSS
+  stands from the harness.
+- Pack efficacy (AC-008/009): pre-registered tasks A (code fix), B
+  (Markdown edit), C (archive recall) at 4K/8K/16K ×
+  default/task/changed/resume. Fixture sizes separate SIZE from
+  RANKING: target.ts ≈7089 tok misses at 4K by size in every mode;
+  archive ≈11377 tok misses at 4K/8K by size even task-boosted, and
+  is included at 16K only under its task context (archive share
+  0.74 there — required, not waste). A at 16K needs task mode for
+  full coverage (default ranks docs fillers above the size-penalized
+  fix site — documented REQ-CTX-003 weights, characterized in the
+  committed acceptance test). Defect found by measurement: declared-
+  scope extraction (3 parallel sites: drift, pack orchestrate,
+  plan-first) took `## Affected files` lines verbatim, so repo-style
+  backticked bullets never matched — task-mode boosting silently
+  never fired for real task docs, and drift/plan-first scope checks
+  were equally blind. Fixed via one shared
+  `declaredScopeGlobsFromBody` normalizer (first token, backtick-
+  stripped) in `core/tasks/types.ts`; failing-first tests in drift +
+  task-pack suites; live debug pack now includes the archive under
+  `--task` (score 50). Bytes vs tokens: full 72877 B / compact
+  70556 B / Markdown 63392 B at equal 15700 tokens (16K fixture);
+  candidate == pre-fix byte-identical in all formats here; earlier
+  cross-version byte deltas at equal tokens trace to manifest reason
+  text (score digits), not content/order. Determinism verified
+  byte-identical. Replayable acceptance committed:
+  `tests/integration/context/pack-efficacy.test.ts` (6 tests).
+  Agent A/B/C/D success, auto-activation, and token-savings claims
+  remain BLOCKED (no comparable traces, no model calls made).
+- Gates (AC-010): lint 0 (1 pre-existing warning), format:check 0,
+  check:markdown 0 (73 files), text-hygiene 0 (2565 files),
+  typecheck 0, build 0, gen:schemas clean, version-parity PASS,
+  offline-egress PASS, full test 217 files / 1755 passed / 4 skipped,
+  smoke:cli PASS, smoke:package PASS (879 entries), config check 0,
+  task doctor 0, skills validate 0, scan --ci 0 (readiness 98),
+  doctor plain 0 / doctor --ci 1 (expected hand-owned refusal,
+  unchanged by design), git diff --check 0. Exact-head CI recorded
+  in the session report from the final PR head; final code HEAD and
+  PR head are the same commit after the closing docs push (see
+  report). Persistent summaries live in the user-owned evidence
+  directory named in AC-011's record (outside repo and TEMP, verified
+  readable; no private code/values inside).
+- Verdicts (AC-012): **0.6.2 birleştirme önerisi: MERGE (ready)** —
+  the remaining TASK-0173 chain defects are repaired prospectively
+  (this task), accuracy is now independently labelled, changed-scan
+  cost is attributed to git rather than product CPU (with one spawn
+  eliminated), and pack task-boosting actually fires for repo-style
+  task docs. Concrete remaining blockers: none for 0.6.2 merge;
+  ACKIT080 nested scope is an explicit 1.0 policy decision, not a
+  0.6.2 blocker. **1.0 hazırlığı: NOT READY** — ADR-0044 §2: (1)
+  TASK-0161 precondition closed with package evidence now recorded
+  (smoke:package PASS) — met for this candidate line; (2) full local
+  chain green on candidate — met locally, must re-run on the exact
+  1.0 candidate commit; (3) scan --ci 0 and plain doctor 0 — met
+  (`doctor --ci` red is the documented hand-owned-file refusal);
+  (4) exact-head CI green — met per 0.6.2 head, must hold for the
+  1.0 candidate commit itself; (5) dependency-audit DECISION recorded
+  in ADR-0044 (keep stack, exceljs absent) — met as a decision; the
+  live `pnpm audit` registry run remains NOT executed (offline) and
+  is a separate open item; (6) live-evidence for §3 "in" surfaces —
+  VS Code CI job + Action smoke green in CI, marketplace/tag actions
+  remain separately authorized. §3 out-surfaces (updater, desktop,
+  documents, tunnel) stay correctly out of the 1.0 core. Real-agent
+  comparative evidence is reported separately as a user-value
+  question (BLOCKED), not an ADR-0044 publication gate. No merge,
+  tag, or publish performed; version stays 0.6.2-dev.0.
