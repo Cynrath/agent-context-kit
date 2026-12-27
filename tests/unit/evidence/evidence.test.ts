@@ -270,7 +270,8 @@ describe("EvidenceStore (ackit.evidence.v2)", () => {
   it("resolveEvidenceRequirements reads evidence.allowedTypes from ackit.yml", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "ackit-evidence-req-"));
     try {
-      expect(await resolveEvidenceRequirements(dir)).toEqual({});
+      // TASK-0174: rootPath always flows through for ref-reachability checks.
+      expect(await resolveEvidenceRequirements(dir)).toEqual({ rootPath: dir });
       await writeFile(
         path.join(dir, "ackit.yml"),
         "schemaVersion: 1\nevidence:\n  allowedTypes: [manual, test]\n",
