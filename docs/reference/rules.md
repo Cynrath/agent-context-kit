@@ -83,8 +83,11 @@ ACKIT004 connection-string detection is unchanged.
 ACKIT005 is advisory-only on 32+ character high-entropy value-positioned
 literals, with or without a trailing `;`, across formats; the same value in
 a credential slot (`password`/`secret`/`api_key`/`token`/`pwd`, quoted JSON
-keys and `*_hash`/`*_KEY` suffixes included) still fires even when
-GUID/SHA/path/markdown-shaped; outside credential slots only structured
+keys and `*_hash`/`*_KEY` suffixes included) bypasses the structured-shape
+exclusions below, but the entropy gate itself (≥16 unique characters, ≥2
+character classes) still applies — a typical GUID has ~14 unique characters
+and stays silent under ACKIT005 even in a credential slot (ACKIT003 still
+reports the literal assignment itself); outside credential slots only structured
 non-credential shapes stay silent (prose joins, exact GUID 8-4-4-4-12/32-hex,
 exact SHA 40/64-hex, `sha256:` label + SHA, markdown link targets, generic
 `src`/`dist`/`assets`/`node_modules`/… file paths, `data`/`expected`/`digest`

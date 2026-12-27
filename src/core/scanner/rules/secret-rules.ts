@@ -382,8 +382,10 @@ function looksProseShaped(value: string): boolean {
 }
 
 // Credential-slot boost (assignment-key proximity, <=40 chars back):
-// the same value in `password`/`api_key`/`token`/`secret` context still fires
-// even if GUID/SHA/path/markdown-shaped. Quoted JSON keys (`"token":`)
+// the same value in `password`/`api_key`/`token`/`secret` context bypasses
+// the structured-shape exclusions below, but the entropy gate in
+// `evaluate` (looksHighEntropy) still applies — a typical GUID (~14 unique
+// chars) stays silent here even in a credential slot (TASK-0174). Quoted JSON keys (`"token":`)
 // and suffixed names (`password_hash`, `SECRET_KEY`) count as credential
 // slots. Structured non-credential shapes below apply ONLY outside credential
 // slots — never as blanket hex/base64 allowlists, so

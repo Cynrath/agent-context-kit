@@ -222,8 +222,8 @@
     },
     {
       "id": "11b-declarator-bare-ident",
-      "status": "known-gap",
-      "note": "Current behaviour pinned: bare-identifier declarator RHS fires ACKIT003 (fail-closed unquoted-value design). Ambiguous ini-vs-code distinction; revisit for 1.0.",
+      "status": "expect",
+      "note": "Documented fail-closed (rules.md precision notes + isCodeReference singletons): bare lowercase identifier RHS fires ACKIT003 like an ini literal. Reclassified expect TASK-0174.",
       "files": {
         "a.ts": "const password = expected, secret = \"fixture-value-127\";\n"
       },
@@ -566,7 +566,7 @@
     {
       "id": "29-nested-package-json-latest",
       "status": "known-gap",
-      "note": "Current behaviour pinned: ACKIT080 applies to root package.json only; nested monorepo manifests are uncovered.",
+      "note": "Undecided policy TASK-0174: ACKIT080 appliesTo root package.json only; no doc states root-only or all-package.json scope. Extending changes monorepo noise profile — 1.0 policy decision, behaviour pinned meanwhile.",
       "files": {
         "packages/a/package.json": "{\"dependencies\":{\"left-pad\":\"latest\"}}\n"
       },
@@ -1159,8 +1159,8 @@
     },
     {
       "id": "e5-050-quoted-1",
-      "status": "known-gap",
-      "note": "Current behaviour pinned: quoted schemaVersion \"1\" fires ACKIT050 (regex expects bare digits).",
+      "status": "expect",
+      "note": "Correct per loader contract: config schemaVersion strict-equals numeric 1 (load.ts gate + z.literal(1)); string \"1\" is genuinely unsupported, so ACKIT050 must fire. Reclassified expect TASK-0174.",
       "files": {
         "ackit.yml": "schemaVersion: \"1\"\n"
       },
@@ -1202,8 +1202,8 @@
     },
     {
       "id": "u2-md-quoted-tally",
-      "status": "known-gap",
-      "note": "Current behaviour pinned: quoted markdown tally fires ACKIT003; the tally guard covers only the unquoted form.",
+      "status": "expect",
+      "note": "Documented design (secret-rules tally comment): quoted values remain eligible; only unquoted pass tallies are exempt. Reclassified expect TASK-0174.",
       "files": {
         "a.md": "# R\n\npass: \"12/12 tests\"\n"
       },
@@ -1224,8 +1224,8 @@
     },
     {
       "id": "u3-quoted-interpolation",
-      "status": "known-gap",
-      "note": "Current behaviour pinned: quoted template interpolation fires ACKIT003 (quoted values skip the code-reference filter).",
+      "status": "expect",
+      "note": "Documented design (secret-rules comment + rules.md): quoted values always fire; interpolation exemption covers unquoted values only. Reclassified expect TASK-0174.",
       "files": {
         "a.ts": "const password = \"${MY_SECRET}\";\n"
       },
