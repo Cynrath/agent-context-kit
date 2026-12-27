@@ -66,7 +66,7 @@ describe("benchmark suite (REQ-PERF-001)", () => {
         "filesPerSec",
         "packMs",
         "graphMs",
-        "cacheHitRatio",
+        "incrementalSkipRatio",
       ]) {
         expect(small?.[metric]).toBeGreaterThan(0);
       }
