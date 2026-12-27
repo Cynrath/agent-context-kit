@@ -1,7 +1,7 @@
 ---
 id: "TASK-0174"
 title: "TASK-0173 follow-up: evidence-chain repair, independent scanner control set, changed-scan profiling, pack efficacy"
-status: pending
+status: active
 schemaVersion: 2
 dependencies: []
 createdAt: "2026-12-27"

@@ -50,16 +50,16 @@ describe("evidence ref reachability (TASK-0174)", () => {
       rootPath,
     });
     expect(result.ok).toBe(false);
-    expect(
-      result.problems.some((p) => p.code === EVIDENCE_PROBLEM_CODES.evidenceRefInvalid),
-    ).toBe(true);
+    expect(result.problems.some((p) => p.code === EVIDENCE_PROBLEM_CODES.evidenceRefInvalid)).toBe(
+      true,
+    );
   });
 
   it("existing relative ref passes", () => {
     const result = validateEvidence(registryWithRef("present.md"), { rootPath });
-    expect(result.problems.filter((p) => p.code === EVIDENCE_PROBLEM_CODES.evidenceRefInvalid)).toEqual(
-      [],
-    );
+    expect(
+      result.problems.filter((p) => p.code === EVIDENCE_PROBLEM_CODES.evidenceRefInvalid),
+    ).toEqual([]);
     expect(result.ok).toBe(true);
   });
 
@@ -95,9 +95,9 @@ describe("evidence ref reachability (TASK-0174)", () => {
 
   it("glob-like and line-anchored refs: glob skipped, anchor target checked", () => {
     const glob = validateEvidence(registryWithRef("tests/*.test.ts"), { rootPath });
-    expect(glob.problems.filter((p) => p.code === EVIDENCE_PROBLEM_CODES.evidenceRefInvalid)).toEqual(
-      [],
-    );
+    expect(
+      glob.problems.filter((p) => p.code === EVIDENCE_PROBLEM_CODES.evidenceRefInvalid),
+    ).toEqual([]);
     const anchoredMissing = validateEvidence(registryWithRef("nope.ts:42"), { rootPath });
     expect(
       anchoredMissing.problems.some((p) => p.code === EVIDENCE_PROBLEM_CODES.evidenceRefInvalid),
@@ -110,9 +110,9 @@ describe("evidence ref reachability (TASK-0174)", () => {
 
   it("without a known root the check is skipped (pure-structure callers unchanged)", () => {
     const result = validateEvidence(registryWithRef("tests/no-such-file.test.ts"), {});
-    expect(result.problems.filter((p) => p.code === EVIDENCE_PROBLEM_CODES.evidenceRefInvalid)).toEqual(
-      [],
-    );
+    expect(
+      result.problems.filter((p) => p.code === EVIDENCE_PROBLEM_CODES.evidenceRefInvalid),
+    ).toEqual([]);
     expect(result.ok).toBe(true);
   });
 });
