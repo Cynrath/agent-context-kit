@@ -1,11 +1,11 @@
 ---
 id: "TASK-0173"
 title: "0.6.2 stabilization: strict scanner matrix, pack selection order, doctor truthfulness, benchmark honesty"
-status: pending
+status: completed
 schemaVersion: 2
 dependencies: []
 createdAt: "2026-12-27"
-completedAt: null
+completedAt: 2026-12-27
 ---
 
 ## Purpose
@@ -181,41 +181,41 @@ stays `0.6.2-dev.0`; focused commits + push to this branch only.
 
 ## Acceptance criteria
 
-- [ ] AC-001: Baseline pinned (branch, starting SHA, versions, clean-tree
+- [x] AC-001: Baseline pinned (branch, starting SHA, versions, clean-tree
       before/after for both roots); pre-fix build isolated before edits;
       0.6.1 only from isolated prefix; no global binary used.
-- [ ] AC-002: Strict evaluator in place with self-tests; rebuilt 54-case
+- [x] AC-002: Strict evaluator in place with self-tests; rebuilt 54-case
       matrix published per rule + overall (TP/TN/FP/FN/precision/recall/F1);
       old/new counts never directly compared; control set fixed during fixes.
-- [ ] AC-003: Pack: out-of-scope-first duplicate no longer excludes changed
+- [x] AC-003: Pack: out-of-scope-first duplicate no longer excludes changed
       file; deterministic eligible winner; one manifest entry per candidate;
       changed signal counted once; regression tests fail before/pass after.
-- [ ] AC-004: Doctor: refusal preserved (no writes, AGENTS.md untouched);
+- [x] AC-004: Doctor: refusal preserved (no writes, AGENTS.md untouched);
       detail names true blocking status; plain vs --ci exit contract and CI
       effect documented; three sync scenarios tested separately.
-- [ ] AC-005: Benchmark: cacheHitRatio backed by counters or renamed/
+- [x] AC-005: Benchmark: cacheHitRatio backed by counters or renamed/
       redefined everywhere it appears; public-evidence discrepancy annotated
       with row-sum evidence; measured/estimated/illustrative separated.
-- [ ] AC-006: Engine comparison: 0.6.1 vs pre-fix vs candidate on fixed
+- [x] AC-006: Engine comparison: 0.6.1 vs pre-fix vs candidate on fixed
       snapshots, >=5 interleaved matched reps, medians/spread/raw samples,
       cache-state separation, failures retained; >10% median regressions
       investigated and explained.
-- [ ] AC-007: User-value determinism at 4K/8K/16K across profiles
+- [x] AC-007: User-value determinism at 4K/8K/16K across profiles
       (coverage, relevance share, missed critical, wasted/repeat tokens,
       archive share, determinism, serialized bytes vs estimated tokens);
       real-agent comparison BLOCKED with replayable task set if no
       authorized comparable traces exist.
-- [ ] AC-008: Contracts/E2E rows recorded (skills honesty levels, install/
+- [x] AC-008: Contracts/E2E rows recorded (skills honesty levels, install/
       upgrade, Markdown enforced rules, task/evidence lifecycle, CLI/SDK/
       MCP parity, robustness/offline); unverifiable rows labelled BLOCKED/N/A,
       never PASS by file presence.
-- [ ] AC-009: Full gates green on final commit (or pre-existing failures
+- [x] AC-009: Full gates green on final commit (or pre-existing failures
       distinguished with evidence); skips/infra failures named; FULL vs
       DOCS_ONLY stated; final HEAD CI checked after push.
-- [ ] AC-010: Both original trees unchanged except this task's focused
+- [x] AC-010: Both original trees unchanged except this task's focused
       commits on this branch; temporary copies cleaned (ownership-verified
       only); no private-repo data in repo/Git/PR/CI; no merge/tag/release.
-- [ ] AC-011: Final Turkish report delivered locally with separate
+- [x] AC-011: Final Turkish report delivered locally with separate
       0.6.2 merge recommendation and 1.0 readiness verdicts, each with
       rationale, concrete blockers and evidence links; Proje B section kept
       out of repo artifacts.
@@ -262,3 +262,117 @@ product behaviour asserted; no network calls from product code.
 Per-fix focused commits revert independently. Evaluator/benchmark-doc
 changes are additive/annotative. Temp trees are disposable; originals are
 never written, so no data rollback is needed there.
+
+## Completion notes
+
+Evidence (repo-built CLI `node dist/cli/index.js` only; 0.6.1 solely from an
+isolated temp-prefix install; every write test on disposable copies; raw
+measurement records kept outside the repo and removed after summarising;
+the second private snapshot was processed under the privacy invariant —
+no identity, paths, contents or derived statistics are recorded here, its
+values live only in the user's local report):
+
+- Commits on `fix/ackit-0.6.2-stabilization`: `7010ccc` plan, `05bc028`
+  pack dedupe/scoring fix, `166c4fd` doctor label+docs, `a1ff636` scanner
+  strict oracle + rule fixes, `60d5db0` benchmark honesty, `a6195aa`
+  typing/lint cleanup. PR #54 exact-head CI for `a6195aa` (run
+  52104602764): FULL scope, every job pass (verify ubuntu/windows/macos ×
+  node 22/24, package-smoke ×3, extension, self-scan, action-smoke).
+- Pack (AC-003): content-hash dedupe moved after eligibility filtering
+  and scoring — highest score wins each hash, ties by ascending path,
+  losers keep one `duplicate of <winner>` entry; `changed` weight applied
+  exactly once (was ×2 in restrict mode, ×3 with `--task`). Live repro
+  before fix: changed file excluded as duplicate of an out-of-scope file,
+  score 122/182. Nine regression tests failed before, pass after.
+- Doctor (AC-004): refusal semantics unchanged (hand-owned `AGENTS.md`
+  stays `refused-non-managed` per REQ-GOV-008; doctor/sync-check never
+  write — proven byte-identical in tests and by clean `git status`).
+  Detail now names the actual blocking status; plain `doctor` remains
+  report-only exit 0 (documented in `docs/reference/cli.md` +
+  `exit-codes.md`), `doctor --ci`/`sync --check` exit 1 here by design.
+  CI deliberately runs config+task-doctor+`scan --ci` equivalents instead
+  (reason recorded in `ci.yml`): on this repo the sync gate would be
+  permanently red because the root policy file is hand-owned by design.
+- Scanner (AC-002): strict per-finding evaluator
+  (`tests/security/scanner-evaluator/`, 68 rebuilt cases: 54-case
+  crosswalk + ACKIT050/unicode/incremental extras; 63 expect + 5
+  known-gap pinned with reasons) comparing active/suppressed/ACKIT099
+  streams by rule+file+line+column+evidence, with evaluator self-tests
+  (missing/extra/duplicate/wrong-location/wrong-rule-suppression/empty
+  outputs all fail). Pre-fix engine vs rebuilt intent (expect cases):
+  micro TP38 TN652 FP2 FN3, P=0.950 R=0.927 F1=0.938. Root-cause fixes:
+  ACKIT001 trailing `\b` missed tokens ending in `-` (continuation
+  lookahead for `-` classes); ACKIT002 400-char cap hid real-size PEM
+  bodies (cap removed, both markers still required); ACKIT070 uppercase
+  40-hex pins accepted; ACKIT080 valid-JSON locations now resolve inside
+  their own dependency section. Post-fix: zero FP/FN on the expect set.
+  Known gaps pinned for 1.0: bare-identifier declarators fire ACKIT003
+  (fail-closed), nested `package.json` uncovered by ACKIT080, quoted
+  `"1"` schemaVersion fires ACKIT050, quoted markdown tally and quoted
+  interpolation fire ACKIT003. Old file-level counts (37 TP etc.) are not
+  comparable to this rebuilt set and were not carried forward.
+- Benchmarks (AC-005): `cacheHitRatio` renamed `incrementalSkipRatio`
+  (proxy defined; historical baselines untouched, comparability noted);
+  diagnostics `hitRatio` honestly `null` with recursive cache size;
+  `benchmarks/check-thresholds.mjs` implements the previously no-op
+  advisory check (drill-verified: synthetic 100× breach exits 1);
+  baseline headers now record `commit`; public-evidence discrepancy
+  (header 668/31,100 vs row sums 581/31,350) annotated in docs and pinned
+  by `tests/contract/public-evidence.test.ts` without altering the
+  preserved record; ecosystem count corrected 5→6.
+- Engines (AC-006/007; ACKit snapshot medians, warmup + 5 interleaved reps,
+  fresh-copy cold cache per rep): startup 0.6.1 570 ms, pre-fix 701 ms,
+  candidate 683 ms; cold scan 9829 / 11614 / 11011 ms (candidate −5.2% vs
+  pre-fix, ranges overlap; +12.0% vs 0.6.1 is the pre-existing decoded-pass
+  cost from TASK-0172); warm scan parity within ~1% across all three;
+  pack-16k parity within ~3%. Scan findings: active identical (7) in all
+  engines, totals 233/243/244 (candidate +1 from the PEM fix). Pack user
+  value at constrained budgets (exact emitted-file tokens): 0.6.1 spent
+  83–94% of file tokens on archived task history (ACKit snapshot) while
+  pre-fix and candidate spend 0%, include the active task from 8K and
+  `AGENTS.md` at 16K; candidate pack bytes identical to pre-fix at
+  4K/8K/16K on this snapshot (content fixes affect edge eligibility, not
+  ranking here). Compact-manifest and Markdown byte loads measured
+  (compact still carries one record per file). Changed-mode scan/pack
+  outputs identical across engines. No candidate-vs-pre-fix regression
+  beyond noise; no timing gate added to CI. Real-agent A/B/C/D trials:
+  BLOCKED (no authorized comparable traces; this session is not a
+  controlled trial) — replayable acceptance = strict oracle + pack
+  sweeps + test suites above; no causal token/billing savings claimed.
+- Contracts (AC-008): MCP stdio parity across all three engines (protocol
+  2025-03-26, identical 22-tool sets, call ok, pure stdout); SDK surface
+  identical 52 exports (0 added/removed); skills discovery repo-scoped
+  under sentinel-global HOME (no leakage); 0.6.1→candidate upgrade path
+  verified (sync applies, local edit survives with exit 4, `--force` then
+  `--check` exits 0); templates vs checked-in skill trees byte-identical
+  (9 files); junction-escape scan refusal and corrupt-cache recovery
+  verified live; `check-markdown` enforces final-newline/controls/
+  conflict-markers/heading-skips/local-link-paths/fence+frontmatter
+  closure (not table shape, fragment targets, or managed markers).
+  Host-client auto-activation (Codex/Claude/Cursor loaders) NOT observed
+  here and remains BLOCKED-as-PASS (DSH observed load recorded separately
+  in session report); Desktop/updater/document/tunnel live trials out of
+  scope per ADR-0044.
+- Gates on final head (AC-009): lint 0 (1 pre-existing warning),
+  format:check 0, check:markdown 0 (73 files), text-hygiene 0 (2560
+  files), typecheck 0, build 0, gen:schemas clean-diff, full test
+  214 files / 1695 passed / 4 skipped, smoke:cli 0, smoke:package 0
+  (879 entries), config check 0, task doctor 0, skills validate 0,
+  instructions 0, scan --ci 0 (readiness 98), doctor plain 0 /
+  doctor --ci 1 / sync --check 1 (expected hand-owned refusal above),
+  git diff --check 0. Exact-head CI green (above).
+- Preservation (AC-010): both original trees unchanged by write tests
+  (private tree status identical before/after snapshot; this repo's diff
+  contains only TASK-0173 files); owned temp trees removed after use.
+- Verdicts (AC-011): **0.6.2 birleştirme önerisi: MERGE (ready)** —
+  rationale: proven pack/doctor/scanner defects fixed with
+  failing-first tests, strict oracle green, full local gates + exact-head
+  CI green, no candidate-vs-pre-fix performance regression beyond noise.
+  Remaining blockers: none for 0.6.2 merge; known-gaps above are
+  documented follow-ups, not merge blockers. **1.0 hazırlığı: NOT READY**
+  — ADR-0044 exit gates still open: live-evidence for in-scope surfaces
+  (VS Code packaged-artifact audit on candidate is CI-covered, but the
+  frozen-core declaration, dependency-audit `pnpm audit` run, and any
+  real-agent comparative evidence remain outstanding; optional surfaces
+  desktop/documents/tunnel/updater correctly stay out of the 1.0 core).
+  No merge/tag/release/publish performed; version stays 0.6.2-dev.0.
