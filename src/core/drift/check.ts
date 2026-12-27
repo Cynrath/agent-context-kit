@@ -2,7 +2,7 @@ import picomatch from "picomatch";
 import type { Checkpoint } from "../checkpoint/types.js";
 import type { EvidenceRegistry } from "../evidence/types.js";
 import type { TaskDoc } from "../tasks/types.js";
-import { extractSection } from "../tasks/types.js";
+import { declaredScopeGlobsFromBody } from "../tasks/types.js";
 
 /**
  * Deterministic workflow drift detection (ADR-0025 §6 / expansion §9).
@@ -68,11 +68,7 @@ function isExcluded(relativePath: string): boolean {
 
 /** Declared affected-area globs from the task's `## Affected files` section. */
 export function declaredScopeGlobs(taskDoc: TaskDoc): string[] {
-  const section = extractSection(taskDoc.body, "Affected files") ?? "";
-  return section
-    .split("\n")
-    .map((line) => line.replace(/^[-*]\s*/, "").trim())
-    .filter((line) => line.length > 0 && !line.startsWith("("));
+  return declaredScopeGlobsFromBody(taskDoc.body);
 }
 
 const STAGES_BY_PROFILE: Record<string, readonly string[]> = {

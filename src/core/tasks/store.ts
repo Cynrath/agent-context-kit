@@ -3,6 +3,7 @@ import path from "node:path";
 import type { VerdictRecord } from "../verification/index.js";
 import {
   acceptanceUnchecked,
+  declaredScopeGlobsFromBody,
   extractSection,
   hasRealCompletionNotes,
   newTaskBody,
@@ -656,12 +657,7 @@ export class TaskStore {
     const all = await this.list(false);
     for (const doc of all) {
       if (doc.meta.planRef === undefined) continue;
-      const globs = extractSection(doc.body, "Affected files");
-      if (globs === null) continue;
-      const declared = globs
-        .split("\n")
-        .map((line) => line.replace(/^[-*]\s*/, "").trim())
-        .filter((line) => line.length > 0 && !line.includes("**"));
+      const declared = declaredScopeGlobsFromBody(doc.body).filter((line) => !line.includes("**"));
       if (declared.length === 0) continue;
       try {
         const { execFileSync } = await import("node:child_process");

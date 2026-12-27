@@ -212,4 +212,15 @@ describe("detectWorkflowDrift (deterministic findings, §9)", () => {
     );
     expect(globs).toEqual(["src/a/**", "tests/a/**"]);
   });
+
+  // TASK-0174: repo-style backticked bullets with descriptions must
+  // normalize to the bare glob (verbatim lines never match any path).
+  it("declaredScopeGlobs normalizes backticked bullets with descriptions", () => {
+    const globs = declaredScopeGlobs(
+      taskDoc({
+        body: "## Affected files\n\n- `src/a/**` — engine\n- `docs/tasks/archive/old.md` — decision source\n- tests/b/**\n",
+      }),
+    );
+    expect(globs).toEqual(["src/a/**", "docs/tasks/archive/old.md", "tests/b/**"]);
+  });
 });
