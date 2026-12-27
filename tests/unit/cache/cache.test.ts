@@ -7,6 +7,7 @@ import {
   cacheSet,
   cleanCache,
   computeCacheKey,
+  listRepoShippedCacheKeys,
   RULE_SCHEMA_VERSION,
 } from "../../../src/core/cache/cache.js";
 import type { RepositoryRoot } from "../../../src/core/filesystem/root.js";
@@ -131,5 +132,28 @@ describe("cache (REQ-BASE-004)", () => {
     ).toBeNull();
     // Unknown git state fails closed as well.
     expect(await cacheGet(repo.root, key, expected, null)).toBeNull();
+  });
+
+  // TASK-0174: absent cache tree needs no git spawn to prove nothing is
+  // shipped; present tree + unanswerable git still fails closed (null).
+  it("missing cache dir resolves to an empty shipped set without git", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "ackit-cache-nodir-"));
+    try {
+      const keys = await listRepoShippedCacheKeys({ canonicalPath: dir });
+      expect(keys).toEqual(new Set());
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("present cache dir with unanswerable git still fails closed (null)", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "ackit-cache-failclosed-"));
+    try {
+      await mkdir(path.join(dir, ".ackit/cache/scan"), { recursive: true });
+      const keys = await listRepoShippedCacheKeys({ canonicalPath: dir });
+      expect(keys).toBeNull();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
