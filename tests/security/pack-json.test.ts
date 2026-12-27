@@ -209,13 +209,16 @@ describe("credential precision across raw input and emitted data", () => {
     ).toHaveLength(1);
   });
 
-  it("does not let a tally exception hide quoted or unit-less pass literals", () => {
+  // TASK-0175: the tally exception now covers quoted tallies too (a quoted
+  // structured tally in a log/Markdown result line is output, not a
+  // credential); unit-less pass literals still fire.
+  it("tally exception covers quoted tallies but not unit-less pass literals", () => {
     expect(
       rule.evaluate({ content: `2026-12-26T00:00:00 ${tally}`, relativePath: "ci.log" }),
     ).toHaveLength(0);
     expect(
       rule.evaluate({ content: 'pass: "104/104 tests passed"', relativePath: "ci.log" }),
-    ).toHaveLength(1);
+    ).toHaveLength(0);
     expect(rule.evaluate({ content: "pass: 104/104", relativePath: "ci.log" })).toHaveLength(1);
     expect(() => assertNoJsonSecretShapes('{"password":123456789}')).toThrow(/ACKIT003/);
   });

@@ -24,7 +24,10 @@ export const CACHE_DIR_RELATIVE = ".ackit/cache/scan";
 // Bumped 7 -> 8 for TASK-0161/TASK-0166: ACKIT003 comparison/call/tally/member
 // classification, anchored typed tails, quoted JSON keys with ternary-label
 // exclusion, ACKIT005 result-metric handling. Stale warm caches must recompute.
-export const RULE_SCHEMA_VERSION = 9;
+// Bumped 9 -> 10 for TASK-0175: ACKIT003 structured-tally guard now also
+// covers quoted tally values (`pass: "12/12 tests"`), which previously
+// fired as credential assignments. Stale warm caches must recompute.
+export const RULE_SCHEMA_VERSION = 10;
 
 export interface CacheEntry {
   key: string;

@@ -194,24 +194,18 @@
       }
     },
     {
-      "id": "ctrl-003-pos-quoted-tally",
+      "id": "ctrl-003-neg-quoted-tally",
       "status": "expect",
       "files": {
         "a.md": "# R\n\npass: \"12/12 tests\"\n"
       },
       "expect": {
-        "active": [
-          {
-            "ruleId": "ACKIT003",
-            "relativePath": "a.md",
-            "line": 3,
-            "column": 1
-          }
-        ],
+        "active": [],
         "suppressed": [],
         "advisories": [],
         "diagnostics": []
-      }
+      },
+      "note": "TASK-0175: quoted tally is FP noise (user-visible); tally guard extended to quoted values. Was pos-quoted-tally under TASK-0174 documented-design relabel."
     },
     {
       "id": "ctrl-003-pos-quoted-interp",
@@ -701,6 +695,105 @@
         "advisories": [],
         "diagnostics": []
       }
+    },
+    {
+      "id": "ctrl-003-neg-quoted-tally-crlf",
+      "status": "expect",
+      "files": {
+        "a.md": "# R\r\n\r\npass: \"12/12 tests\"\r\n"
+      },
+      "expect": {
+        "active": [],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "ctrl-003-neg-quoted-tally-upper",
+      "status": "expect",
+      "files": {
+        "a.md": "# R\n\nPASS: \"12/12 TESTS\"\n"
+      },
+      "expect": {
+        "active": [],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "ctrl-003-neg-quoted-tally-list",
+      "status": "expect",
+      "files": {
+        "a.md": "# R\n\n- pass: \"12/12 tests\"\n"
+      },
+      "expect": {
+        "active": [],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "ctrl-003-neg-quoted-tally-table",
+      "status": "expect",
+      "files": {
+        "a.md": "# R\n\n| result | \"12/12 tests\" |\n| pass: \"12/12 tests\" | ok |\n"
+      },
+      "expect": {
+        "active": [],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "ctrl-003-neg-json-tally",
+      "status": "expect",
+      "files": {
+        "a.json": "{\"pass\": \"12/12 tests\"}\n"
+      },
+      "expect": {
+        "active": [],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "ctrl-003-neg-ts-object-tally",
+      "status": "expect",
+      "files": {
+        "a.ts": "const o = { pass: \"12/12 tests\" };\n"
+      },
+      "expect": {
+        "active": [],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "ctrl-003-pos-same-line-mixed",
+      "status": "expect",
+      "files": {
+        "a.ts": "const o = { pass: \"12/12 tests\", password: \"fixture-value-127\" };\n"
+      },
+      "expect": {
+        "active": [
+          {
+            "ruleId": "ACKIT003",
+            "relativePath": "a.ts",
+            "line": 1,
+            "column": 34
+          }
+        ],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      },
+      "note": "TASK-0175 neighbour: exempt tally must not mask the real credential finding on the same line."
     }
   ]
 }

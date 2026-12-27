@@ -228,12 +228,17 @@ export const ackit003GenericCredentialAssignment: ScanRule = {
       // so an early nonliteral no longer masks a later true positive.
       for (const match of view.text.matchAll(GENERIC_ASSIGNMENT_GLOBAL)) {
         if (match.index === undefined) continue;
-        // A test tally needs both a result label and a count unit. A bare
-        // assignment, quoted value or compound credential key remains eligible.
+        // A structured test tally needs both the exact `pass` result label
+        // and a count unit (`12/12 tests`); quoted or unquoted values are
+        // equally tallies (TASK-0175: `pass: "12/12 tests"` in Markdown is
+        // result output, not a credential). Compound credential keys and
+        // non-tally values remain eligible, and the guard skips only this
+        // match — a real finding later on the same line still fires.
         if (
           match[1]?.toLowerCase() === "pass" &&
-          match[5] !== undefined &&
-          /^pass\s*:\s*\d+\/\d+\s+(?:tests?|checks?|suites?)\b/i.test(view.text.slice(match.index))
+          /^pass["']?\s*:\s*["']?\d+\/\d+\s+(?:tests?|checks?|suites?)\b/i.test(
+            view.text.slice(match.index),
+          )
         ) {
           continue;
         }

@@ -70,8 +70,12 @@ distinct `SCAN-SUPPRESSION-*` diagnostics and never silence a finding. Move
 older directives to a supported comment and add a reason if needed, or use a
 scoped policy suppression with reason and expiry.
 
-Precision notes (TASK-0143): ACKIT003 fires on quoted (spaces/escapes
-allowed) and unquoted credential-shaped assignments; unquoted values fire
+Precision notes (TASK-0143; tally quoted-value exemption TASK-0175):
+ACKIT003 fires on quoted (spaces/escapes allowed) and unquoted
+credential-shaped assignments — except structured test tallies, where the
+exact `pass` label plus a `<n>/<m> tests|checks|suites` count shape is
+result output rather than a credential, quoted or unquoted (a tally-shaped
+value under any other field, e.g. `password`, still fires); unquoted values fire
 unless they parse as code (valid member chains, trailing calls/indexes,
 `process.env`/`env`/`config`/`secret-store`/`vault` accessors,
 interpolation, same-name/bare CamelCase refs, exact singletons

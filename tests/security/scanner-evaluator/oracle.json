@@ -1203,20 +1203,12 @@
     {
       "id": "u2-md-quoted-tally",
       "status": "expect",
-      "note": "Documented design (secret-rules tally comment): quoted values remain eligible; only unquoted pass tallies are exempt. Reclassified expect TASK-0174.",
+      "note": "TASK-0175 supersedes TASK-0174 relabel: quoted structured tally is user-visible FP noise; ACKIT003 tally guard now covers quoted values (label+count-unit shape required).",
       "files": {
         "a.md": "# R\n\npass: \"12/12 tests\"\n"
       },
       "expect": {
-        "active": [
-          {
-            "ruleId": "ACKIT003",
-            "relativePath": "a.md",
-            "line": 3,
-            "column": 1,
-            "evidence": "pass**********ts"
-          }
-        ],
+        "active": [],
         "suppressed": [],
         "advisories": [],
         "diagnostics": []
