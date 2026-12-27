@@ -1,0 +1,1276 @@
+{
+  "schemaVersion": 1,
+  "cases": [
+    {
+      "id": "01-aws",
+      "status": "expect",
+      "files": {
+        "a.txt": "k = AKIAIOSFODNN7EXAMPLE\n"
+      },
+      "expect": {
+        "active": [
+          {
+            "ruleId": "ACKIT001",
+            "relativePath": "a.txt",
+            "line": 1,
+            "column": 5,
+            "evidence": "AKIA**************LE"
+          }
+        ],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "02-ghp36",
+      "status": "expect",
+      "files": {
+        "a.txt": "t = ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
+      },
+      "expect": {
+        "active": [
+          {
+            "ruleId": "ACKIT001",
+            "relativePath": "a.txt",
+            "line": 1,
+            "column": 5,
+            "evidence": "ghp_**********************************aa"
+          }
+        ],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "03-sk",
+      "status": "expect",
+      "files": {
+        "a.txt": "t = sk-Ab1_Ab1_Ab1_Ab1_Ab1_Ab1_Ab1_Ab1_\n"
+      },
+      "expect": {
+        "active": [
+          {
+            "ruleId": "ACKIT001",
+            "relativePath": "a.txt",
+            "line": 1,
+            "column": 5,
+            "evidence": "sk-A*****************************1_"
+          }
+        ],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "04-pem-short",
+      "status": "expect",
+      "files": {
+        "k.txt": "-----BEGIN PRIVATE KEY-----\nZm9vYmFy\n-----END PRIVATE KEY-----\n"
+      },
+      "expect": {
+        "active": [
+          {
+            "ruleId": "ACKIT002",
+            "relativePath": "k.txt",
+            "line": 1,
+            "column": 1,
+            "evidence": "----*********************--"
+          }
+        ],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "04b-pem-long",
+      "status": "expect",
+      "files": {
+        "k.txt": "-----BEGIN RSA PRIVATE KEY-----\nQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJDQUJD\n-----END RSA PRIVATE KEY-----\n"
+      },
+      "expect": {
+        "active": [
+          {
+            "ruleId": "ACKIT002",
+            "relativePath": "k.txt",
+            "line": 1,
+            "column": 1
+          }
+        ],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "05-literal-password",
+      "status": "expect",
+      "files": {
+        "a.ts": "const password = \"fixture-value-127\";\n"
+      },
+      "expect": {
+        "active": [
+          {
+            "ruleId": "ACKIT003",
+            "relativePath": "a.ts",
+            "line": 1,
+            "column": 7,
+            "evidence": "pass********************27"
+          }
+        ],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "06-comparison",
+      "status": "expect",
+      "files": {
+        "a.ts": "if (password === expected) {}\n"
+      },
+      "expect": {
+        "active": [],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "07-type-decl",
+      "status": "expect",
+      "files": {
+        "a.ts": "type Cfg = { password: string };\n"
+      },
+      "expect": {
+        "active": [],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "08-env-ref",
+      "status": "expect",
+      "files": {
+        "a.ts": "const token = process.env.MY_TOKEN;\n"
+      },
+      "expect": {
+        "active": [],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "09-call-result",
+      "status": "expect",
+      "files": {
+        "a.ts": "const secret = readSecret();\n"
+      },
+      "expect": {
+        "active": [],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "10-json-password",
+      "status": "expect",
+      "files": {
+        "a.json": "{\"password\":\"fixture-value-127\"}\n"
+      },
+      "expect": {
+        "active": [
+          {
+            "ruleId": "ACKIT003",
+            "relativePath": "a.json",
+            "line": 1,
+            "column": 3,
+            "evidence": "pass********************27"
+          }
+        ],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "11-second-assign-same-line",
+      "status": "expect",
+      "files": {
+        "a.ts": "if (password === expected) {} const secret = \"fixture-value-127\";\n"
+      },
+      "expect": {
+        "active": [
+          {
+            "ruleId": "ACKIT003",
+            "relativePath": "a.ts",
+            "line": 1,
+            "column": 37,
+            "evidence": "secr******************27"
+          }
+        ],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "11b-declarator-bare-ident",
+      "status": "known-gap",
+      "note": "Current behaviour pinned: bare-identifier declarator RHS fires ACKIT003 (fail-closed unquoted-value design). Ambiguous ini-vs-code distinction; revisit for 1.0.",
+      "files": {
+        "a.ts": "const password = expected, secret = \"fixture-value-127\";\n"
+      },
+      "expect": {
+        "active": [
+          {
+            "ruleId": "ACKIT003",
+            "relativePath": "a.ts",
+            "line": 1,
+            "column": 7,
+            "evidence": "pass************d,"
+          },
+          {
+            "ruleId": "ACKIT003",
+            "relativePath": "a.ts",
+            "line": 1,
+            "column": 28,
+            "evidence": "secr******************27"
+          }
+        ],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "12-md-pass-tally",
+      "status": "expect",
+      "files": {
+        "a.md": "# Results\n\npass: 12/12 tests\n"
+      },
+      "expect": {
+        "active": [],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "13-bool-pass",
+      "status": "expect",
+      "files": {
+        "a.json": "{\"password\":false,\"pass\":true}\n"
+      },
+      "expect": {
+        "active": [],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "14-adonet-inline",
+      "status": "expect",
+      "files": {
+        "a.txt": "Server=myhost;Password=hunter2secret;Database=app;\n"
+      },
+      "expect": {
+        "active": [
+          {
+            "ruleId": "ACKIT003",
+            "relativePath": "a.txt",
+            "line": 1,
+            "column": 15,
+            "evidence": "Pass******************************p;"
+          }
+        ],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "15-entropy-assign",
+      "status": "expect",
+      "files": {
+        "a.py": "token = \"AbC123DeF456GhI789JkL012MnO345PqR678StU901VwX234\"\n"
+      },
+      "expect": {
+        "active": [
+          {
+            "ruleId": "ACKIT005",
+            "relativePath": "a.py",
+            "line": 1,
+            "column": 10,
+            "evidence": "AbC1******************************************34"
+          }
+        ],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "16-guid",
+      "status": "expect",
+      "files": {
+        "a.txt": "request_id = \"3f2504e0-4f89-41d3-9a0c-0305e82c3301\"\n"
+      },
+      "expect": {
+        "active": [],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "17-commit-sha",
+      "status": "expect",
+      "files": {
+        "a.txt": "commit = \"da39a3ee5e6b4b0d3255bfef95601890afd80709\"\n"
+      },
+      "expect": {
+        "active": [],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "18-prose-entropy",
+      "status": "expect",
+      "files": {
+        "a.txt": "The reference AbC123DeF456GhI789JkL012MnO345PqR678StU901VwX234 appears in prose here.\n"
+      },
+      "expect": {
+        "active": [],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "19-win-path",
+      "status": "expect",
+      "files": {
+        "a.txt": "path = C:\\Users\\alice\\secret.txt\n"
+      },
+      "expect": {
+        "active": [
+          {
+            "ruleId": "ACKIT010",
+            "relativePath": "a.txt",
+            "line": 1,
+            "column": 8,
+            "evidence": "C:\\U*******************xt"
+          }
+        ],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "20-posix-path",
+      "status": "expect",
+      "files": {
+        "a.txt": "path = /home/alice/secret.txt\n"
+      },
+      "expect": {
+        "active": [
+          {
+            "ruleId": "ACKIT010",
+            "relativePath": "a.txt",
+            "line": 1,
+            "column": 8,
+            "evidence": "/hom****************xt"
+          }
+        ],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "21-todo",
+      "status": "expect",
+      "files": {
+        "a.txt": "TODO: fix later\n"
+      },
+      "expect": {
+        "active": [
+          {
+            "ruleId": "ACKIT020",
+            "relativePath": "a.txt",
+            "line": 1,
+            "column": 1,
+            "evidence": "TODO*********er"
+          }
+        ],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "22-txt-suppression-unsupported",
+      "status": "expect",
+      "files": {
+        "a.txt": "# ackit-ignore:ACKIT003 reviewed synthetic\npassword = hunter2secret\n"
+      },
+      "expect": {
+        "active": [
+          {
+            "ruleId": "ACKIT003",
+            "relativePath": "a.txt",
+            "line": 2,
+            "column": 1,
+            "evidence": "pass****************et"
+          }
+        ],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": [
+          {
+            "code": "SCAN-SUPPRESSION-UNSUPPORTED",
+            "relativePath": "a.txt"
+          }
+        ]
+      }
+    },
+    {
+      "id": "23-fake-directive-in-string",
+      "status": "expect",
+      "files": {
+        "a.ts": "const s = \"# ackit-ignore:ACKIT003 reviewed\";\nconst password = \"fixture-value-127\";\n"
+      },
+      "expect": {
+        "active": [
+          {
+            "ruleId": "ACKIT003",
+            "relativePath": "a.ts",
+            "line": 2,
+            "column": 7,
+            "evidence": "pass********************27"
+          }
+        ],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "24-json-escaped-assign",
+      "status": "expect",
+      "files": {
+        "a.json": "{\"note\":\"x\\npassword = \\\"fixture-value-127\\\"\\ny\"}\n"
+      },
+      "expect": {
+        "active": [
+          {
+            "ruleId": "ACKIT003",
+            "relativePath": "a.json",
+            "line": 1,
+            "column": 13,
+            "evidence": "pass********************27"
+          }
+        ],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "25-json-underscore-key",
+      "status": "expect",
+      "files": {
+        "a.json": "{\"api_key\":\"fixture-value-127\"}\n"
+      },
+      "expect": {
+        "active": [
+          {
+            "ruleId": "ACKIT003",
+            "relativePath": "a.json",
+            "line": 1,
+            "column": 3,
+            "evidence": "api_*******************27"
+          }
+        ],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "26-action-tag",
+      "status": "expect",
+      "files": {
+        ".github/workflows/ci.yml": "name: ci\njobs:\n  a:\n    steps:\n      - uses: actions/checkout@v4\n"
+      },
+      "expect": {
+        "active": [
+          {
+            "ruleId": "ACKIT070",
+            "relativePath": ".github/workflows/ci.yml",
+            "line": 5,
+            "column": 1,
+            "evidence": "- us*********************v4"
+          }
+        ],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "27-action-39hex",
+      "status": "expect",
+      "files": {
+        ".github/workflows/ci.yml": "name: ci\njobs:\n  a:\n    steps:\n      - uses: actions/checkout@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
+      },
+      "expect": {
+        "active": [
+          {
+            "ruleId": "ACKIT070",
+            "relativePath": ".github/workflows/ci.yml",
+            "line": 5,
+            "column": 1,
+            "evidence": "- us**********************************************************aa"
+          }
+        ],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "28-nonpackage-json-dep-latest",
+      "status": "expect",
+      "files": {
+        "other.json": "{\"dependencies\":{\"left-pad\":\"latest\"}}\n"
+      },
+      "expect": {
+        "active": [],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "29-nested-package-json-latest",
+      "status": "known-gap",
+      "note": "Current behaviour pinned: ACKIT080 applies to root package.json only; nested monorepo manifests are uncovered.",
+      "files": {
+        "packages/a/package.json": "{\"dependencies\":{\"left-pad\":\"latest\"}}\n"
+      },
+      "expect": {
+        "active": [],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "30-crlf-literal",
+      "status": "expect",
+      "files": {
+        "a.ini": "password = \"fixture-value-127\"\r\n"
+      },
+      "expect": {
+        "active": [
+          {
+            "ruleId": "ACKIT003",
+            "relativePath": "a.ini",
+            "line": 1,
+            "column": 1,
+            "evidence": "pass********************27"
+          }
+        ],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "31-crlf-comparison",
+      "status": "expect",
+      "files": {
+        "a.ts": "if (password === expected) {}\r\n"
+      },
+      "expect": {
+        "active": [],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "32-username",
+      "status": "expect",
+      "files": {
+        "a.txt": "username = \"fixture-value-127\"\n"
+      },
+      "expect": {
+        "active": [],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "33-unquoted-assign",
+      "status": "expect",
+      "files": {
+        "a.ini": "password = hunter2secret\n"
+      },
+      "expect": {
+        "active": [
+          {
+            "ruleId": "ACKIT003",
+            "relativePath": "a.ini",
+            "line": 1,
+            "column": 1,
+            "evidence": "pass****************et"
+          }
+        ],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "34-big-md",
+      "status": "expect",
+      "files": {
+        "big.md": "# Big\n\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\nlorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor\n"
+      },
+      "expect": {
+        "active": [
+          {
+            "ruleId": "ACKIT040",
+            "relativePath": "big.md",
+            "line": 1,
+            "column": 1,
+            "evidence": "*****"
+          }
+        ],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "35-small-md",
+      "status": "expect",
+      "files": {
+        "small.md": "# Small\n\nhello\n"
+      },
+      "expect": {
+        "active": [],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "36-gcp-aiza39",
+      "status": "expect",
+      "files": {
+        "a.txt": "k = AIzaAb1_-Ab1_-Ab1_-Ab1_-Ab1_-Ab1_-Ab1_-\n"
+      },
+      "expect": {
+        "active": [
+          {
+            "ruleId": "ACKIT001",
+            "relativePath": "a.txt",
+            "line": 1,
+            "column": 5
+          }
+        ],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "37-gitlab",
+      "status": "expect",
+      "files": {
+        "a.txt": "t = glpat-Ab1_-Ab1_-Ab1_-Ab1_-Ab1_-\n"
+      },
+      "expect": {
+        "active": [
+          {
+            "ruleId": "ACKIT001",
+            "relativePath": "a.txt",
+            "line": 1,
+            "column": 5,
+            "evidence": "glpa*************************_-"
+          }
+        ],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "38-slack",
+      "status": "expect",
+      "files": {
+        "a.txt": "t = xoxb-1234567890ab\n"
+      },
+      "expect": {
+        "active": [
+          {
+            "ruleId": "ACKIT001",
+            "relativePath": "a.txt",
+            "line": 1,
+            "column": 5,
+            "evidence": "xoxb***********ab"
+          }
+        ],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "39-github-pat-fine",
+      "status": "expect",
+      "files": {
+        "a.txt": "t = github_pat_Ab1_Ab1_Ab1_Ab1_Ab1_Ab1_\n"
+      },
+      "expect": {
+        "active": [
+          {
+            "ruleId": "ACKIT001",
+            "relativePath": "a.txt",
+            "line": 1,
+            "column": 5,
+            "evidence": "gith*****************************1_"
+          }
+        ],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "39b-ghp-short-35",
+      "status": "expect",
+      "files": {
+        "a.txt": "t = ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
+      },
+      "expect": {
+        "active": [],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "40-json-ineffective-suppression",
+      "status": "expect",
+      "files": {
+        "a.json": "{\"note\":\"# ackit-ignore:ACKIT003 reviewed\",\"password\":\"fixture-value-127\"}\n"
+      },
+      "expect": {
+        "active": [
+          {
+            "ruleId": "ACKIT003",
+            "relativePath": "a.json",
+            "line": 1,
+            "column": 45,
+            "evidence": "pass********************27"
+          }
+        ],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": [
+          {
+            "code": "SCAN-SUPPRESSION-UNSUPPORTED",
+            "relativePath": "a.json"
+          }
+        ]
+      }
+    },
+    {
+      "id": "41-ghp-suffix37",
+      "status": "expect",
+      "files": {
+        "a.txt": "t = ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
+      },
+      "expect": {
+        "active": [],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "42-aiza-short-34",
+      "status": "expect",
+      "files": {
+        "a.txt": "k = AIzaAb1_-Ab1_-Ab1_-Ab1_-Ab1_-Ab1_-Ab1\n"
+      },
+      "expect": {
+        "active": [],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "43-aws-short-19",
+      "status": "expect",
+      "files": {
+        "a.txt": "k = AKIAAAAAAAAAAAAAA\n"
+      },
+      "expect": {
+        "active": [],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "44-sk-boundary-20",
+      "status": "expect",
+      "files": {
+        "a.txt": "t = sk-Ab1_Ab1_Ab1_Ab1_Ab1_\n"
+      },
+      "expect": {
+        "active": [
+          {
+            "ruleId": "ACKIT001",
+            "relativePath": "a.txt",
+            "line": 1,
+            "column": 5,
+            "evidence": "sk-A*****************1_"
+          }
+        ],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "45-action-40hex-pin",
+      "status": "expect",
+      "files": {
+        ".github/workflows/ci.yml": "name: ci\njobs:\n  a:\n    steps:\n      - uses: actions/checkout@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
+      },
+      "expect": {
+        "active": [],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "45b-action-upper40hex",
+      "status": "expect",
+      "files": {
+        ".github/workflows/ci.yml": "name: ci\njobs:\n  a:\n    steps:\n      - uses: actions/checkout@AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n"
+      },
+      "expect": {
+        "active": [],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "46-local-action",
+      "status": "expect",
+      "files": {
+        ".github/workflows/ci.yml": "name: ci\njobs:\n  a:\n    steps:\n      - uses: ./local/action\n"
+      },
+      "expect": {
+        "active": [],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "47-pkg-pretty-latest",
+      "status": "expect",
+      "files": {
+        "package.json": "{\n  \"dependencies\": {\n    \"left-pad\": \"latest\"\n  }\n}\n"
+      },
+      "expect": {
+        "active": [
+          {
+            "ruleId": "ACKIT080",
+            "relativePath": "package.json",
+            "line": 3,
+            "column": 5,
+            "evidence": "\"lef**************t\""
+          }
+        ],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "48-pkg-compact-latest",
+      "status": "expect",
+      "files": {
+        "package.json": "{\"dependencies\":{\"left-pad\":\"latest\"}}\n"
+      },
+      "expect": {
+        "active": [
+          {
+            "ruleId": "ACKIT080",
+            "relativePath": "package.json",
+            "line": 1,
+            "column": 18,
+            "evidence": "\"lef**************t\""
+          }
+        ],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "49-pkg-scripts-latest",
+      "status": "expect",
+      "files": {
+        "package.json": "{\n  \"name\": \"x\",\n  \"scripts\": {\n    \"tag\": \"latest\"\n  }\n}\n"
+      },
+      "expect": {
+        "active": [],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "49b-pkg-name-collision",
+      "status": "expect",
+      "files": {
+        "package.json": "{\n  \"name\": \"left-pad\",\n  \"dependencies\": {\n    \"left-pad\": \"latest\"\n  }\n}\n"
+      },
+      "expect": {
+        "active": [
+          {
+            "ruleId": "ACKIT080",
+            "relativePath": "package.json",
+            "line": 4,
+            "column": 5,
+            "evidence": "\"lef**************t\""
+          }
+        ],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "50-valid-ts-suppression",
+      "status": "expect",
+      "files": {
+        "a.ts": "// ackit-ignore:ACKIT003 reviewed synthetic fixture\nconst password = \"fixture-value-127\";\n"
+      },
+      "expect": {
+        "active": [],
+        "suppressed": [
+          {
+            "ruleId": "ACKIT003",
+            "relativePath": "a.ts",
+            "line": 2,
+            "column": 7,
+            "evidence": "pass********************27"
+          }
+        ],
+        "advisories": [
+          {
+            "ruleId": "ACKIT099",
+            "relativePath": "a.ts",
+            "line": 1,
+            "column": 1,
+            "evidence": "ackit-ignore:ACKIT003"
+          }
+        ],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "51-uri-connstring",
+      "status": "expect",
+      "files": {
+        "a.txt": "url = postgres://appuser:fixture-123@db.internal:5432/app\n"
+      },
+      "expect": {
+        "active": [
+          {
+            "ruleId": "ACKIT004",
+            "relativePath": "a.txt",
+            "line": 1,
+            "column": 7,
+            "evidence": "post*********************************************pp"
+          }
+        ],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "52-adonet-plain",
+      "status": "expect",
+      "files": {
+        "a.txt": "Server=myhost;Database=app;User Id=svc;Password=hunter2secret;\n"
+      },
+      "expect": {
+        "active": [
+          {
+            "ruleId": "ACKIT003",
+            "relativePath": "a.txt",
+            "line": 1,
+            "column": 40,
+            "evidence": "Pass*****************t;"
+          }
+        ],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "53-json-adonet",
+      "status": "expect",
+      "files": {
+        "a.json": "{\"conn\":\"Server=myhost;Password=hunter2secret;Database=app\"}\n"
+      },
+      "expect": {
+        "active": [
+          {
+            "ruleId": "ACKIT003",
+            "relativePath": "a.json",
+            "line": 1,
+            "column": 24,
+            "evidence": "Pass*****************************pp"
+          }
+        ],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "54-json-url-connstring",
+      "status": "expect",
+      "files": {
+        "a.json": "{\"url\":\"postgres://appuser:fixture-123@db.internal:5432/app\"}\n"
+      },
+      "expect": {
+        "active": [
+          {
+            "ruleId": "ACKIT004",
+            "relativePath": "a.json",
+            "line": 1,
+            "column": 9,
+            "evidence": "post*********************************************pp"
+          }
+        ],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "e1-050-missing-version",
+      "status": "expect",
+      "files": {
+        "ackit.yml": "profile: default\n"
+      },
+      "expect": {
+        "active": [
+          {
+            "ruleId": "ACKIT050",
+            "relativePath": "ackit.yml",
+            "line": 1,
+            "column": 1,
+            "evidence": "prof**********lt"
+          }
+        ],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "e2-050-version-2",
+      "status": "expect",
+      "files": {
+        "ackit.yml": "schemaVersion: 2\n"
+      },
+      "expect": {
+        "active": [
+          {
+            "ruleId": "ACKIT050",
+            "relativePath": "ackit.yml",
+            "line": 1,
+            "column": 1,
+            "evidence": "sche********** 2"
+          }
+        ],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "e3-050-version-1-ok",
+      "status": "expect",
+      "files": {
+        "ackit.yml": "schemaVersion: 1\n"
+      },
+      "expect": {
+        "active": [],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "e4-050-no-config-file",
+      "status": "expect",
+      "files": {
+        "a.txt": "hello\n"
+      },
+      "expect": {
+        "active": [],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "e5-050-quoted-1",
+      "status": "known-gap",
+      "note": "Current behaviour pinned: quoted schemaVersion \"1\" fires ACKIT050 (regex expects bare digits).",
+      "files": {
+        "ackit.yml": "schemaVersion: \"1\"\n"
+      },
+      "expect": {
+        "active": [
+          {
+            "ruleId": "ACKIT050",
+            "relativePath": "ackit.yml",
+            "line": 1,
+            "column": 1,
+            "evidence": "sche************1\""
+          }
+        ],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "u1-unicode-column",
+      "status": "expect",
+      "files": {
+        "a.ts": "const café = \"🔑\"; const password = \"fixture-value-127\";\n"
+      },
+      "expect": {
+        "active": [
+          {
+            "ruleId": "ACKIT003",
+            "relativePath": "a.ts",
+            "line": 1,
+            "column": 26,
+            "evidence": "pass********************27"
+          }
+        ],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "u2-md-quoted-tally",
+      "status": "known-gap",
+      "note": "Current behaviour pinned: quoted markdown tally fires ACKIT003; the tally guard covers only the unquoted form.",
+      "files": {
+        "a.md": "# R\n\npass: \"12/12 tests\"\n"
+      },
+      "expect": {
+        "active": [
+          {
+            "ruleId": "ACKIT003",
+            "relativePath": "a.md",
+            "line": 3,
+            "column": 1,
+            "evidence": "pass**********ts"
+          }
+        ],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "u3-quoted-interpolation",
+      "status": "known-gap",
+      "note": "Current behaviour pinned: quoted template interpolation fires ACKIT003 (quoted values skip the code-reference filter).",
+      "files": {
+        "a.ts": "const password = \"${MY_SECRET}\";\n"
+      },
+      "expect": {
+        "active": [
+          {
+            "ruleId": "ACKIT003",
+            "relativePath": "a.ts",
+            "line": 1,
+            "column": 7,
+            "evidence": "pass***************T}"
+          }
+        ],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "u4-two-tokens-one-line",
+      "status": "expect",
+      "files": {
+        "a.txt": "k = AKIAIOSFODNN7EXAMPLE and ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
+      },
+      "expect": {
+        "active": [
+          {
+            "ruleId": "ACKIT001",
+            "relativePath": "a.txt",
+            "line": 1,
+            "column": 5,
+            "evidence": "AKIA**************LE"
+          },
+          {
+            "ruleId": "ACKIT001",
+            "relativePath": "a.txt",
+            "line": 1,
+            "column": 30,
+            "evidence": "ghp_**********************************aa"
+          }
+        ],
+        "suppressed": [],
+        "advisories": [],
+        "diagnostics": []
+      }
+    }
+  ]
+}

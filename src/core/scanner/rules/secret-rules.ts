@@ -8,14 +8,19 @@ import { iterLines } from "./shared.js";
  * redacted downstream by the pipeline before any reporter sees it.
  */
 
+// Trailing anchors: word-only classes keep `\b`. Classes that can end in
+// `-` (a non-word char) must use a continuation lookahead instead — a
+// trailing `\b` silently misses tokens ending in `-` before whitespace
+// (TASK-0173), while the lookahead preserves the exact-length rejection
+// for fixed-size shapes (an overlong suffix still fails to match).
 const HIGH_CONFIDENCE_TOKENS: readonly { pattern: RegExp; label: string }[] = [
   { pattern: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/, label: "AWS access key id" },
   { pattern: /\bghp_[A-Za-z0-9]{36}\b/, label: "GitHub personal access token" },
   { pattern: /\bgithub_pat_[A-Za-z0-9_]{22,}\b/, label: "GitHub fine-grained token" },
-  { pattern: /\bsk-[A-Za-z0-9_-]{20,}\b/, label: "secret-style API key (sk-…)" },
-  { pattern: /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/, label: "Slack token" },
-  { pattern: /\bglpat-[A-Za-z0-9_-]{20,}\b/, label: "GitLab personal access token" },
-  { pattern: /\bAIza[0-9A-Za-z_-]{35}\b/, label: "Google API key" },
+  { pattern: /\bsk-[A-Za-z0-9_-]{20,}(?![0-9A-Za-z_-])/, label: "secret-style API key (sk-…)" },
+  { pattern: /\bxox[baprs]-[A-Za-z0-9-]{10,}(?![0-9A-Za-z-])/, label: "Slack token" },
+  { pattern: /\bglpat-[A-Za-z0-9_-]{20,}(?![0-9A-Za-z_-])/, label: "GitLab personal access token" },
+  { pattern: /\bAIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])/, label: "Google API key" },
 ];
 
 export const ackit001TokenFormats: ScanRule = {
@@ -49,8 +54,12 @@ export const ackit001TokenFormats: ScanRule = {
   },
 };
 
+// No length cap between markers (TASK-0173): real PEM bodies (RSA-2048 ≈
+// 1.7k chars, RSA-4096 ≈ 3.2k) always exceeded the former 400-char cap, so
+// ACKIT002 silently missed exactly the keys it exists to catch. The lazy
+// span still requires both markers on the match.
 const PRIVATE_KEY_PATTERN =
-  /-----BEGIN [A-Z ]*PRIVATE KEY( BLOCK)?-----[\s\S]{0,400}?-----END [A-Z ]*PRIVATE KEY( BLOCK)?-----/;
+  /-----BEGIN [A-Z ]*PRIVATE KEY( BLOCK)?-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY( BLOCK)?-----/;
 
 export const ackit002PrivateKeyBlock: ScanRule = {
   id: "ACKIT002",

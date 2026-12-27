@@ -154,7 +154,7 @@ export const ackit070UnpinnedAction: ScanRule = {
       const match = pattern.exec(view.text);
       if (match !== null) {
         const ref = match[2] ?? "";
-        if (!/^[0-9a-f]{40}$/.test(ref)) {
+        if (!/^[0-9a-fA-F]{40}$/.test(ref)) {
           drafts.push({
             ruleId: this.id,
             severity: this.severity,
@@ -228,10 +228,16 @@ export const ackit080FloatingDependency: ScanRule = {
       for (const sectionName of ACKIT080_DEP_SECTIONS) {
         const section = root[sectionName];
         if (section === null || typeof section !== "object" || Array.isArray(section)) continue;
+        // Locate entries relative to their own section key (TASK-0173): a
+        // bare indexOf(name) can hit an earlier same-named key outside the
+        // section (e.g. the top-level "name" field) and misreport the line.
+        const sectionNeedle = new RegExp(`"${sectionName}"\\s*:`);
+        const sectionStart = content.search(sectionNeedle);
         for (const [name, spec] of Object.entries(section as Record<string, unknown>)) {
           if (typeof spec !== "string") continue;
           const needle = JSON.stringify(name);
-          let offset = content.indexOf(needle);
+          let offset = sectionStart >= 0 ? content.indexOf(needle, sectionStart) : -1;
+          if (offset < 0) offset = content.indexOf(needle);
           if (offset < 0) offset = content.indexOf(name);
           push(name, spec, offset < 0 ? 0 : offset, `${needle}: ${JSON.stringify(spec)}`);
         }
