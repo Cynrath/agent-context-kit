@@ -162,6 +162,11 @@ jobs:
           cache: 'pnpm'
       - run: pnpm install --frozen-lockfile --prefer-offline
       - run: pnpm build
+      # No `doctor --ci` / `sync --check` step here by decision (TASK-0173):
+      # this repo's root AGENTS.md is hand-owned by design (no ackit managed
+      # block), so the sync gate would be permanently red. The config +
+      # task-doctor + scan --ci equivalents below are the enforced gates;
+      # managed-asset behaviour is covered by integration tests instead.
       - name: Doctor equivalent (config + tasks integrity)
         run: |
           node dist/cli/index.js config check

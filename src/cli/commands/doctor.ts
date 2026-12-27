@@ -71,10 +71,13 @@ export async function runDoctorCommand(
           row.status === "refused-non-managed" ||
           row.status === "refused-third-party",
       );
+      // Name the actual blocking statuses (a refusal is not a user edit):
+      // single-status details stay byte-identical to earlier releases.
+      const blockedStatuses = [...new Set(conflicts.map((row) => row.status))];
       const detail = sync.inSync
         ? "up-to-date"
         : conflicts.length > 0
-          ? `conflict-user-modified (${conflicts.length} asset(s))`
+          ? `${blockedStatuses.join(", ")} (${conflicts.length} asset(s))`
           : "updates available";
       checks.push({ name: "managed assets", ok: sync.inSync, detail });
     } catch (error) {

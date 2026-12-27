@@ -48,10 +48,15 @@ config, tasks, and skills checks (config validity, task-set integrity,
 skills validation) plus managed-asset status
 (read-only: it never writes; the managed-assets row mirrors
 `ackit sync --check` exactly — ok only when every managed asset is
-up-to-date, reporting `updates available` or `conflict-user-modified`
-otherwise; run `ackit sync` to reconcile). `--ci` enforces the same checks
-as a CI gate, so stale or conflicting managed assets fail `doctor --ci`
-just like `sync --check`.
+up-to-date, reporting `updates available` or the actual blocking status
+(`conflict-user-modified`, `refused-non-managed`, or
+`refused-third-party`) otherwise; run `ackit sync` to reconcile).
+Plain `doctor` is report-only: it exits 0 even when a check fails (the
+failure is carried by the ✗ rows and, with `--json`, the `ok:false` body),
+like `scan` without `--ci`. `--ci` enforces the same checks as a CI gate,
+so stale or conflicting managed assets fail `doctor --ci` just like
+`sync --check` (exit 1). Gate automation with `doctor --ci` or
+`sync --check`, never with plain `doctor`.
 
 ## ackit config
 

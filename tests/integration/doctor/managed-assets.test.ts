@@ -127,6 +127,47 @@ describe("doctor managed-assets row (TASK-0072)", () => {
     ).toBe(true);
   });
 
+  it("refused-non-managed detail names the refusal (never mislabeled) and doctor writes nothing", async () => {
+    const { runDoctorCommand } = await import("../../../src/cli/commands/doctor.js");
+    const dir = await mkdtemp(path.join(tmpdir(), "ackit-doctor-refused-"));
+    const chunks: string[] = [];
+    const originalWrite = process.stdout.write;
+    try {
+      // Hand-owned root instructions without any ackit managed block: sync
+      // must refuse (REQ-GOV-008) and doctor must say so truthfully.
+      const agentsPath = path.join(dir, "AGENTS.md");
+      const handOwned = "# Hand-owned repo policy\n\nNever overwrite this file.\n";
+      await writeFile(agentsPath, handOwned, "utf8");
+      process.stdout.write = ((chunk: string) => {
+        chunks.push(String(chunk));
+        return true;
+      }) as typeof process.stdout.write;
+      const code = await runDoctorCommand({
+        root: dir,
+        json: true,
+        quiet: true,
+        ci: true,
+        config: undefined,
+        debug: false,
+      });
+      expect(code).toBe(1); // --ci gate: not in sync
+      const parsed = JSON.parse(chunks.join("")) as {
+        ok: boolean;
+        checks: Array<{ name: string; ok: boolean; detail: string }>;
+      };
+      expect(parsed.ok).toBe(false);
+      const managed = parsed.checks.find((check) => check.name === "managed assets");
+      expect(managed?.ok).toBe(false);
+      expect(managed?.detail).toContain("refused-non-managed");
+      expect(managed?.detail).not.toContain("conflict-user-modified");
+      // Read-only proof: the hand-owned file is byte-identical afterwards.
+      expect(await readFile(agentsPath, "utf8")).toBe(handOwned);
+    } finally {
+      process.stdout.write = originalWrite;
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it("doctor --ci mirrors sync --check: fails until synced, passes after", async () => {
     const { runDoctorCommand } = await import("../../../src/cli/commands/doctor.js");
     const { runCli } = await import("../../../src/cli/index.js");
