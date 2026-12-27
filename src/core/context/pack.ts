@@ -375,8 +375,7 @@ export async function buildContextPack(
     // changed signal arrives (restrict set and/or task-changed set can
     // describe the same git working set; see docs/concepts/context-budget.md).
     const isChanged =
-      (restrictSet !== null && restrictSet.has(target.relativePath)) ||
-      taskChangedSet.has(target.relativePath);
+      (restrictSet?.has(target.relativePath) ?? false) || taskChangedSet.has(target.relativePath);
 
     let score =
       (includeMatch?.(target.relativePath) ? RANKING_WEIGHTS.explicitInclude : 0) +

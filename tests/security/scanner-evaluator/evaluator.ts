@@ -193,7 +193,7 @@ export async function runOracleCase(oracleCase: OracleCase): Promise<CaseRun> {
     const resolved = await resolveRepositoryRoot(dir);
     if (!resolved.ok) throw new Error(resolved.diagnostic.message);
     const options: {
-      rules: ReturnType<typeof builtinRegistry>["getAll"];
+      rules: ReturnType<ReturnType<typeof builtinRegistry>["getAll"]>;
       filterPaths?: Set<string>;
     } = {
       rules: builtinRegistry().getAll(),
