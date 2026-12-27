@@ -1,11 +1,11 @@
 ---
 id: "TASK-0175"
 title: "TASK-0174 follow-up: quoted tally FP fix, stream-separated rescoring, real-project changed timing"
-status: pending
+status: completed
 schemaVersion: 2
 dependencies: []
 createdAt: "2026-12-27"
-completedAt: null
+completedAt: 2026-12-27
 ---
 
 ## Purpose
@@ -138,46 +138,46 @@ cache-spawn fixes are preserved):
 
 ## Acceptance criteria
 
-- [ ] AC-001: TASK-0175 created via CLI, planned before implementation,
+- [x] AC-001: TASK-0175 created via CLI, planned before implementation,
       started and verified active; TASK-0174 fixes preserved (their
       tests green, no re-litigation).
-- [ ] AC-002: Quoted-tally FP reproduced on pre-fix engine (recorded),
+- [x] AC-002: Quoted-tally FP reproduced on pre-fix engine (recorded),
       then fixed narrowly: quoted/unquoted × LF/CRLF × case ×
       table/list/JSON tally variants produce no ACKIT003; expectation
       change rationale recorded in the case note.
-- [ ] AC-003: Ambiguity dispositions written with evidence (variable
+- [x] AC-003: Ambiguity dispositions written with evidence (variable
       ref / call result / evaluated template / plain double-quoted
       `${...}` / placeholder / real literal); unresolved ambiguity
       stays fail-closed with justification; no blanket exemption.
-- [ ] AC-004: Neighbour positives preserved (password-literal,
+- [x] AC-004: Neighbour positives preserved (password-literal,
       non-tally pass value, same-line real finding, decoded-JSON
       credential) in scanner and pack/export guard; cache-schema
       discipline applied if semantics changed.
-- [ ] AC-005: Stream-separated rescore from preserved raw data for
+- [x] AC-005: Stream-separated rescore from preserved raw data for
       all three engines × both sets (per-stream FP/FN, file-exact
       across streams, crashes/missing never pass); GUID-case relabel
       and exclusions disclosed; missing raw fields reported, not
       invented; reusable recompute code left in persistent evidence.
-- [ ] AC-006: Evaluator self-tests cover stream-swap (finding +
+- [x] AC-006: Evaluator self-tests cover stream-swap (finding +
       advisory), duplicate records, and missing/empty output; any
       found evaluator defect fixed narrowly with regression test.
-- [ ] AC-007: Both snapshots timed under matched patch with ≥5
+- [x] AC-007: Both snapshots timed under matched patch with ≥5
       interleaved reps: fresh-copy vs warm-index separated, cold vs
       warm product cache separated, git timings recorded separately;
       changed-vs-full equivalence on changed paths; second-project
       diagnosis stated (27,553 ms reproduced or explicitly not).
-- [ ] AC-008: Any proven product bottleneck fixed narrowly with
+- [x] AC-008: Any proven product bottleneck fixed narrowly with
       regression test and same-input re-measure, or proven necessary
       cost documented; no CI time gate added.
-- [ ] AC-009: Full gates green on final code HEAD (or pre-existing
+- [x] AC-009: Full gates green on final code HEAD (or pre-existing
       failures distinguished); doctor expected-red explained;
       exact-head CI results/skips named; code HEAD vs PR head
       distinguished.
-- [ ] AC-010: Persistent summaries in the task-0175 evidence dir
+- [x] AC-010: Persistent summaries in the task-0175 evidence dir
       (outside repo+TEMP) verified readable, raw task-0174 file
       untouched; only this round's exact temp paths cleaned and
       absence verified; both originals unchanged.
-- [ ] AC-011: Turkish short report: FP before/after, corrected
+- [x] AC-011: Turkish short report: FP before/after, corrected
       stream-separated scores, both projects' timings, remaining
       real blockers, single merge recommendation; nested-policy and
       agent-experiment items kept separate; no merge performed.
@@ -216,3 +216,97 @@ private snapshot aggregates only in-session. Offline-first preserved.
 
 Per-fix commits revert independently (tally guard, cache bump if any).
 Rescore is read-only over preserved raw data. Temp trees disposable.
+
+## Completion notes
+
+Single-agent execution, repo-built CLI only; commits `00b7935` plan →
+`3cde672` tally fix → `e0ccb4c` evaluator self-tests → closing docs.
+Per-AC evidence was recorded as each item finished; no bulk ticking,
+no force, no policy loosening. TASK-0174 fixes preserved (their suites
+green throughout).
+
+- Tally FP (AC-002/003/004): pre-fix probe reproduced ACKIT003 on
+  quoted tallies across LF/CRLF, upper-case, list, table-colon, JSON,
+  TS-object, and single-quoted forms (unquoted already silent).
+  Failing-first: flipped/new control expectations failed 9 cases on
+  the pre-fix engine, all else green. Fix: tally guard no longer
+  requires the unquoted group and allows the quoted-key/value forms;
+  the exact `pass` label + `<n>/<m> tests|checks|suites` shape is
+  still required, and the guard skips only that match. Post-fix probe:
+  all tally variants silent; neighbours preserved — `password:
+  "12/12 tests"`, non-tally `pass = "hunter2secret"`, JSON password
+  tally-shape, double-quoted `"${...}"` (plain string, fail-closed by
+  documented design), and bare-identifier RHS (documented
+  fail-closed) still fire; same-line tally+password keeps only the
+  real finding; evaluated template literals and call results were
+  already silent. Pack/export parity: updated the pack-json tally
+  test to the new contract (quoted tally exempt, unit-less still
+  fires, numeric password still blocked). RULE_SCHEMA_VERSION
+  9→10 with header rationale; rules.md precision note updated.
+  Expectation changes recorded in both oracle files (u2 flipped with
+  supersede note; control case renamed neg-* with reason).
+- Rescoring (AC-005/006): recomputed from preserved
+  `three-engine-raw.json` (read-only; engines 0.6.1 / pre-fix
+  `5eeb237` / TASK-0174 candidate) with active/suppressed/ACKIT099
+  as separate multisets (`recompute-streams.mjs` + output in the
+  persistent evidence dir). Era labels: candidate perfect on both
+  sets (oracle 67/67, control 42/42 file-exact over raw-covered
+  cases; micro F1 1.000/1.000), pre-fix 0.946/0.950, 0.6.1
+  0.889/0.900. Current labels: each era engine gains exactly the
+  flipped quoted-tally FP (candidate-era F1 0.989/0.974) — the
+  intended TASK-0175 behaviour change, reported separately. New
+  tally-variant cases have no raw data (excluded + listed, never
+  borrowed). TN here counts stream-case negatives (3 streams ×
+  cases) — basis differs from TASK-0174's per-case TN and is
+  disclosed in the output. GUID-case relabel (after its first run,
+  before the three-engine compare) disclosed in the rescore header.
+  Diagnostics were not stored in raw data (fileExact covers findings
+  streams only). Evaluator self-tests extended: advisory→active
+  swap and duplicate-advisory scenarios (stream-swap for findings
+  already covered); evaluator suites 133 green.
+- Real timing (AC-007/008): both snapshots, identical
+  edit/add/delete patch, 5 reps each (fresh copy → A fresh-index/
+  cold-cache; timed git status refresh; B warm-index/warm-cache; C
+  warm-index/cold-cache; D full). ACKit medians A 16942 ms (range
+  16131–17686), B 2393, C 2280, D 3347; direct git status fresh-copy
+  12181 ms vs warm 144 ms. Second snapshot: A median ≈27.1s range
+  25.9–27.2s — the round-1 single 27553 ms measurement REPRODUCES as
+  the fresh-copy state (direct fresh git status ≈23.4s), while
+  warm-index B/C medians are ≈3.8–3.9s (values in session report
+  only). Diagnosis confirmed on both projects: copied-index git
+  refresh, not product regression; equivalence (changed == full
+  restricted to changed paths) true on both. No further product
+  bottleneck found (TASK-0174 spawn elimination stands); remaining
+  cold cost is necessary git work. Child peak RSS not sampled in
+  this driver (spawnSync boundary) — stated, not invented.
+- Gates (AC-009): lint 0 (1 pre-existing warning), format 0,
+  markdown 0 (73 files), text-hygiene 0 (2566 files), typecheck 0,
+  build 0, gen:schemas clean, version-parity PASS, offline-egress
+  PASS, full test 217 files / 1764 passed / 4 skipped, smoke:cli
+  PASS, smoke:package PASS (879 entries), config check 0, task
+  doctor 0, skills validate 0, scan --ci 0, doctor plain 0
+  (doctor --ci 1 = documented hand-owned refusal, unchanged),
+  git diff --check 0. CI: code head `8405456` run 52118685956 —
+  all jobs pass except macos-latest/node-24 (runner never acquired,
+  3 attempts, capacity annotation; macos/node-22 passed on same
+  code) — infrastructure, distinguished from code. Final PR head
+  `bcb96de` run 52124467107: SUCCESS (FULL, all jobs incl.
+  macos/node-24). Closing docs commit CI is reported in the session
+  report, not pre-recorded here.
+- Preservation (AC-010): persistent summaries in
+  `agent-context-kit-evidence/task-0175/` (outside repo+TEMP,
+  verified readable; task-0174 raw untouched); this round's exact
+  TEMP paths removed by literal path and absence verified; both
+  originals unchanged (second project status entries: 0 before and
+  after; ACKit tree clean except this task's commits).
+- Verdict (AC-011): **0.6.2 birleştirme önerisi: MERGE (ready)** —
+  FP fix with neighbours preserved, stream-separated scores confirm
+  candidate accuracy, real-project changed cost is git index work
+  (not a product regression), full gates + final-head CI green.
+  Remaining blockers: none for 0.6.2. **1.0 hazırlığı: NOT READY** —
+  ADR-0044 §2: (5) live `pnpm audit` registry run still not executed
+  (decision recorded, run open); (4) exact-head CI must hold for the
+  1.0 candidate commit itself; §3 nested `package.json` scope is an
+  undecided policy item kept separate from this merge. Real-agent
+  cost/activation remains BLOCKED as a separate user-value question.
+  No merge/tag/release/publish performed.
