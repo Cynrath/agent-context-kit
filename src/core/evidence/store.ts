@@ -7,6 +7,11 @@ import {
   type EvidenceRegistry,
   EvidenceRegistrySchema,
 } from "./types.js";
+import {
+  EVIDENCE_DEFAULT_ALLOWED_TYPES,
+  type EvidenceRequirements,
+  evidenceEntryQualifies,
+} from "./validate.js";
 
 const TASK_ID_PATTERN = /^TASK-\d{4}$/;
 
@@ -77,14 +82,20 @@ export class EvidenceStore {
   }
 
   /**
-   * Append evidence to a criterion and mark it verified (ADR-0026 §2): the
-   * criterion id must exist in the registry (forged ids rejected); the ref is
-   * length-capped and secret-gated by the validator on save.
+   * Append evidence to a criterion (ADR-0026 §2): the criterion id must
+   * exist in the registry (forged ids rejected); the ref is length-capped
+   * and secret-gated by the validator on save. History is always appended,
+   * but status flips to `verified` ONLY when the criterion then holds at
+   * least one qualifying entry under the effective requirements — recording
+   * `manual` proof (not qualifying by default) never flips status, so the
+   * gate cannot be passed by re-recording the same proof under a stronger
+   * type label. Validate remains the authority with the same requirements.
    */
   async verify(
     taskId: string,
     criterionId: string,
     entry: { type: EvidenceEntry["type"]; ref: string },
+    requirements: EvidenceRequirements = {},
   ): Promise<EvidenceRegistry> {
     // Id validation BEFORE any registry access (traversal prevention, T19).
     requireTaskId(taskId);
@@ -102,17 +113,20 @@ export class EvidenceStore {
         `criterion '${criterionId}' does not exist in the registry for '${taskId}' (forged ids are rejected)`,
       );
     }
+    const allowed = requirements.allowedTypes ?? EVIDENCE_DEFAULT_ALLOWED_TYPES;
     const updated: EvidenceRegistry = {
       ...registry,
-      criteria: registry.criteria.map((c) =>
-        c.id === criterionId
-          ? {
-              ...c,
-              status: "verified",
-              evidence: [...c.evidence, { ...entry, recordedAt: today() }].slice(-32),
-            }
-          : c,
-      ),
+      criteria: registry.criteria.map((c) => {
+        if (c.id !== criterionId) return c;
+        const evidence = [...c.evidence, { ...entry, recordedAt: today() }].slice(-32);
+        return {
+          ...c,
+          status: evidence.some((e) => evidenceEntryQualifies(e, allowed))
+            ? "verified"
+            : "unverified",
+          evidence,
+        };
+      }),
       updatedAt: today(),
     };
     await this.save(taskId, updated);

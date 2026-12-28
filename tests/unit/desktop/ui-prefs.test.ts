@@ -15,7 +15,7 @@ describe("ackit desktop owned UI preferences", () => {
     dir = await mkdtemp(path.join(tmpdir(), "ackit-ui-prefs-"));
   });
   afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it("falls back to defaults when no preference file exists", () => {

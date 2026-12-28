@@ -1,13 +1,7 @@
 import { promises as fsp } from "node:fs";
 import path from "node:path";
 import type { RepositoryRoot } from "../filesystem/root.js";
-import { checksumContent } from "../instructions/references.js";
-import {
-  discoverBuiltinSkills,
-  type InstallOutcome,
-  installSkills,
-  readSkillsLock,
-} from "../skills/install.js";
+import { type InstallOutcome, installSkills } from "../skills/install.js";
 import { type InstructionSurfacePlan, planInstructionSurfaces } from "./init.js";
 
 /**
@@ -126,13 +120,13 @@ function instructionRow(surface: InstructionSurfacePlan, preview: boolean): Mana
   };
 }
 
-function skillRow(outcome: InstallOutcome): ManagedSyncRow {
+function skillRow(outcome: InstallOutcome, preview: boolean): ManagedSyncRow {
   // `installSkills` statuses map 1:1 onto the sync vocabulary; "reinstalled"
   // (not emitted by the current engine) is defensively folded into "updated".
   let status: ManagedSyncStatus;
   switch (outcome.status) {
     case "installed":
-      status = "installed";
+      status = preview ? "would-create" : "installed";
       break;
     case "up-to-date":
       status = "up-to-date";
@@ -145,7 +139,7 @@ function skillRow(outcome: InstallOutcome): ManagedSyncRow {
       break;
     default:
       // updated / reinstalled → content refreshed from builtin.
-      status = "updated";
+      status = preview ? "would-update-managed" : "updated";
       break;
   }
   return {
@@ -190,100 +184,17 @@ export async function planOrApplyManagedSync(
     }
   }
 
-  // --- Skills ---
-  if (apply) {
-    const outcomes = await installSkills(root, {
-      force: options.force,
-      builtinsDir: options.builtinsDir,
-      version: options.version,
-    });
-    for (const outcome of outcomes) rows.push(skillRow(outcome));
-  } else {
-    // Read-only skills assessment: derive pending/up-to-date/conflict/refusal
-    // from the same checksum/lock comparison the write path uses, WITHOUT any
-    // lock write (installSkills persists the lock; read-only modes must not).
-    rows.push(...(await planSkillsReadOnly(root, options)));
-  }
+  const outcomes = await installSkills(root, {
+    force: options.force,
+    builtinsDir: options.builtinsDir,
+    version: options.version,
+    dryRun: !apply,
+  });
+  for (const outcome of outcomes) rows.push(skillRow(outcome, !apply));
 
   const blocked = rows.some((row) => BLOCKING_STATUSES.has(row.status));
   const pending = rows.some((row) => PENDING_STATUSES.has(row.status));
   const inSync = !pending && !blocked;
 
   return { rows, readOnly: !apply, mode, inSync, blocked };
-}
-
-/**
- * Read-only skills decision table mirroring `installSkills` semantics exactly
- * (checksum vs builtin, lock ownership, user-modified detection) without any
- * lock write. The write path remains the single source of truth for writes.
- */
-async function planSkillsReadOnly(
-  root: RepositoryRoot,
-  options: ManagedSyncOptions,
-): Promise<ManagedSyncRow[]> {
-  const lock = await readSkillsLock(root);
-  const { skills } = await discoverBuiltinSkills(options.builtinsDir);
-  const rows: ManagedSyncRow[] = [];
-
-  for (const skill of skills) {
-    const skillMd = path.join(root.canonicalPath, ".agents", "skills", skill.name, "SKILL.md");
-    let existing: string | null = null;
-    try {
-      existing = await fsp.readFile(skillMd, "utf8");
-    } catch {
-      existing = null;
-    }
-
-    if (existing === null) {
-      rows.push({
-        kind: "skill",
-        path: `.agents/skills/${skill.name}`,
-        provider: null,
-        status: "would-create",
-        detail: "builtin skill missing; would install on apply",
-      });
-      continue;
-    }
-
-    const sourceChecksum = checksumContent(
-      await fsp.readFile(path.join(skill.sourceDir, "SKILL.md")),
-    );
-    const targetChecksum = checksumContent(existing);
-
-    if (targetChecksum === sourceChecksum) {
-      rows.push({
-        kind: "skill",
-        path: `.agents/skills/${skill.name}`,
-        provider: null,
-        status: "up-to-date",
-        detail: "already matches builtin",
-      });
-      continue;
-    }
-
-    const lockedEntry = lock.skills.find((entry) => entry.name === skill.name);
-    if (lockedEntry === undefined) {
-      rows.push({
-        kind: "skill",
-        path: `.agents/skills/${skill.name}`,
-        provider: null,
-        status: "refused-third-party",
-        detail:
-          "a non-owned skill with this name exists; ACKit never overwrites third-party skills (rename it or remove it first)",
-      });
-      continue;
-    }
-
-    const userModified = targetChecksum !== lockedEntry.checksum;
-    rows.push({
-      kind: "skill",
-      path: `.agents/skills/${skill.name}`,
-      provider: null,
-      status: userModified ? "conflict-user-modified" : "would-update-managed",
-      detail: userModified
-        ? "owned skill was modified locally; re-run with --force to discard local edits or keep them"
-        : "owned skill unchanged locally; would update from builtin",
-    });
-  }
-  return rows;
 }

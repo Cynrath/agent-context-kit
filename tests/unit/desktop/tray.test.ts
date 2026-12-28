@@ -165,7 +165,7 @@ describe("ackit desktop tray host", () => {
       expect(actions).toEqual(["open"]);
       await handle?.stop();
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -199,7 +199,7 @@ describe("ackit desktop tray host", () => {
       expect(actions).toEqual(["quit"]);
       await handle?.stop();
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -295,12 +295,12 @@ describe("ackit desktop tray host", () => {
               } finally {
                 await handle?.stop().catch(() => {});
               }
-              rmSync(retryDir, { recursive: true, force: true });
+              rmSync(retryDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
               return;
             }
           } finally {
             await handle?.stop().catch(() => {});
-            rmSync(retryDir, { recursive: true, force: true });
+            rmSync(retryDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
           }
         }
         if (
@@ -326,7 +326,7 @@ describe("ackit desktop tray host", () => {
           await handle?.stop().catch(() => {});
         }
       } finally {
-        rmSync(dir, { recursive: true, force: true });
+        rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
       }
     },
   );
@@ -364,7 +364,7 @@ describe("ackit desktop tray host", () => {
       );
       await handle?.stop();
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -393,7 +393,7 @@ describe("ackit desktop tray host", () => {
       expect(reports.join("\n")).toMatch(/\(.+:.+\)/);
       await handle?.stop();
     } finally {
-      rmSync(outer, { recursive: true, force: true });
+      rmSync(outer, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -420,7 +420,7 @@ describe("ackit desktop tray host", () => {
       expect(reports.join("\n").length).toBeLessThan(2000);
       await handle?.stop();
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -443,7 +443,7 @@ describe("ackit desktop tray host", () => {
       expect(killed()).toBeGreaterThanOrEqual(1);
       await handle?.stop();
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -495,7 +495,7 @@ describe("ackit desktop tray host", () => {
           "dispatched",
         ]);
       } finally {
-        rmSync(dir, { recursive: true, force: true });
+        rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
       }
     },
   );
@@ -527,7 +527,7 @@ describe("ackit desktop tray host", () => {
       expect(`${r.stdout}`.trim()).toBe("validated");
       expect(r.status).toBe(0);
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 

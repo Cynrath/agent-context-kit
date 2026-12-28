@@ -53,6 +53,7 @@ export async function runOptimizeCommand(
   }
   let suggestions = await analyzeOptimize(rootResolution.root, {
     maxTokens: configResult.config.instructions.maxTokenEstimatePerFile,
+    userExcludeGlobs: configResult.config.scan.exclude,
     profile: profileRes.resolved,
   });
 

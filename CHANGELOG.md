@@ -4,6 +4,17 @@ All notable changes to ACKit (`@cynrath/agent-context-kit`) are documented in th
 
 This project follows Semantic Versioning.
 
+## [0.6.2-dev.0] (unreleased)
+
+- Scan decoded JSON fields in context packs, handoffs and verification bundles.
+- Close the escaped-JSON bypass in the pack secret gate: candidates that parse as JSON containers now pass decoded string keys/values through the gate, and the emitted-JSON guard re-decodes nested JSON strings.
+- Emit exactly one manifest entry per pack candidate; scrubbed-and-included files use the `scrubbed` action instead of a duplicate included/excluded pair.
+- ACKIT080 evaluates `package.json` dependency sections structurally: compact manifests are caught and non-dependency sections (e.g. `scripts`) no longer fire.
+- Distinguish report counts and code expressions from literal assignments.
+- Apply scan exclusions during CLI, MCP and readiness file discovery for packs.
+- Reconcile skill references alongside SKILL.md and preserve unrelated files.
+- Route everyday work through the workflow skill and check current Markdown.
+
 ## [0.6.1]
 
 ### Fixed
@@ -511,6 +522,10 @@ This project follows Semantic Versioning where practical before `1.0.0`.
 
 ## [Unreleased]
 
+- TASK-0176 (TASK-0175 close-out correction): desktop broker cancel is now atomic — cancel claims the decision file with an exclusive-write deny tombstone before sweeping the request, so a racing decide() can no longer grant after cancellation completed (previously reproducible in concurrent decide/cancel runs); the legacy-bridge popup test now synchronizes explicitly instead of racing an instantly-resolved mock decision.
+- TASK-0175 (TASK-0174 follow-up): ACKIT003 structured-tally guard now also covers quoted tally values (a quoted pass tally in Markdown/logs/JSON is result output, not a credential; cache schema bumped 9→10). Neighbouring positives (password-field tally-shaped values, non-tally pass literals, same-line real findings) still fire in scanner and pack/export gates.
+- TASK-0174 (TASK-0173 follow-up): evidence validation now rejects path-like refs that do not resolve on disk (referential integrity; command/prose refs exempt, content truth remains unjudged per ADR-0026); declared-scope extraction is shared and normalizes repo-style backticked `## Affected files` bullets across drift, task-aware pack ranking, and plan-first checks (previously verbatim lines silently never matched); scan-cache shipped-key listing skips its git spawn when no cache tree exists. Scanner accuracy is now also pinned by a hand-labelled control set (42 expect cases, candidate FP/FN=0; 0.6.1 F1=0.900, pre-fix 0.950 on that set).
+- TASK-0173 (0.6.2 stabilization, branch `fix/ackit-0.6.2-stabilization`): pack content-hash dedupe now runs after eligibility filtering and scoring (an out-of-scope duplicate can no longer exclude the changed file; the documented `changed` weight applies exactly once); `doctor` managed-assets detail names the actual blocking status (refusals are no longer mislabeled `conflict-user-modified`) and the plain-report vs `--ci`-gate exit contract is documented; scanner strict per-finding oracle (68 cases) replaces file-level inclusion checks as the accuracy matrix, with fixes for token trailing-`-` misses (ACKIT001), the 400-char PEM cap that hid real-size private keys (ACKIT002), uppercase 40-hex action pins (ACKIT070), and section-relative ACKIT080 locations; benchmark `cacheHitRatio` renamed to the honest `incrementalSkipRatio` proxy, diagnostics report `hitRatio: null` (not instrumented), a real advisory `benchmarks/check-thresholds.mjs` replaces the no-op check, and the public-evidence header/row-sum discrepancy (668/31,100 vs 581/31,350) is annotated without rewriting the preserved record.
 - Post-RC1 current-source work adds ACKit Optimize: deterministic offline instruction discovery, nested scope/precedence, stable `ACKITOPT001`-`ACKITOPT015` findings, context estimates, console/JSON/Markdown/SARIF/offline HTML reports, and an explicit-path non-overwriting review proposal with source mapping and unresolved human decisions. The synthetic `samples/ackit-optimize-demo` fixture and regression tests make the behavior reproducible. The exact public feature-and-documentation range is `6998e269af4962bbe70a9cb4044727d25dc1a06d..00c9fea3893776f0bc9026f688a15d7a92d2ffb3`; this postdates and does not alter the immutable `1.0.0-rc.1` package/tag/release/assets/attestations.
 - TASK-0255 completed the exact `v1.0.0-rc.1` GitHub prerelease and validated nupkg/snupkg assets from retained source artifact `8242162439`. TASK-0256 run `29350091782` verified the immutable release tuple, created and verified attestations `35295200` and `35295205`, and passed installed-package smoke on Windows, Ubuntu, and macOS. TASK-0257 pins published smoke and public guidance to RC1, closes V100-09, and preserves every earlier failed recovery record as historical evidence.
 - TASK-0243 added a NuGet-publish-free exact-existing-package recovery operation with exact artifact/package verification, two release-asset attestations, negative workflow gates, and a three-platform install matrix. TASK-0244 run `29151228607` stopped in a pre-mutation Ubuntu safety gate because a fixture helper invoked Windows-only `powershell`; no tag, GitHub prerelease, asset, or attestation was created, no second dispatch occurred, and the published smoke pin remains `0.2.0-alpha.4`.

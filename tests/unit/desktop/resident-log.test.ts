@@ -19,7 +19,7 @@ describe("ackit desktop resident log (bounded detached diagnostics)", () => {
   });
 
   afterEach(() => {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it("creates an append-only log under the state directory", () => {

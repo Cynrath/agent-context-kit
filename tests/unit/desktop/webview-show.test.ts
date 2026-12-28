@@ -97,7 +97,7 @@ describe("resident WebView capability gate", () => {
       const show = createWebviewShow({ stateDir: dir, capable: false });
       expect(() => show.show(item("a".repeat(48)))).toThrow(/visible desktop session/);
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 });
@@ -166,7 +166,7 @@ describe("presenter routing through a fake host", () => {
       state.ipc?.(JSON.stringify({ id, choice: "once" }));
       await expect(result).resolves.toBe("once");
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -206,7 +206,7 @@ describe("presenter routing through a fake host", () => {
       await expect(firstOutcome).resolves.toMatch(/Superseded/);
       show.stop();
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -245,7 +245,7 @@ describe("presenter routing through a fake host", () => {
       expect(state.reloads).toBe(2);
       show.stop();
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -261,7 +261,7 @@ describe("presenter routing through a fake host", () => {
       expect(state.exits).toBe(1);
       expect(() => show.show(item("0".repeat(48)))).toThrow(/closed/);
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 });
@@ -296,7 +296,7 @@ describe("idle window lifecycle (TASK-0147)", () => {
       expect(state.hides).toBe(2);
       show.stop();
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -314,7 +314,7 @@ describe("idle window lifecycle (TASK-0147)", () => {
       expect(state.hides).toBe(1);
       show.stop();
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 });

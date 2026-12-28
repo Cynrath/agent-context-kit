@@ -212,10 +212,13 @@ describe("pack manifest inspection (context budget)", () => {
     const big = doc.manifest.find((e) => e.relativePath === "big.md");
     expect(big?.action).toBe("excluded");
     expect(big?.reason).toMatch(/^budget exhausted \(needs \d+, remaining \d+\)$/);
-    const scrubbed = doc.manifest.find(
-      (e) => e.relativePath === "README.md" && e.action === "scrubbed",
-    );
-    expect(scrubbed?.reason).toContain("machine-local absolute path");
+    // Exactly one entry per candidate: included scrubbed files carry the
+    // scrubbed action; budget-excluded ones append the scrubbing fact to
+    // the budget reason (platform-dependent which side of the tiny budget
+    // the fixture lands on — either way the reason must record it).
+    const readmeEntries = doc.manifest.filter((e) => e.relativePath === "README.md");
+    expect(readmeEntries).toHaveLength(1);
+    expect(readmeEntries[0]?.reason).toContain("machine-local absolute path");
 
     const compact = await run([
       "pack",

@@ -15,7 +15,7 @@
  */
 import { CheckpointStore } from "../checkpoint/index.js";
 import { collectStalenessContext, validateCheckpointStaleness } from "../checkpoint/validate.js";
-import { EvidenceStore, validateEvidence } from "../evidence/index.js";
+import { EvidenceStore, resolveEvidenceRequirements, validateEvidence } from "../evidence/index.js";
 import type { EvidenceProblem } from "../evidence/types.js";
 import { resolveRepositoryRoot } from "../filesystem/root.js";
 import { IntentStore } from "../intent/index.js";
@@ -191,7 +191,7 @@ export async function buildStatusReport(
   let evidence: StatusReport["evidence"] = null;
   let evidenceProblems: EvidenceProblem[] = [];
   if (registry !== null) {
-    const validation = validateEvidence(registry);
+    const validation = validateEvidence(registry, await resolveEvidenceRequirements(rootPath));
     evidenceProblems = validation.problems;
     evidence = {
       present: true,

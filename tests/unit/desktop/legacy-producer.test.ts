@@ -79,9 +79,9 @@ describe("ackit desktop legacy producer (consent file <-> real broker)", () => {
   afterEach(async () => {
     if (handle) await (await import("../../../packages/desktop/src/broker.js")).closeBroker(handle);
     handle = null;
-    await rm(root, { recursive: true, force: true });
-    await rm(brokerDir, { recursive: true, force: true });
-    await rm(fakeAppData, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await rm(brokerDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await rm(fakeAppData, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it("carries a real consent request to approval and back", { timeout: 30000 }, async () => {

@@ -44,7 +44,7 @@ surface, no executable content, no provider interception. Rows T16–T26 above
 cover its specific forgery/tamper/traversal/policy threats; each row names the
 task whose regression tests keep it closed.
 
-## Offline-first guarantee (v0.2.1)
+## Offline-first guarantee
 
 The product/runtime never initiates outbound network access. Distribution/maintainer steps may use the network (npm install/publish, Actions download, Marketplace), but repository analysis/runtime never sends content anywhere.
 
@@ -56,7 +56,7 @@ Permanent CI enforcement: `scripts/check-offline-egress.mjs` + `tests/security/o
 
 Reporting: see SECURITY.md for private vulnerability disclosure.
 
-## v0.5 adversarial containment delta (TASK-0084)
+## Adversarial containment
 
 Live adversarial matrix (`tests/security/adversarial-paths.test.ts`,
 executed against the built CLI/MCP on Windows; symlink-file rows are

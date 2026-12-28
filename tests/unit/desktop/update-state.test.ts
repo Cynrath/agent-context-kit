@@ -20,7 +20,7 @@ describe("ackit desktop local update state (owned locks, no network)", () => {
   });
 
   afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it("serializes preparation with an owned lock", async () => {

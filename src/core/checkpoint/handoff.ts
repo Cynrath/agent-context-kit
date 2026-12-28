@@ -14,7 +14,11 @@
  * task/workflow/evidence/verdict/ledger state (read-only by construction).
  */
 import { z } from "zod";
-import { assertNoSecretShapes, scrubAbsolutePaths } from "../context/pack.js";
+import {
+  assertNoJsonSecretShapes,
+  assertNoSecretShapes,
+  scrubAbsolutePaths,
+} from "../context/pack.js";
 import { EvidenceStore } from "../evidence/index.js";
 import { resolveRepositoryRoot } from "../filesystem/root.js";
 import { IntentStore } from "../intent/index.js";
@@ -346,7 +350,7 @@ export async function buildHandoff(
   }
   const json = `${JSON.stringify(parsed.data, null, 2)}\n`;
   try {
-    assertNoSecretShapes(json);
+    assertNoJsonSecretShapes(json);
   } catch (error) {
     return {
       ok: false,
@@ -445,7 +449,7 @@ export function parseHandoffFile(content: string): HandoffV2 {
     );
   }
   try {
-    assertNoSecretShapes(content);
+    assertNoJsonSecretShapes(content);
   } catch (error) {
     throw new HandoffError(HANDOFF_PROBLEM_CODES.invalid, (error as Error).message);
   }

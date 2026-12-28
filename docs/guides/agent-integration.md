@@ -122,7 +122,13 @@ safe to poll between steps.
 
 ## Skills for agents
 
-Install the built-ins so agents follow the same workflow the tool enforces:
+Start with `.agents/skills/ackit-workflow/SKILL.md`. It routes work to the
+appropriate specialist and links to the Markdown checklist. A client must
+read the instructions for them to take effect. Preview with `ackit init --dry-run`
+or `ackit sync --dry-run`. Review refusals before applying. For a user-owned
+AGENTS.md, add the workflow pointer manually without replacing existing rules.
+
+Install or inspect the built-ins:
 
 ```bash
 ackit skills install     # or: ackit sync (also reconciles instruction shims)

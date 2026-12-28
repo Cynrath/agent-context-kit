@@ -116,6 +116,31 @@ describe("task-aware packs (TASK-0049 / ADR-0027 §5)", () => {
     }
   });
 
+  // TASK-0174: repo-style backticked bullets ("- `src/**` — desc") are the
+  // format real task docs use; extraction must normalize them to bare globs
+  // or declared-scope ranking silently never fires.
+  it("backticked affected-files bullets normalize to bare globs", async () => {
+    const taskId = await makeTaskWithScope();
+    const store = new TaskStore(rootPath);
+    const found = (await store.find(taskId))?.doc;
+    if (!found) throw new Error("task doc missing");
+    const docAbs = path.join(rootPath, found.relativePath);
+    const { readFile, writeFile } = await import("node:fs/promises");
+    const { serialize } = await import("../../../src/core/tasks/index.js");
+    const raw = await readFile(docAbs, "utf8");
+    const frontmatterEnd = raw.indexOf("---", 3);
+    const body = raw
+      .slice(frontmatterEnd + 3)
+      .replace("- src/tasks/**", "- `src/tasks/**` — task engine files");
+    await writeFile(docAbs, `${serialize(found.meta, body)}`, "utf8");
+    const resolved = await resolveRepositoryRoot(rootPath);
+    if (!resolved.ok) throw new Error(resolved.diagnostic.message);
+    const taskPack = await buildTaskPackContext(resolved.root, taskId);
+    expect(taskPack.ok).toBe(true);
+    if (!taskPack.ok) return;
+    expect(taskPack.taskContext.declaredScopeGlobs).toEqual(["src/tasks/**"]);
+  });
+
   it("determinism: same repo + same task state → byte-identical pack", async () => {
     const taskId = await makeTaskWithScope();
     const resolved = await resolveRepositoryRoot(rootPath);

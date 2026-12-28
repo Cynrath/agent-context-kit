@@ -7,10 +7,10 @@ docs are the single source of truth for agents.
 ## Version truth (authoritative — do not hard-code a release number here)
 
 - `package.json` is authoritative for the source-checkout package version.
-- The latest immutable npm/GitHub Release is authoritative for the published
-  stable version.
-- Historical versioned documents (`docs/v0.2.0/**`, old ADRs, CHANGELOG history,
-  completed task records) are historical and not current governance.
+- `release-state.json` records published stable. Confirm against immutable
+  release evidence before making a publication claim.
+- Historical versioned documents, old ADRs, CHANGELOG history, completed task
+  records are historical and not current governance.
 - This file must stay version-agnostic: it never names a current release number.
 
 ## Controlled-release governance
@@ -24,24 +24,41 @@ Release actions are **user-authorized, not agent-authorized**:
 - Always prohibited: force-push, rebase, history rewrite, tag movement/deletion,
   workflow dispatch, deployments.
 - The frozen legacy .NET line stays immutable everywhere: published NuGet
-  versions/tags/releases (`1.0.0-rc.1`, earlier alphas) are untouchable; no NuGet
+  versions, tags and releases are immutable. No NuGet
   or .NET release pipeline exists or may be created for vNext.
 - The old global .NET `ackit` tool must not be used as a validation tool;
   all verification uses the repository-built CLI (see below).
 
 ## Canonical entry points (read in this order)
 
-1. `AGENTS.md`, `CLAUDE.md`, `.github/copilot-instructions.md` — current governance (this file is authoritative)
+1. `AGENTS.md` governs this repository. Claude, Gemini and Copilot load only a managed pointer to it.
 2. The current active task under `docs/tasks/active/`
 3. Current product docs: `docs/reference/`, `docs/concepts/`, `docs/guides/`, `docs/architecture/` — current behavior contracts
 4. `docs/decisions/` — architecture decisions (baseline reused; release-wave ADRs describe the release that introduced them)
-5. `docs/v0.2.0/` — v0.2.0 historical contract (history only, not current governance)
-6. `docs/rebuild/` — historical vNext Goal-2 evidence, preserved verbatim (not active)
+
+## How to start work
+
+1. Read the applicable nested instructions. Inspect branch, HEAD, status, staged
+   and unstaged diffs. Preserve user edits and existing task records.
+2. Open [the workflow skill](.agents/skills/ackit-workflow/SKILL.md) once.
+   Use the scan skill for findings, policy skill for rules and context skill
+   for packs. Load only relevant references. No sequence of slash commands is required.
+3. In this repository replace the `ackit` command in examples with
+   `node dist/cli/index.js`. Build from source first when needed. Never
+   substitute a different global binary or silently install an agent.
+4. For code changes, reproduce the failure, edit the owning implementation,
+   add regression tests and verify docs against actual behavior.
+5. For Markdown, follow [the editing checklist](.agents/skills/ackit-workflow/references/markdown.md).
+   Run `pnpm check:markdown`, `pnpm check:text-hygiene` and the affected
+   contract tests. Change built-ins under `templates/skills/` and mirror
+   their full contents under `.agents/skills/`. Do not rewrite past evidence.
+6. Keep provider pointers minimal. Never copy this policy into another
+   instruction file. Record results, skipped checks and remaining blockers.
 
 ## ACKit-first / task-first / docs-first workflow
 
 - New work requires a task doc created with the repository's own tool:
-  `node dist/cli/index.js task "<title>"`. Never invent task IDs.
+  `node dist/cli/index.js task create "<title>"`. Never invent task IDs.
 - Exactly one active checklist item at a time: `[ ]` pending, `[~]` active, `[x]` completed+verified, `[!]` blocked.
 - Complete a task only with real evidence recorded in its Completion notes; then a focused Conventional Commit; then immediately continue with the next dependency-ready task.
 
@@ -60,6 +77,8 @@ There is no such thing as "next session" for open work. This is a HARD RULE:
 pnpm install --frozen-lockfile
 pnpm lint
 pnpm format:check
+pnpm check:markdown
+pnpm check:text-hygiene
 pnpm typecheck
 pnpm gen:schemas   # when config/schema surface changed
 pnpm build
@@ -209,7 +228,3 @@ Never reverse this sequence.
 ### Rule 11 — FINAL FEATURE GO GATE
 
 A multi-task feature cannot receive final GO while any child task has: missing acceptance evidence, pending tests, deferred mandatory scope, TODOs, disabled quality gates, unresolved security findings, failed live verification, or missing CI evidence.
-
-## Legacy v1 notes
-
-The C#/.NET implementation was removed from this branch (TASK-0267). Historical v1 evidence lives in git history and `docs/tasks/archive/`; the published v1 NuGet line (`1.0.0-rc.1`) is immutable legacy. Do not reference deleted v1 scripts (`scripts/check-package-metadata.ps1`, `verify-release.ps1`, `.codex/*`) — they no longer exist.

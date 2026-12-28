@@ -4,6 +4,15 @@
 
 Matrix: **ubuntu + windows + macos × Node 22 + 24**.
 
+The required `verify macos-latest …` / `package-smoke macos-latest` check
+names run on the real **`macos-15-intel`** runner label (the historical
+name is kept so branch-protection rules keep matching); a
+`Verify native macOS architecture` step proves the real label tuple
+(`X64/x86_64/x64`) in the job log and step summary. Real **`macos-15`**
+ARM64 jobs (`ARM64/arm64/arm64`) run only on `master` push — they are
+excluded from pull requests — so PR feedback stays Intel-only while
+master CI exercises both Mac architectures with the same steps.
+
 ```yaml
 - uses: pnpm/action-setup@v4 # installed first (pinned SHA in ci.yml)
 - uses: actions/setup-node@v4 # with `cache: 'pnpm'` (pinned SHA in ci.yml)

@@ -115,7 +115,7 @@ describe("explicit notification audio import", () => {
       await expect(saveCustomSound(dir, url, Buffer.from("broken"))).rejects.toThrow();
       expect(loadCustomSound(dir)?.wave).toEqual(wave);
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 });
@@ -260,7 +260,7 @@ describe("Phase-3 upload identity, cache and prefs (disposable state)", () => {
       await saveCustomUpload(dir, "plain.wav", fixture());
       expect(loadCustomSound(dir)?.fileName).toBe("plain.wav");
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -279,7 +279,7 @@ describe("Phase-3 upload identity, cache and prefs (disposable state)", () => {
       ).rejects.toThrow();
       expect(loadCustomSound(dir)?.wave).toEqual(before);
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -304,7 +304,7 @@ describe("Phase-3 upload identity, cache and prefs (disposable state)", () => {
         prefs.approvalSound === "custom" && !loadCustomSound(dir) ? "chime" : prefs.approvalSound;
       expect(effective).toBe("chime");
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -322,7 +322,7 @@ describe("Phase-3 upload identity, cache and prefs (disposable state)", () => {
       await saveUiPrefs(dir, { language: "en", theme: "Light", approvalSound: "off" });
       expect(loadUiPrefs(dir).approvalSound).toBe("off");
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 

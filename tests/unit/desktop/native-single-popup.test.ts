@@ -230,7 +230,7 @@ describe("task-7 native single popup/hotkey (mock presentation; live Windows val
     } finally {
       if (handle)
         await (await import("../../../packages/desktop/src/broker.js")).closeBroker(handle);
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -241,6 +241,14 @@ describe("task-7 native single popup/hotkey (mock presentation; live Windows val
       handle = await openBroker({ dir });
       const live = handle;
       let windows = 0;
+      // TASK-0175: the presenter decision is gated on a test-controlled
+      // deferred so cancel deterministically precedes any decision — an
+      // instantly-resolved "once" raced the cancel under CI load.
+      let releaseShow: (choice: "once") => void = () => {};
+      let signalShown: () => void = () => {};
+      const shown = new Promise<void>((r) => {
+        signalShown = r;
+      });
       const notifier = createApprovalNotifier({
         interval: 50,
         pending: async () =>
@@ -252,8 +260,11 @@ describe("task-7 native single popup/hotkey (mock presentation; live Windows val
         },
         show: () => {
           windows += 1;
+          signalShown();
           return {
-            result: Promise.resolve("once" as const),
+            result: new Promise<"once">((res) => {
+              releaseShow = res;
+            }),
             cancel: () => {},
           };
         },
@@ -271,7 +282,9 @@ describe("task-7 native single popup/hotkey (mock presentation; live Windows val
           choices: ["deny", "once"],
           expires: Date.now() + 60000,
         });
+        await shown; // presenter visible; no decision taken yet
         await cancel(live, filed.id);
+        releaseShow("once"); // late decision attempt after cancel: must lose
         await expect(filed.result).resolves.toBe("deny");
         expect(windows).toBeLessThanOrEqual(1);
       } finally {
@@ -281,7 +294,7 @@ describe("task-7 native single popup/hotkey (mock presentation; live Windows val
     } finally {
       if (handle)
         await (await import("../../../packages/desktop/src/broker.js")).closeBroker(handle);
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 

@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { promises as fsp } from "node:fs";
+import { existsSync, promises as fsp } from "node:fs";
 import path from "node:path";
 import { getPackageIdentity } from "../../shared/version.js";
 import type { RepositoryRoot } from "../filesystem/root.js";
@@ -21,7 +21,13 @@ export const CACHE_DIR_RELATIVE = ".ackit/cache/scan";
 // Bumped 6 -> 7 for TASK-0150: ACKIT003 TS type-annotation guard
 // (`credential: Type` declarations no longer fire; `= "literal"` tails still
 // do). Stale warm caches must recompute.
-export const RULE_SCHEMA_VERSION = 7;
+// Bumped 7 -> 8 for TASK-0161/TASK-0166: ACKIT003 comparison/call/tally/member
+// classification, anchored typed tails, quoted JSON keys with ternary-label
+// exclusion, ACKIT005 result-metric handling. Stale warm caches must recompute.
+// Bumped 9 -> 10 for TASK-0175: ACKIT003 structured-tally guard now also
+// covers quoted tally values (`pass: "12/12 tests"`), which previously
+// fired as credential assignments. Stale warm caches must recompute.
+export const RULE_SCHEMA_VERSION = 10;
 
 export interface CacheEntry {
   key: string;
@@ -74,6 +80,13 @@ function cachePath(root: RepositoryRoot, key: string): string {
  * fallback below for callers that do not.
  */
 export async function listRepoShippedCacheKeys(root: RepositoryRoot): Promise<Set<string> | null> {
+  // TASK-0174: no local cache tree means nothing exists to distrust — skip
+  // the git spawn entirely (profiled at ~0.1s on the changed-scan path).
+  // Outcomes are equivalent: shipped entries cannot exist under a missing
+  // directory, and cacheGet already fails closed on unreadable entries.
+  if (!existsSync(path.join(root.canonicalPath, ".ackit", "cache", "scan"))) {
+    return new Set();
+  }
   try {
     const { execFileSync: run } = await import("node:child_process");
     const output = run(
@@ -105,6 +118,13 @@ const trackedCacheFiles = new Map<string, Set<string> | null>();
 function listTrackedCacheFiles(canonicalPath: string): Set<string> | null {
   const memoized = trackedCacheFiles.get(canonicalPath);
   if (memoized !== undefined) return memoized;
+  // Same TASK-0174 guard as the hoisted path: absent cache tree, nothing
+  // to distrust (entries cannot be read from a missing directory anyway).
+  if (!existsSync(path.join(canonicalPath, ".ackit", "cache", "scan"))) {
+    const empty = new Set<string>();
+    trackedCacheFiles.set(canonicalPath, empty);
+    return empty;
+  }
   let result: Set<string> | null;
   try {
     const output = execFileSync(

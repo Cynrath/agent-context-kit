@@ -5,9 +5,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { checksumContent } from "../../../src/core/instructions/references.js";
 
 /**
- * Doctor managed-assets integration (TASK-0072): the doctor row is READ-ONLY
- * (doctor must never write) and reports up-to-date / updates available /
- * conflict-user-modified correctly.
+ * Doctor managed-assets integration (TASK-0072; semantics aligned in
+ * TASK-0172): the doctor row is READ-ONLY (doctor must never write) and its
+ * ok flag mirrors `ackit sync --check` exactly (ok iff in sync) — doctor
+ * --ci fails while managed assets are stale/conflicting, passes after sync.
  */
 
 let rootPath = "";
@@ -53,7 +54,7 @@ describe("doctor managed-assets row (TASK-0072)", () => {
       config: undefined,
       debug: false,
     });
-    expect(codeEmpty).toBe(0); // advisory row never fails doctor
+    expect(codeEmpty).toBe(0); // ci:false — exit gated only with ci:true (below)
     await expectTree(before, await snapshot());
 
     // 2. Seed a fully-synced state via the real CLI sync, then doctor again.
@@ -94,7 +95,7 @@ describe("doctor managed-assets row (TASK-0072)", () => {
       config: undefined,
       debug: false,
     });
-    expect(codeStale).toBe(0); // still advisory
+    expect(codeStale).toBe(0); // ci:false exit stays 0; the row itself is not ok
     await expectTree(staleSnapshot, await snapshot());
     expect((await stat(agentsPath)).mtimeMs).toBe(mtimeBefore);
   });
@@ -116,12 +117,84 @@ describe("doctor managed-assets row (TASK-0072)", () => {
     };
     const managed = parsed.checks.find((check) => check.name === "managed assets");
     expect(managed).toBeDefined();
-    expect(managed?.ok).toBe(true); // advisory, never hard-fails doctor
+    // Tree is stale at this point (previous test): row must NOT claim ok —
+    // doctor mirrors sync --check (TASK-0172).
+    expect(managed?.ok).toBe(false);
     expect(
       managed?.detail === "up-to-date" ||
         managed?.detail === "updates available" ||
         managed?.detail.startsWith("conflict-user-modified"),
     ).toBe(true);
+  });
+
+  it("refused-non-managed detail names the refusal (never mislabeled) and doctor writes nothing", async () => {
+    const { runDoctorCommand } = await import("../../../src/cli/commands/doctor.js");
+    const dir = await mkdtemp(path.join(tmpdir(), "ackit-doctor-refused-"));
+    const chunks: string[] = [];
+    const originalWrite = process.stdout.write;
+    try {
+      // Hand-owned root instructions without any ackit managed block: sync
+      // must refuse (REQ-GOV-008) and doctor must say so truthfully.
+      const agentsPath = path.join(dir, "AGENTS.md");
+      const handOwned = "# Hand-owned repo policy\n\nNever overwrite this file.\n";
+      await writeFile(agentsPath, handOwned, "utf8");
+      process.stdout.write = ((chunk: string) => {
+        chunks.push(String(chunk));
+        return true;
+      }) as typeof process.stdout.write;
+      const code = await runDoctorCommand({
+        root: dir,
+        json: true,
+        quiet: true,
+        ci: true,
+        config: undefined,
+        debug: false,
+      });
+      expect(code).toBe(1); // --ci gate: not in sync
+      const parsed = JSON.parse(chunks.join("")) as {
+        ok: boolean;
+        checks: Array<{ name: string; ok: boolean; detail: string }>;
+      };
+      expect(parsed.ok).toBe(false);
+      const managed = parsed.checks.find((check) => check.name === "managed assets");
+      expect(managed?.ok).toBe(false);
+      expect(managed?.detail).toContain("refused-non-managed");
+      expect(managed?.detail).not.toContain("conflict-user-modified");
+      // Read-only proof: the hand-owned file is byte-identical afterwards.
+      expect(await readFile(agentsPath, "utf8")).toBe(handOwned);
+    } finally {
+      process.stdout.write = originalWrite;
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("doctor --ci mirrors sync --check: fails until synced, passes after", async () => {
+    const { runDoctorCommand } = await import("../../../src/cli/commands/doctor.js");
+    const { runCli } = await import("../../../src/cli/index.js");
+    const dir = await mkdtemp(path.join(tmpdir(), "ackit-doctor-mirror-"));
+    try {
+      const before = await runDoctorCommand({
+        root: dir,
+        json: true,
+        quiet: true,
+        ci: true,
+        config: undefined,
+        debug: false,
+      });
+      expect(before).toBe(1); // thresholdExceeded: managed assets missing/stale
+      expect(await runCli(["node", "ackit", "--root", dir, "sync", "--quiet"])).toBe(0);
+      const after = await runDoctorCommand({
+        root: dir,
+        json: true,
+        quiet: true,
+        ci: true,
+        config: undefined,
+        debug: false,
+      });
+      expect(after).toBe(0);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
 

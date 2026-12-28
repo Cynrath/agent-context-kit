@@ -59,8 +59,11 @@ describe("ackit desktop workspace and permission settings", () => {
   });
 
   afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
-    await rm(fakeAppData, { recursive: true, force: true });
+    // Retry-tolerant cleanup (convention in lifecycle/controller tests):
+    // settings/autostart async work can still flush files after a test
+    // ends, and Windows rm then fails ENOTEMPTY without retries.
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await rm(fakeAppData, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   async function authorizeRoot(name: string): Promise<string> {

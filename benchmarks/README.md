@@ -14,7 +14,7 @@ Measured performance baselines (REQ-PERF-001). Numbers come exclusively from
 | filesPerSec | warm throughput = files / warmScanMs·1000 |
 | packMs | `buildContextPack(format json, budget 200k)` |
 | graphMs | `buildInstructionGraph` |
-| cacheHitRatio | 1 − changedFiles/totalFiles for the incremental pass |
+| incrementalSkipRatio | proxy only: 1 − 1/totalFiles for the single-file incremental pass (no cache hit/miss counters exist; older baselines call this `cacheHitRatio`) |
 
 ## Fixture classes
 
@@ -33,13 +33,24 @@ node benchmarks/run.mjs --classes small,medium
 
 ## Regression thresholds
 
-`thresholds.json` holds advisory multipliers vs the committed baseline.
-CI treats breaches as warnings (timing noise across shared runners); local
-runs may enforce strictly. The mechanism is contract-tested via the small
-class self-comparison.
+`thresholds.json` holds advisory multipliers vs a committed baseline.
+Compare explicitly (no CI job runs this; timing noise makes hard gates
+flaky, so breaches mean "investigate", not "block"):
+
+```bash
+node benchmarks/check-thresholds.mjs \
+  --results benchmarks/results/baseline-<new-date>.json \
+  --baseline benchmarks/results/baseline-<committed-date>.json
+```
+
+Exit 0 = clean, 1 = breach(es) listed, 2 = usage/IO error.
+The headline scan/pack/graph metrics are single-run samples; only the
+workflow-expansion metrics (taskPackMs, checkpoint*, evidenceValidateMs,
+bundleMs, driftMs, policyEvalMs) are median-of-3.
 
 ## Machine context for the committed baseline
 
-See `results/baseline-*.json` header (`machine` block). Baseline recorded on
-the development machine: Windows 11, AMD Ryzen 9, NVMe SSD, Node 24 — treat
-cross-machine comparisons as directional only.
+See the `machine` block inside each `results/baseline-*.json` file (the
+committed baselines were recorded on a Windows 11 / AMD Ryzen 5 6600H /
+Node 24 development machine). New runs also record `commit` (source SHA).
+Treat cross-machine comparisons as directional only.

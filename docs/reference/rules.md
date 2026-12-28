@@ -25,6 +25,19 @@ Instruction-graph analysis adds ACKIT300–314 (conflicts, duplicates, stale
 refs, unreachable globs, hidden unicode, external refs, massive data,
 credential-shaped literals, root escapes).
 
+## Credential detection and exported content
+
+ACKIT003 distinguishes typed declarations, comparisons and structured test
+tallies from literal assignments. Quoted JSON keys and literal initializers
+still count. A status label never grants an exception to a whole line.
+Scan and the export guard both check decoded JSON text, including escaped
+line breaks, keys and values: for files that parse as JSON containers, the
+secret rules (ACKIT001–004) also run over decoded string tokens with raw
+offset mapping, de-duplicated against raw findings, so an assignment hidden
+behind JSON escaping cannot pass scan while failing pack (or vice versa).
+The export guard checks Markdown as text. Scan suppressions do not authorize
+a secret in a pack, handoff or verification bundle.
+
 ## Suppression
 
 Use an exact rule ID and write a reason in a comment on the finding's line or
@@ -57,8 +70,12 @@ distinct `SCAN-SUPPRESSION-*` diagnostics and never silence a finding. Move
 older directives to a supported comment and add a reason if needed, or use a
 scoped policy suppression with reason and expiry.
 
-Precision notes (TASK-0143): ACKIT003 fires on quoted (spaces/escapes
-allowed) and unquoted credential-shaped assignments; unquoted values fire
+Precision notes (TASK-0143; tally quoted-value exemption TASK-0175):
+ACKIT003 fires on quoted (spaces/escapes allowed) and unquoted
+credential-shaped assignments — except structured test tallies, where the
+exact `pass` label plus a `<n>/<m> tests|checks|suites` count shape is
+result output rather than a credential, quoted or unquoted (a tally-shaped
+value under any other field, e.g. `password`, still fires); unquoted values fire
 unless they parse as code (valid member chains, trailing calls/indexes,
 `process.env`/`env`/`config`/`secret-store`/`vault` accessors,
 interpolation, same-name/bare CamelCase refs, exact singletons
@@ -70,8 +87,11 @@ ACKIT004 connection-string detection is unchanged.
 ACKIT005 is advisory-only on 32+ character high-entropy value-positioned
 literals, with or without a trailing `;`, across formats; the same value in
 a credential slot (`password`/`secret`/`api_key`/`token`/`pwd`, quoted JSON
-keys and `*_hash`/`*_KEY` suffixes included) still fires even when
-GUID/SHA/path/markdown-shaped; outside credential slots only structured
+keys and `*_hash`/`*_KEY` suffixes included) bypasses the structured-shape
+exclusions below, but the entropy gate itself (≥16 unique characters, ≥2
+character classes) still applies — a typical GUID has ~14 unique characters
+and stays silent under ACKIT005 even in a credential slot (ACKIT003 still
+reports the literal assignment itself); outside credential slots only structured
 non-credential shapes stay silent (prose joins, exact GUID 8-4-4-4-12/32-hex,
 exact SHA 40/64-hex, `sha256:` label + SHA, markdown link targets, generic
 `src`/`dist`/`assets`/`node_modules`/… file paths, `data`/`expected`/`digest`

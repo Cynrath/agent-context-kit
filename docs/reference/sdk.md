@@ -11,28 +11,28 @@ The programmatic SDK is the single supported import for embedding ACKit in Node.
 |---|---|---|
 | `scanRepository(root, opts?)` | function | Scans a repository, returns `ScanResult` (deterministic findings, diagnostics, filesScanned). Accepts `opts.signal?: AbortSignal`. |
 | `loadAckitConfig(rootPath, opts?)` | function | Loads and validates `ackit.yml`, merges configuration defaults and returns `{ok, config}` or `{ok:false, errors}`. `rootPath` is a directory string. |
-| `buildContextPack(root, opts?)` | function | Builds a budgeted deterministic context pack (`PackResult`). `opts.signal` supported. |
-| `buildInstructionGraph(root, opts?)` | function | Builds the instruction graph (`InstructionGraph`). `opts.signal` supported. |
+| `buildContextPack(root, opts?)` | function | Builds a budgeted deterministic context pack (`PackResult`). `opts.signal` and `opts.userExcludeGlobs` supported. |
+| `buildInstructionGraph(root, opts?)` | function | Builds the instruction graph (`InstructionGraph`). `opts.signal` supported; `scan.exclude` does not filter graph discovery. |
 | `resolveEffectiveStack(graph, provider, forPath?)` | function | Pure function resolving the effective instruction stack for a provider/path. |
-| `analyzeOptimize(root, opts?)` | function | Optimization findings + suggestions (pack/context waste analysis). |
+| `analyzeOptimize(root, opts?)` | function | Optimization findings + suggestions (pack/context waste analysis). `opts.userExcludeGlobs` supported. |
 | `validateSkills(root)` | function | Validates `.agents/skills/*/SKILL.md` set, returns `{skills, issues}`. |
-| `evaluateRulePacks(effectivePacks, context)` | function | Evaluates loaded declarative rules against repository files/configuration (exported since v0.2.0). |
+| `evaluateRulePacks(effectivePacks, context)` | function | Evaluates loaded declarative rules against repository files/configuration. |
 | `loadRulePacks(root, rulePackPaths)` | function | Loads the explicit repository-relative rule-pack paths. |
-| `scoreRepository(inputs, opts?)` | function | Scores collected graph/pack/scan/skills/policy/task inputs (exported since v0.2.0). |
+| `scoreRepository(inputs, opts?)` | function | Scores collected graph/pack/scan/skills/policy/task inputs. |
 | `inspectRepository(rootPath, opts?)` | async function | Takes a **string** repository path (like `loadAckitConfig`). Returns the configured scan, active/suppressed/audit groups and the same Readiness projection as CLI. An unavailable assessment is `null`. |
 | `detectProfiles`, `loadBuiltInProfiles`, `resolveProfile` | functions | Stack/profile detection and resolution. |
 | `ProfileSchema` | constant | Stack-profile zod schema. |
 | `READINESS_ENGINE_VERSION` | constant | Readiness engine version marker. |
 | `AckitError` | class | Typed error `extends Error { code: string; remediation?: string; cause?: unknown }`. Never a raw string. |
 | `AckitErrorCode` | type | Union of stable codes (`CONFIG-*`, `SCAN-*`, `FS-*`, `POLICY-*`, `GRAPH-*`, `PACK-*`, `UNKNOWN`). |
-| `AckitConfig` | type | Merged config (scan + context + policy + readiness (v0.2.0) + profile). |
+| `AckitConfig` | type | Merged config (scan + context + policy + readiness + profile). |
 | `InstructionGraph`, `InstructionNode`, `ProviderId`, `BuildGraphOptions` | types | Instruction model; `BuildGraphOptions` includes `signal?`, `codexGlobalDir?`, `maxTokenEstimatePerFile?`. |
 | `Finding`, `ScanResult`, `ScanDiagnostic`, `ScanRule`, `Severity`, `ScanCategory` | types | Scanner model (SARIF-compatible). |
 | `PackResult`, `PackManifestEntry` | types | Pack model (`ackit.pack.v0`). |
 | `SkillRecord`, `SkillIssue` | types | Skills model. |
 
 
-**Workflow expansion additions (feat/workflow-expansion):**
+**Workflow contracts:**
 
 | Symbol | Kind | Description |
 |---|---|---|
@@ -47,7 +47,7 @@ The programmatic SDK is the single supported import for embedding ACKit in Node.
 | `listRoles`, `loadRole` | functions | Portable role contracts (`ackit.role.v1`). |
 | `WorkflowStore`, `BUILTIN_PROFILES`, `listWorkflowProfiles`, `requiredArtifacts` | class/constants | Workflow engine (`ackit.workflow.v1`); profiles are frozen catalogs. |
 
-**v0.5 read-model additions (TASK-0080…0083, parity surfaces):**
+**Shared status and verification:**
 
 | Symbol | Kind | Description |
 |---|---|---|
@@ -147,7 +147,7 @@ Pattern reused from `buildContextPack` checkpoints (6 checkpoints) and `runScan`
 
 ## Compatibility
 
-Pre-1.0 policy: minor may **add** (not remove) symbols; additive fields have defaults. `ackit.yml` v1 files remain valid under v2 (defaults for `readiness`/`profile`/`rulePacks`).
+Pre-1.0 policy: minor may **add** (not remove) symbols; additive fields have defaults. `ackit.yml` v1 files remain valid under v2 (defaults for `readiness`/`profile`/`rulePacks`). At 1.0 the frozen core in ADR-0044 (CLI commands/exit codes, these SDK exports, MCP tool schemas, `ackit.*` wire versions, config/policy contracts) applies: removals or breaking changes require a new major version or a superseding ADR.
 
 ## MCP / Action / Dashboard / VS Code reuse
 

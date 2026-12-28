@@ -72,6 +72,29 @@ export function extractSection(body: string, heading: string): string | null {
   return next === -1 ? body.slice(start) : body.slice(start, start + next);
 }
 
+/**
+ * Declared affected-area entries from the `## Affected files` section
+ * (TASK-0174): one normalized glob/path per bullet. Real task docs write
+ * repo-style bullets (``- `src/**` — description``); the first whitespace-
+ * delimited token is taken and surrounding backticks stripped, so those
+ * normalize to the bare glob. Bare lines (`- src/a/**`) pass through
+ * unchanged, as do template guidance lines starting with `(` (skipped).
+ * Shared by drift, task-aware pack ranking, and plan-first checks so the
+ * three surfaces cannot drift apart again.
+ */
+export function declaredScopeGlobsFromBody(body: string): string[] {
+  const section = extractSection(body, "Affected files") ?? "";
+  const out: string[] = [];
+  for (const rawLine of section.split("\n")) {
+    const stripped = rawLine.replace(/^[-*]\s*/, "").trim();
+    if (stripped.length === 0 || stripped.startsWith("(")) continue;
+    const first = stripped.split(/\s+/)[0] ?? "";
+    const glob = first.replace(/^`+/, "").replace(/`+$/, "").replace(/[,;]$/, "");
+    if (glob.length > 0) out.push(glob);
+  }
+  return out;
+}
+
 export function newTaskBody(title: string, dependencies: readonly string[]): string {
   return [
     "",

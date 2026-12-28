@@ -62,10 +62,18 @@ describe("connection-independent permission policy ops (TASK-0152)", () => {
   });
 
   afterEach(async () => {
-    await rm(dir, { recursive: true, force: true }).catch(() => {});
-    await rm(wsRoot, { recursive: true, force: true }).catch(() => {});
-    await rm(wsOther, { recursive: true, force: true }).catch(() => {});
-    await rm(fakeAppData, { recursive: true, force: true }).catch(() => {});
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(
+      () => {},
+    );
+    await rm(wsRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(
+      () => {},
+    );
+    await rm(wsOther, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(
+      () => {},
+    );
+    await rm(fakeAppData, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(
+      () => {},
+    );
   });
 
   async function boot() {

@@ -3,6 +3,7 @@ import path from "node:path";
 import type { VerdictRecord } from "../verification/index.js";
 import {
   acceptanceUnchecked,
+  declaredScopeGlobsFromBody,
   extractSection,
   hasRealCompletionNotes,
   newTaskBody,
@@ -228,12 +229,20 @@ export class TaskStore {
       requireVerifier?: boolean | undefined;
       requireEvidence?: boolean | undefined;
     } = {};
+    let evidenceRequirements: import("../evidence/index.js").EvidenceRequirements = {};
     try {
       const { loadAckitConfig } = await import("../config/index.js");
       const configResult = await loadAckitConfig(this.repositoryRoot, {});
-      if (configResult.ok) overrides = workflowOverridesFromConfig(configResult.config);
+      if (configResult.ok) {
+        overrides = workflowOverridesFromConfig(configResult.config);
+        const allowedTypes = configResult.config.evidence?.allowedTypes;
+        if (allowedTypes !== undefined && allowedTypes.length > 0) {
+          evidenceRequirements = { allowedTypes: [...allowedTypes] };
+        }
+      }
     } catch {
       overrides = {};
+      evidenceRequirements = {};
     }
     const effective = resolveProfileRequirements(wf.profile, overrides);
 
@@ -248,7 +257,7 @@ export class TaskStore {
           "MISSING_REQUIRED_ARTIFACT: no evidence registry (run 'ackit evidence sync')",
         );
       } else {
-        for (const problem of validateEvidence(registry).problems) {
+        for (const problem of validateEvidence(registry, evidenceRequirements).problems) {
           blockers.push(`${problem.code}: ${problem.message}`);
         }
       }
@@ -648,12 +657,7 @@ export class TaskStore {
     const all = await this.list(false);
     for (const doc of all) {
       if (doc.meta.planRef === undefined) continue;
-      const globs = extractSection(doc.body, "Affected files");
-      if (globs === null) continue;
-      const declared = globs
-        .split("\n")
-        .map((line) => line.replace(/^[-*]\s*/, "").trim())
-        .filter((line) => line.length > 0 && !line.includes("**"));
+      const declared = declaredScopeGlobsFromBody(doc.body).filter((line) => !line.includes("**"));
       if (declared.length === 0) continue;
       try {
         const { execFileSync } = await import("node:child_process");

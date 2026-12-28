@@ -16,6 +16,14 @@ See [severity playbook](references/severity-playbook.md) for triage order.
 3. Suppress false positives ONLY inline with `# ackit-ignore:ACKITnnn <reason>` on the finding line or the line above (covers that line plus the next line); every applied bypass stays visible as a non-suppressible `ACKIT099` advisory. Policy-level suppressions require `reason` and support `expiresAt`; locked rules (`locked: true`) can never be weakened (`POL-LOCKED-CONFLICT`).
 4. Re-scan (`ackit scan --ci`) and confirm exit 0 or an explicit accepted-risk list. Confirm offline policy with `ackit policy check` / `ackit config check` where thresholds or extends changed.
 
+## Before suppressing a finding
+
+Reproduce the smallest synthetic case. Compare raw input, decoded JSON,
+Markdown and the final packed output with LF and CRLF. Pair each benign
+example with a similar real literal and a mixed line. Separate active,
+suppressed and audit counts. Fix the classifier or serializer at the source.
+Never ignore a word, file type or project just to make a scan green.
+
 ## Notes
 
 - Unknown-extension files are always scanned; do not "fix" by renaming secrets away.

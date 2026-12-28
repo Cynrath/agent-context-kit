@@ -3,7 +3,7 @@ import { z } from "zod";
 import { loadAckitConfig } from "../core/config/load.js";
 import { buildCanonicalContextSections, buildContextPack } from "../core/context/index.js";
 import { EvidenceStore } from "../core/evidence/store.js";
-import { validateEvidence } from "../core/evidence/validate.js";
+import { resolveEvidenceRequirements, validateEvidence } from "../core/evidence/validate.js";
 import { normalizeRelativePath } from "../core/filesystem/paths.js";
 import type { RepositoryRoot } from "../core/filesystem/root.js";
 import { buildInstructionGraph, resolveEffectiveStack } from "../core/instructions/graph.js";
@@ -59,6 +59,7 @@ export async function buildProjectPack(
     maxTokens,
     contextSections,
     limits: config.ok ? config.config.limits : undefined,
+    userExcludeGlobs: config.ok ? config.config.scan.exclude : undefined,
   });
 }
 
@@ -263,7 +264,10 @@ export function registerProjectQueries(registry: Registry, workspace: Workspace)
         }
         const evidence = await new EvidenceStore(root).load(args.taskId);
         if (!evidence) return json({ taskId: args.taskId, status: "no-registry" });
-        const validation = validateEvidence(evidence);
+        const validation = validateEvidence(
+          evidence,
+          await resolveEvidenceRequirements(root.canonicalPath),
+        );
         return json({
           taskId: args.taskId,
           status: validation.ok ? "complete" : "incomplete",

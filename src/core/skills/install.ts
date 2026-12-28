@@ -15,6 +15,8 @@ export interface LockEntry {
   version: string;
   /** sha256 of the builtin SKILL.md content at the last install/sync. */
   checksum: string;
+  /** Per-file ownership proof, absent on legacy locks. */
+  checksums?: Record<string, string>;
   /** Repository-relative paths managed by ACKit. */
   files: string[];
 }
@@ -51,6 +53,7 @@ export interface InstallOptions {
   /** Acknowledge user modifications on OWNED skills (still refuses third-party). */
   force?: boolean | undefined;
   version?: string | undefined;
+  dryRun?: boolean | undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -197,89 +200,80 @@ export async function installSkills(
   options: InstallOptions = {},
 ): Promise<InstallOutcome[]> {
   const { skills } = await discoverBuiltinSkills(options.builtinsDir);
+  await checkSkillPath(root, LOCK_FILE_RELATIVE);
   const lock = await readSkillsLock(root);
   const outcomes: InstallOutcome[] = [];
   let lockDirty = false;
 
   for (const skill of skills) {
-    const targetDir = path.join(root.canonicalPath, ".agents", "skills", skill.name);
-    const skillMd = path.join(targetDir, "SKILL.md");
-    const sourceChecksum = checksumContent(
-      await fsp.readFile(path.join(skill.sourceDir, "SKILL.md")),
-    );
-    const existingContent = await readIfExists(skillMd);
+    const prefix = `.agents/skills/${skill.name}/`;
+    const owned = lock.skills.find((entry) => entry.name === skill.name);
+    const checksums: Record<string, string> = {};
+    const changes: { file: string; source: Buffer; missing: boolean }[] = [];
+    let conflict = false;
+    let collision = false;
+    let missingMain = false;
 
-    if (existingContent === null) {
-      await copyTree(skill.sourceDir, targetDir);
-      lockDirty =
-        upsertLockEntry(lock, {
-          name: skill.name,
-          version: options.version ?? readOwnVersion(),
-          checksum: sourceChecksum,
-          files: skill.files.map((file) => `.agents/skills/${skill.name}/${file}`),
-        }) || lockDirty;
-      outcomes.push({ skill: skill.name, status: "installed", message: "skill created" });
-      continue;
+    // Plan the entire skill before touching any file. A changed reference
+    // must block a simultaneous SKILL.md update too.
+    for (const relative of skill.files) {
+      const file = prefix + relative;
+      const source = await fsp.readFile(path.join(skill.sourceDir, relative));
+      const target = await checkSkillPath(root, file);
+      const current = target === null ? null : checksumContent(await fsp.readFile(target));
+      const canonical = checksumContent(source);
+      checksums[file] = canonical;
+      if (current === canonical) continue;
+      const main = relative === "SKILL.md";
+      if (main && current === null) missingMain = true;
+      if (current !== null) {
+        if (!owned?.files.includes(file)) collision = true;
+        else if (current !== (main ? owned.checksum : owned.checksums?.[file])) conflict = true;
+      }
+      changes.push({ file, source, missing: current === null });
     }
-
-    const targetChecksum = checksumContent(existingContent);
-    const lockedEntry = lock.skills.find((entry) => entry.name === skill.name);
-
-    if (targetChecksum === sourceChecksum) {
-      // Content already canonical: refresh the lock entry in memory. The
-      // upsert itself is material-change-gated (checksum/files/ownership);
-      // a bare version-string change never dirties the lock — the lock file
-      // is repository content and version alone must not rewrite it
-      // (TASK-0072 rule H).
-      lockDirty =
-        upsertLockEntry(lock, {
-          name: skill.name,
-          version: options.version ?? readOwnVersion(),
-          checksum: sourceChecksum,
-          files: skill.files.map((file) => `.agents/skills/${skill.name}/${file}`),
-        }) || lockDirty;
-      outcomes.push({
-        skill: skill.name,
-        status: "up-to-date",
-        message: "already matches builtin",
-      });
-      continue;
-    }
-
-    if (lockedEntry === undefined) {
+    if (collision) {
       outcomes.push({
         skill: skill.name,
         status: "refused-third-party",
-        message:
-          "a non-owned skill with this name exists; ACKit never overwrites third-party skills (rename it or remove it first)",
+        message: "a destination file is not owned by ACKit; refusing to overwrite it",
       });
       continue;
     }
-
-    const userModified = targetChecksum !== lockedEntry.checksum;
-    if (userModified && options.force !== true) {
+    if (conflict && !options.force) {
       outcomes.push({
         skill: skill.name,
         status: "conflict-user-modified",
-        message:
-          "owned skill was modified locally; re-run with --force to discard local edits or keep them",
+        message: "local file differs from its last proven checksum; review before using --force",
       });
       continue;
     }
 
-    await fsp.rm(targetDir, { recursive: true, force: true });
-    await copyTree(skill.sourceDir, targetDir);
-    lockDirty =
-      upsertLockEntry(lock, {
-        name: skill.name,
-        version: options.version ?? readOwnVersion(),
-        checksum: sourceChecksum,
-        files: skill.files.map((file) => `.agents/skills/${skill.name}/${file}`),
-      }) || lockDirty;
+    const checksum = checksums[`${prefix}SKILL.md`];
+    if (!checksum) throw new Error("builtin skill has no readable SKILL.md");
+    if (!options.dryRun) {
+      for (const { file, source, missing } of changes) {
+        const target = path.join(root.canonicalPath, file);
+        await fsp.mkdir(path.dirname(target), { recursive: true });
+        await checkSkillPath(root, file);
+        await fsp.writeFile(target, source, { flag: missing ? "wx" : "w" });
+      }
+      lockDirty =
+        upsertLockEntry(lock, {
+          name: skill.name,
+          version: options.version ?? readOwnVersion(),
+          checksum,
+          checksums,
+          files: Object.keys(checksums),
+        }) || lockDirty;
+    }
+    const status = missingMain ? "installed" : changes.length ? "updated" : "up-to-date";
     outcomes.push({
       skill: skill.name,
-      status: userModified ? "updated" : "updated",
-      message: userModified ? "local edits discarded via --force" : "updated from builtin",
+      status,
+      message: changes.length
+        ? `${changes.length} builtin file(s) differ`
+        : "already matches builtin",
     });
   }
 
@@ -305,7 +299,10 @@ function upsertLockEntry(lock: SkillsLock, entry: LockEntry): boolean {
     const materiallyUnchanged =
       current.checksum === entry.checksum &&
       current.files.length === entry.files.length &&
-      current.files.every((file, i) => file === entry.files[i]);
+      current.files.every(
+        (file, i) =>
+          file === entry.files[i] && current.checksums?.[file] === entry.checksums?.[file],
+      );
     if (materiallyUnchanged) return false;
     lock.skills[index] = entry;
     return true;
@@ -315,17 +312,27 @@ function upsertLockEntry(lock: SkillsLock, entry: LockEntry): boolean {
   return true;
 }
 
-async function copyTree(from: string, to: string): Promise<void> {
-  await fsp.mkdir(to, { recursive: true });
-  await fsp.cp(from, to, { recursive: true, verbatimSymlinks: false });
-}
-
-async function readIfExists(file: string): Promise<string | null> {
-  try {
-    return await fsp.readFile(file, "utf8");
-  } catch {
-    return null;
+/** Refuse links and non-regular targets before reading or writing managed data. */
+async function checkSkillPath(root: RepositoryRoot, file: string): Promise<string | null> {
+  const segments = file.split("/");
+  let target = root.canonicalPath;
+  for (const [index, segment] of segments.entries()) {
+    target = path.join(target, segment);
+    try {
+      const stat = await fsp.lstat(target);
+      const leaf = index === segments.length - 1;
+      if (
+        stat.isSymbolicLink() ||
+        (leaf ? !stat.isFile() || stat.nlink > 1 : !stat.isDirectory())
+      ) {
+        throw new Error("unsafe managed skill destination");
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+      throw error;
+    }
   }
+  return target;
 }
 
 let cachedVersion: string | undefined;

@@ -5,11 +5,13 @@ import { estimateTokens } from "../../shared/tokens.js";
 import { getPackageIdentity } from "../../shared/version.js";
 import type { RepositoryRoot } from "../filesystem/root.js";
 import { collectScanTargets } from "../filesystem/scan-targets.js";
+import { decodedJsonGateLines } from "../scanner/decoded-json.js";
 import {
   ackit001TokenFormats,
   ackit002PrivateKeyBlock,
   ackit003GenericCredentialAssignment,
   ackit004ConnectionString,
+  CREDENTIAL_FIELD_END,
 } from "../scanner/rules/secret-rules.js";
 import type { FindingDraft, ScanRule } from "../scanner/types.js";
 
@@ -40,6 +42,15 @@ export const RANKING_WEIGHTS = {
   taskDeclaredScope: 80,
   /** Task-aware ranking: files referenced by task/intent/plan/evidence docs. */
   taskReference: 70,
+  /**
+   * Completed-task history penalty: archived task records often share the
+   * instruction-scope path weight, so at constrained budgets they crowded
+   * out active instructions/source (measured 86–100% of pack file tokens
+   * on real repos). The penalty drops them below skills/active material;
+   * explicit includes and task references still outrank it, and large
+   * budgets still include history when it fits.
+   */
+  archivedHistoryPenalty: 60,
 } as const;
 
 const ABSOLUTE_PATH_PATTERNS: readonly RegExp[] = [
@@ -81,9 +92,9 @@ export const PACK_SECRET_GATE_RULES: readonly ScanRule[] = [
   ackit004ConnectionString,
 ];
 
-function runSecretGate(content: string): string[] {
+function runSecretGate(content: string, rules = PACK_SECRET_GATE_RULES): string[] {
   const hits: string[] = [];
-  for (const rule of PACK_SECRET_GATE_RULES) {
+  for (const rule of rules) {
     try {
       if (rule.evaluate({ relativePath: "(gate)", content }).some((_draft: FindingDraft) => true)) {
         hits.push(rule.id);
@@ -94,6 +105,19 @@ function runSecretGate(content: string): string[] {
     }
   }
   return hits;
+}
+
+/**
+ * Second gate pass over decoded JSON lines (shared helper in
+ * scanner/decoded-json.ts — same decoding the scanner pipeline uses, so
+ * scan and pack agree on JSON-container content).
+ */
+function runSecretGateWithDecodedJson(content: string): string[] {
+  const hits = runSecretGate(content);
+  if (hits.length > 0) return hits;
+  const decoded = decodedJsonGateLines(content);
+  if (decoded.length === 0) return hits;
+  return runSecretGate(decoded.join("\n"));
 }
 
 export interface PackManifestEntry {
@@ -120,6 +144,7 @@ export interface PackContextSection {
 
 export interface BuildPackOptions {
   maxTokens?: number | undefined;
+  userExcludeGlobs?: readonly string[] | undefined;
   includeGlobs?: readonly string[] | undefined;
   /** Restrict file candidates to exactly this set (git-changed mode). */
   restrictToFiles?: readonly string[] | undefined;
@@ -179,7 +204,8 @@ export interface PackResult {
  *      (extension-agnostic; unknown-extension binaries included in that);
  *   G2 secret detection delegated to the canonical catalog rules — a file
  *      matching any secret rule is excluded with the rule ids in the reason;
- *   G3 content-hash dedupe;
+ *   G3 content-hash dedupe over eligible scored candidates (highest score
+ *      wins each hash; an excluded file never claims a hash);
  *   G4 machine-local absolute paths scrubbed to `<local-path>`.
  * The same secret rules re-verify every EMITTED surface as a final guard.
  * Same repo+config ⇒ byte-identical output (no timestamps in contract).
@@ -212,6 +238,7 @@ export async function buildContextPack(
     // before the token budget ran, so untrusted repo size directly drove
     // operator memory/CPU/time.
     limits: options.limits,
+    userExcludeGlobs: options.userExcludeGlobs,
   });
   // Checkpoint 2: after discovery, before any content work.
   if (signal?.aborted) throw new DOMException(PACK_ABORTED_MESSAGE, "AbortError");
@@ -237,7 +264,6 @@ export async function buildContextPack(
 
   const scored: Scored[] = [];
   const manifestDraft: PackManifestEntry[] = [];
-  const seenHashes = new Map<string, string>();
 
   // ---- Canonical context sections first (REQ-CTX-001), budget-prioritized.
   let usedTokens = 0;
@@ -306,8 +332,9 @@ export async function buildContextPack(
     // Checkpoint 5: after each expensive read.
     if (signal?.aborted) throw new DOMException(PACK_ABORTED_MESSAGE, "AbortError");
 
-    // G2: canonical catalog secret gate (single source of truth with scan).
-    const secretRuleIds = runSecretGate(content);
+    // G2: canonical catalog secret gate (single source of truth with scan),
+    // plus a decoded-JSON pass for candidates that parse as JSON containers.
+    const secretRuleIds = runSecretGateWithDecodedJson(content);
     if (secretRuleIds.length > 0) {
       manifestDraft.push({
         relativePath: target.relativePath,
@@ -320,23 +347,12 @@ export async function buildContextPack(
       continue;
     }
 
-    // G3: dedupe by content hash.
     const hash = createHash("sha256").update(content).digest("hex");
-    const originalOwner = seenHashes.get(hash);
-    if (originalOwner !== undefined) {
-      manifestDraft.push({
-        relativePath: target.relativePath,
-        action: "excluded",
-        reason: `duplicate of ${originalOwner}`,
-        estimatedTokens: 0,
-        sha256: hash,
-        bytes: Buffer.byteLength(content),
-      });
-      continue;
-    }
-    seenHashes.set(hash, target.relativePath);
 
     // Restrictive git-changed mode: candidates limited to the changed set.
+    // This eligibility filter runs BEFORE content-hash dedupe (G3 below) so
+    // an out-of-scope file can never claim a hash and thereby exclude an
+    // eligible file with identical content (TASK-0173).
     if (restrictSet !== null && !restrictSet.has(target.relativePath)) {
       manifestDraft.push({
         relativePath: target.relativePath,
@@ -355,13 +371,17 @@ export async function buildContextPack(
     content = scrubResult.content;
     const scrubbed = scrubResult.scrubbed;
 
+    // The documented `changed` weight applies once per file, however the
+    // changed signal arrives (restrict set and/or task-changed set can
+    // describe the same git working set; see docs/concepts/context-budget.md).
+    const isChanged =
+      (restrictSet?.has(target.relativePath) ?? false) || taskChangedSet.has(target.relativePath);
+
     let score =
       (includeMatch?.(target.relativePath) ? RANKING_WEIGHTS.explicitInclude : 0) +
-      (restrictSet !== null ? RANKING_WEIGHTS.changed : 0) +
-      (changedSetHas(options.restrictToFiles, target.relativePath) ? RANKING_WEIGHTS.changed : 0) +
+      (isChanged ? RANKING_WEIGHTS.changed : 0) +
       (taskDeclaredMatch?.(target.relativePath) === true ? RANKING_WEIGHTS.taskDeclaredScope : 0) +
       (taskReferenceSet.has(target.relativePath) ? RANKING_WEIGHTS.taskReference : 0) +
-      (taskChangedSet.has(target.relativePath) ? RANKING_WEIGHTS.changed : 0) +
       (activeTaskText.length > 0 && activeTaskText.includes(target.relativePath)
         ? RANKING_WEIGHTS.activeTaskRef
         : 0) +
@@ -413,40 +433,63 @@ export async function buildContextPack(
       Math.floor(Buffer.byteLength(content) / 4096) * RANKING_WEIGHTS.sizePenaltyPer4k,
       RANKING_WEIGHTS.sizePenaltyCap,
     );
+    const archivedPenalty = target.relativePath.startsWith("docs/tasks/archive/")
+      ? RANKING_WEIGHTS.archivedHistoryPenalty
+      : 0;
 
     scored.push({
       relativePath: target.relativePath,
       content,
-      score: score - penalty,
+      score: score - penalty - archivedPenalty,
       tokens: estimateTokens(content),
       hash,
       bytes: Buffer.byteLength(content),
+      scrubbed,
     });
-    if (scrubbed > 0) {
-      manifestDraft.push({
-        relativePath: target.relativePath,
-        action: "scrubbed",
-        reason: `${scrubbed} machine-local absolute path(s) scrubbed`,
-        estimatedTokens: estimateTokens(content),
-        sha256: hash,
-        bytes: Buffer.byteLength(content),
-      });
-    }
   }
 
   scored.sort((a, b) => b.score - a.score || (a.relativePath < b.relativePath ? -1 : 1));
   // Checkpoint 6: after ranking, before budget selection and rendering.
   if (signal?.aborted) throw new DOMException(PACK_ABORTED_MESSAGE, "AbortError");
 
-  const included: Scored[] = [];
+  // G3: content-hash dedupe over ELIGIBLE scored candidates only. The sort
+  // above makes the winner deterministic: highest score wins each hash,
+  // ties break by ascending path. Losers get one manifest entry each and
+  // never consume budget (TASK-0173).
+  const deduped: Scored[] = [];
+  const winnerByHash = new Map<string, string>();
   for (const candidate of scored) {
+    const winner = winnerByHash.get(candidate.hash);
+    if (winner !== undefined) {
+      manifestDraft.push({
+        relativePath: candidate.relativePath,
+        action: "excluded",
+        reason: `duplicate of ${winner}`,
+        estimatedTokens: 0,
+        sha256: candidate.hash,
+        bytes: candidate.bytes,
+      });
+      continue;
+    }
+    winnerByHash.set(candidate.hash, candidate.relativePath);
+    deduped.push(candidate);
+  }
+
+  const included: Scored[] = [];
+  for (const candidate of deduped) {
     if (usedTokens + candidate.tokens <= maxTokens) {
       included.push(candidate);
       usedTokens += candidate.tokens;
+      // One manifest entry per candidate: a scrubbed file is included in
+      // scrubbed form, so its single entry carries the scrubbed action and
+      // reason instead of a second contradictory included/excluded entry.
       manifestDraft.push({
         relativePath: candidate.relativePath,
-        action: "included",
-        reason: `score ${candidate.score}`,
+        action: candidate.scrubbed > 0 ? "scrubbed" : "included",
+        reason:
+          candidate.scrubbed > 0
+            ? `${candidate.scrubbed} machine-local absolute path(s) scrubbed; score ${candidate.score}`
+            : `score ${candidate.score}`,
         estimatedTokens: candidate.tokens,
         sha256: candidate.hash,
         bytes: candidate.bytes,
@@ -455,7 +498,13 @@ export async function buildContextPack(
       manifestDraft.push({
         relativePath: candidate.relativePath,
         action: "excluded",
-        reason: `budget exhausted (needs ${candidate.tokens}, remaining ${maxTokens - usedTokens})`,
+        // Preserve the scrubbing fact on the single entry even when the
+        // file is not emitted (nothing leaks either way): consumers can
+        // still tell the candidate contained machine-local paths.
+        reason:
+          candidate.scrubbed > 0
+            ? `budget exhausted (needs ${candidate.tokens}, remaining ${maxTokens - usedTokens}); ${candidate.scrubbed} machine-local absolute path(s) scrubbed`
+            : `budget exhausted (needs ${candidate.tokens}, remaining ${maxTokens - usedTokens})`,
         estimatedTokens: candidate.tokens,
         sha256: candidate.hash,
         bytes: candidate.bytes,
@@ -491,7 +540,7 @@ export async function buildContextPack(
 
   // Final defense-in-depth: the same catalog rules verify EMITTED surfaces.
   assertNoSecretShapes(markdown);
-  assertNoSecretShapes(json);
+  assertNoJsonSecretShapes(json);
 
   return {
     format: options.format ?? "markdown",
@@ -511,14 +560,7 @@ interface Scored {
   tokens: number;
   hash: string;
   bytes: number;
-}
-
-function changedSetHas(
-  restrictToFiles: readonly string[] | undefined,
-  relativePath: string,
-): boolean {
-  if (restrictToFiles === undefined) return false;
-  return restrictToFiles.includes(relativePath);
+  scrubbed: number;
 }
 
 function isInstructionScope(relativePath: string): boolean {
@@ -648,6 +690,54 @@ export function assertNoSecretShapes(emitted: string): void {
   const hits = runSecretGate(emitted);
   if (hits.length > 0) {
     throw new Error(`internal error: secret-shaped value reached pack output (${hits.join(", ")})`);
+  }
+}
+
+/**
+ * Scan the exact string tokens of the emitted JSON, including keys and
+ * duplicate fields on import. Do not treat JSON escapes as source syntax.
+ * Preserve key/value adjacency for credential fields and keep raw text
+ * checks for the other catalog rules. Invalid JSON fails closed.
+ */
+export function assertNoJsonSecretShapes(json: string): void {
+  try {
+    JSON.parse(json);
+  } catch {
+    throw new Error("invalid JSON at pack safety gate");
+  }
+  const lines: string[] = [];
+  let key: string | undefined;
+  const field = /\s*:\s*(?=["\d-])/y;
+  for (const token of json.matchAll(/"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g)) {
+    const raw = token[0];
+    const value: string = raw.startsWith('"') ? JSON.parse(raw) : raw;
+    lines.push(value);
+    if (key !== undefined) {
+      lines.push(`${key}: ${raw.startsWith('"') ? JSON.stringify(value) : raw}`);
+      key = undefined;
+    }
+    const after = token.index + raw.length;
+    field.lastIndex = after;
+    if (field.test(json) && CREDENTIAL_FIELD_END.test(value)) {
+      key = value;
+    }
+  }
+  // Second decoding level: a decoded string value that is itself a JSON
+  // container (e.g. a .json candidate embedded as pack file content) gets
+  // its string keys/values re-checked, so escape-obfuscated assignments
+  // cannot hide behind one encoding level.
+  const decodedExtra: string[] = [];
+  for (const line of lines) decodedExtra.push(...decodedJsonGateLines(line));
+  if (decodedExtra.length > 0) lines.push(...decodedExtra);
+  assertNoSecretShapes(lines.join("\n"));
+  const otherHits = runSecretGate(
+    json,
+    PACK_SECRET_GATE_RULES.filter((rule) => rule !== ackit003GenericCredentialAssignment),
+  );
+  if (otherHits.length > 0) {
+    throw new Error(
+      `internal error: secret-shaped value reached pack output (${otherHits.join(", ")})`,
+    );
   }
 }
 

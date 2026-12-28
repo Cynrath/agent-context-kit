@@ -39,7 +39,7 @@ describe("ackit desktop broker (private IPC, fail-closed)", () => {
 
   afterEach(async () => {
     for (const h of handles) await closeBroker(h).catch(() => {});
-    await rm(dir, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   async function open() {
@@ -126,6 +126,61 @@ describe("ackit desktop broker (private IPC, fail-closed)", () => {
     ).rejects.toThrow();
   });
 
+  // TASK-0175: cancel must atomically win against a decision whose
+  // read-before-write interleave lands after the sweep. Simulated
+  // deterministically: cancel completes, then the decision's exclusive
+  // write lands (exactly what decide()'s wx write does when its read
+  // preceded the sweep). The consumer must still resolve "deny".
+  it("a decision landing after cancel completes cannot grant (fail-closed)", async () => {
+    const h = await open();
+    const { id, result } = await requestApproval(h, {
+      action: "READ FILE",
+      target: "fixture",
+      choices: ["deny", "once"],
+      expires: t + 60000,
+    });
+    const stored = await readRequest(h, id);
+    expect(await cancel(h, id)).toBe(true);
+    // The racing decide() write: exclusive-create, as decide() does.
+    await expect(
+      writeFile(
+        path.join(dir, `dec-${id}.json`),
+        JSON.stringify({ nonce: stored?.nonce, choice: "once" }),
+        {
+          flag: "wx",
+          mode: 0o600,
+        },
+      ),
+    ).rejects.toMatchObject({ code: "EEXIST" });
+    await expect(result).resolves.toBe("deny");
+  });
+
+  it("concurrent decide/cancel never grants after cancel claimed the request", async () => {
+    const h = await open();
+    for (let i = 0; i < 120; i++) {
+      const { id, result } = await requestApproval(h, {
+        action: "READ FILE",
+        target: "fixture",
+        choices: ["deny", "once"],
+        expires: t + 60000,
+      });
+      const stored = await readRequest(h, id);
+      const decideP = (async () => {
+        await new Promise((r) => setTimeout(r, i % 3));
+        return decide(h, id, stored?.nonce ?? "", "once").catch(() => null);
+      })();
+      const canceled = await cancel(h, id);
+      const decided = await decideP;
+      const resolved = await result;
+      // Security invariant: a cancel that claimed the request (tombstone
+      // won) must never coexist with a grant. The converse is not asserted:
+      // cancel-after-decide may sweep before the consumer poll, resolving
+      // deny despite a granted decide() — fail-closed, pre-existing.
+      expect(canceled && resolved === "once").toBe(false);
+      if (resolved === "once") expect(decided).toBe("once");
+    }
+  });
+
   it("refuses a second live owner and recovers a stale lock", async () => {
     const h = await open();
     await expect(openBroker({ dir, now })).rejects.toThrow(/owned by a live broker/);
@@ -204,7 +259,7 @@ describe("ackit desktop broker (private IPC, fail-closed)", () => {
       await expect(decide(peer, id, stored?.nonce ?? "", "once")).rejects.toThrow(BrokerError);
       expect(await pending(peer)).toHaveLength(0);
     } finally {
-      await rm(dirB, { recursive: true, force: true });
+      await rm(dirB, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
     // The owning broker still holds the undecided request exactly once.
     expect(await pending(h)).toHaveLength(1);

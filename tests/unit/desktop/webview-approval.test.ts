@@ -159,7 +159,7 @@ describe("webview approval view model (local HTML only, broker decides)", () => 
     } finally {
       if (saved === undefined) delete process.env["WEBVIEW2_USER_DATA_FOLDER"];
       else process.env["WEBVIEW2_USER_DATA_FOLDER"] = saved;
-      await rm(root, { recursive: true, force: true });
+      await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -395,7 +395,7 @@ describe("webview IPC resolution through the real broker", () => {
   afterEach(async () => {
     const { closeBroker } = await import("../../../packages/desktop/src/broker.js");
     for (const h of handles) await closeBroker(h).catch(() => {});
-    await rm(dir, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it("resolves an exact id+choice once; forged and replayed messages fail closed", async () => {

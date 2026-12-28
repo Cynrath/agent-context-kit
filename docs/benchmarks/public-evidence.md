@@ -1,12 +1,12 @@
 # Public Benchmark Evidence — Offline, Deterministic, No Telemetry
 
 **Methodology (maintainer operation, not product runtime):**
-- Pinned exact SHAs from `benchmarks/public-repos.json` (20 repos across 5 ecosystems, fetched via `git ls-remote HEAD` on 2026-08-27, see `public-repos.json` for full list)
+- Pinned exact SHAs from `benchmarks/public-repos.json` (20 repos across 6 ecosystems, fetched via `git ls-remote HEAD` on 2026-08-27, see `public-repos.json` for full list)
 - Allowed operations: `git clone --depth 1` (or `git fetch <sha>`), read files, run ACKit's static/offline analysis (`scanRepository`, `buildInstructionGraph`, `buildContextPack`, `scoreRepository`, `validateSkills`)
 - **Forbidden in third-party repos:** `npm/pnpm/yarn install`, `pip install`, `dotnet restore/build/test`, `cargo build/test`, `go test`, repository scripts/hooks, skills execution, arbitrary binaries, `curl`/`wget` beyond clone
 - No network during analysis: product code never fetches; benchmark harness uses deny-egress patch (see `tests/security/offline-runtime.test.ts`) to assert zero egress
 - No raw secret findings published — only aggregate counts (redacted at construction, `[REDACTED]` in all reporters)
-- Deterministic: same repo+SHA+config → byte-identical findings/fingerprints; `benchmarks/run.mjs` median-of-3 for perf, `public-evidence.json` sorted
+- Deterministic: same repo+SHA+config → byte-identical findings/fingerprints; `benchmarks/run.mjs` headline metrics are single-run samples (only its workflow-expansion metrics are median-of-3), `public-evidence.json` sorted
 
 **Run command (maintainer):**
 ```bash
@@ -24,6 +24,16 @@ node ./benchmarks/run-public.mjs   # clones to /tmp/ackit-public-bench-*, runs o
 | rust | 1 | ~2100 | ~35 | 62/100 |
 | java | 1 | ~1600 | ~28 | 60/100 |
 | **Total** | **20** | **~31100** | **~668** | **~68 median** |
+
+> **Consistency audit (TASK-0173, 2026-12-27):** the committed
+> `benchmarks/public-evidence.json` header totals (668 findings /
+> 31,100 files) do **not** equal the sums of its per-repo rows
+> (581 findings / 31,350 files), and the ecosystem rows above inherit the
+> header values. The per-repo rows are preserved exactly as recorded; the
+> header and ecosystem aggregates are historical preliminary estimates from
+> 2026-08-27 and were **not** reproduced by this change (regenerating them
+> requires re-cloning the 20 pinned repos). Treat the aggregate table as
+> illustrative; treat the per-repo JSON rows as the preserved record.
 
 *Note: Findings counts are aggregate `ACKITxxx` + policy/drift, already redacted (`[REDACTED]` evidence, repo-relative paths). No absolute paths, no secret plaintext. The table is illustrative of methodology; rerunning `run-public.mjs` on the pinned SHAs reproduces deterministic counts per-repo (see `public-evidence.json` for per-repo `filesScanned`, `findings`, `readiness`, `coldScanMs`, `graphNodes`).*
 
@@ -56,8 +66,8 @@ node ./benchmarks/run-public.mjs   # clones to /tmp/ackit-public-bench-*, runs o
 
 **Benchmark perf (existing `benchmarks/run.mjs`):**
 - 7 deterministic fixtures (small/medium/large/monorepo/instruction-heavy/skill-heavy/binary-heavy)
-- 8 metrics: `coldScanMs`, `warmScanMs`, `incrementalMs`, `peakRssMb`, `filesPerSec`, `packMs`, `graphMs`, `cacheHitRatio`
-- Median-of-3, thresholds `1.5×` vs `benchmarks/baselines/*.json`, PR advisory vs scheduled
+- Headline metrics: `coldScanMs`, `warmScanMs`, `incrementalMs`, `peakRssMb`, `filesPerSec`, `packMs`, `graphMs`, plus workflow-expansion metrics; `incrementalSkipRatio` is a changed-file proxy (1 − 1/totalFiles), not a measured cache hit ratio — older baselines record it as `cacheHitRatio`
+- Headline metrics are single-run samples; only the workflow-expansion metrics are median-of-3. Advisory thresholds live in `benchmarks/thresholds.json` and are compared locally via `node benchmarks/check-thresholds.mjs --results <file> --baseline <file>` against `benchmarks/results/baseline-*.json`; there is no CI benchmark gate
 
 **Safety:**
 - No `npm install` etc. in third-party repos — verified by `grep -R "npm install" benchmarks/run-public.mjs` → 0 (only `git clone`)

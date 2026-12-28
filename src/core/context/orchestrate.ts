@@ -5,6 +5,7 @@ import { buildInstructionGraph } from "../instructions/index.js";
 import { policyDigest, resolvePolicy } from "../policy/index.js";
 import { validateSkills } from "../skills/index.js";
 import { TaskStore } from "../tasks/store.js";
+import { declaredScopeGlobsFromBody } from "../tasks/types.js";
 import type { PackContextSection } from "./pack.js";
 
 /**
@@ -126,12 +127,7 @@ export async function buildTaskPackContext(
     };
   }
 
-  const { extractSection } = await import("../tasks/types.js");
-  const affected = extractSection(found.doc.body, "Affected files") ?? "";
-  const declaredScopeGlobs = affected
-    .split("\n")
-    .map((line) => line.replace(/^[-*]\s*/, "").trim())
-    .filter((line) => line.length > 0 && !line.startsWith("("));
+  const declaredScopeGlobs = declaredScopeGlobsFromBody(found.doc.body);
 
   const referencePaths: string[] = [found.doc.relativePath];
   const metaExtra = found.doc.meta as {

@@ -179,8 +179,12 @@ for (const className of classesArg) {
     bundleMs: round(bundleMs),
     driftMs: round(driftMs),
     policyEvalMs: round(policyEvalMs),
-    // Derived honest metric: fraction of files skipped by the incremental set.
-    cacheHitRatio: round(1 - 1 / Math.max(1, totalFiles)),
+    // Proxy, NOT a measured cache hit ratio (TASK-0173): the scan cache
+    // exposes no hit/miss counters, so this is the fraction of fixture files
+    // skipped by the single-file incremental pass above (1 - 1/totalFiles).
+    // Historical baselines recorded this under the former name
+    // `cacheHitRatio`; the values are comparable, the old name was not true.
+    incrementalSkipRatio: round(1 - 1 / Math.max(1, totalFiles)),
   };
   console.log(`${className}: ${JSON.stringify(results[className])}`);
   rmSync(path.join(outDir, ".fixtures", className), { recursive: true, force: true });
@@ -201,6 +205,14 @@ writeFileSync(
         model: os.cpus()[0]?.model ?? "?",
         node: process.version,
       },
+      // Source identity for reproducibility (older baselines lack this field).
+      commit: (() => {
+        try {
+          return execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+        } catch {
+          return "unknown";
+        }
+      })(),
       results,
     },
     null,
@@ -209,22 +221,9 @@ writeFileSync(
 );
 console.log(`written ${path.relative(repoRoot, outFile)}`);
 
-// Threshold check (advisory): compare against the committed baseline when present.
-try {
-  const baseline = JSON.parse(
-    execFileSync(
-      process.execPath,
-      [
-        "-e",
-        `console.log(JSON.stringify(require(${JSON.stringify(path.join(here, "thresholds.json"))})))`,
-      ],
-      { encoding: "utf8" },
-    ),
-  );
-  void baseline;
-} catch {
-  /* thresholds optional */
-}
+// Threshold comparison is a separate advisory step (TASK-0173):
+//   node benchmarks/check-thresholds.mjs --results <file> --baseline <file>
+// This harness only measures and records; it never gates.
 
 function round(value) {
   return Math.round(value * 100) / 100;

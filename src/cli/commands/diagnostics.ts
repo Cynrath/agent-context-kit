@@ -77,16 +77,36 @@ export async function runDiagnosticsCommand(options: {
     }
   } catch {}
 
-  let cacheStats: Record<string, unknown> = { hitRatio: 0, size: 0 };
+  // The scan cache does not expose hit/miss counters today, so hitRatio is
+  // reported honestly as null (TASK-0173) instead of a fabricated 0.
+  // `size` counts cache files recursively under .ackit/cache.
+  let cacheStats: Record<string, unknown> = {
+    hitRatio: null,
+    hitRatioNote: "not instrumented: scan cache exposes no hit/miss counters",
+    size: 0,
+  };
   try {
     if (rootResolution.ok) {
       const cacheDir = path.join(rootResolution.root.canonicalPath, ".ackit", "cache");
-      try {
-        const entries = await fsp.readdir(cacheDir);
-        cacheStats = { size: entries.length, hitRatio: 0 };
-      } catch {
-        cacheStats = { size: 0, hitRatio: 0 };
-      }
+      let size = 0;
+      const visit = async (dir: string): Promise<void> => {
+        let entries: import("node:fs").Dirent[];
+        try {
+          entries = await fsp.readdir(dir, { withFileTypes: true });
+        } catch {
+          return;
+        }
+        for (const entry of entries) {
+          if (entry.isDirectory()) await visit(path.join(dir, entry.name));
+          else if (entry.isFile()) size += 1;
+        }
+      };
+      await visit(cacheDir);
+      cacheStats = {
+        hitRatio: null,
+        hitRatioNote: "not instrumented: scan cache exposes no hit/miss counters",
+        size,
+      };
     }
   } catch {}
 

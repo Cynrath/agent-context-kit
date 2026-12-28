@@ -53,15 +53,234 @@ describe("CI workflow hardening", () => {
   });
 
   it("covers the required matrix and hardening jobs", () => {
-    for (const os of ["ubuntu-latest", "windows-latest", "macos-latest"]) {
-      expect(raw.includes(`os: [ubuntu-latest, windows-latest, macos-latest]`)).toBe(true);
-      void os;
+    type MatrixJob = {
+      name?: string;
+      "runs-on"?: string;
+      needs?: string[];
+      strategy?: {
+        "fail-fast"?: boolean;
+        matrix?: {
+          os?: string[];
+          node?: string[];
+          event?: string[];
+          exclude?: Record<string, string>[];
+        };
+      };
+      steps: {
+        name?: string;
+        uses?: string;
+        if?: string;
+        shell?: string;
+        env?: Record<string, string>;
+        with?: Record<string, string>;
+        run?: string;
+      }[];
+    };
+    const doc = parse(raw) as { jobs: Record<string, MatrixJob> };
+    const verify = doc.jobs["verify"];
+    const packageSmoke = doc.jobs["package-smoke"];
+    expect(verify, "verify job missing from ci.yml").toBeDefined();
+    expect(packageSmoke, "package-smoke job missing from ci.yml").toBeDefined();
+
+    // Expand the parsed matrix axes for one concrete event, then apply
+    // the parsed excludes exactly as GitHub would. The event axis holds
+    // the `${{ github.event_name }}` expression, so it is bound to the
+    // event under test instead of taken as a literal value.
+    const expand = (job: MatrixJob, eventName: string): Record<string, string>[] => {
+      const matrix = job.strategy?.matrix ?? {};
+      const axes = Object.entries(matrix).filter(
+        (entry): entry is [string, string[]] => entry[0] !== "exclude" && Array.isArray(entry[1]),
+      );
+      let combos: Record<string, string>[] = [{}];
+      for (const [axis, values] of axes) {
+        combos = combos.flatMap((combo) =>
+          values.map((value) =>
+            axis === "event" ? { ...combo, [axis]: eventName } : { ...combo, [axis]: value },
+          ),
+        );
+      }
+      const excludes = matrix.exclude ?? [];
+      return combos.filter(
+        (combo) =>
+          !excludes.some((excluded) =>
+            Object.entries(excluded).every(([key, value]) => combo[key] === value),
+          ),
+      );
+    };
+
+    // Rendered check name: the templates asserted below map the real
+    // `macos-15-intel` runner onto the historical `macos-latest` name.
+    const renderVerifyName = (combo: Record<string, string>): string =>
+      `verify ${combo["os"] === "macos-15-intel" ? "macos-latest" : combo["os"]} / node-${combo["node"]}`;
+    const renderPackageSmokeName = (combo: Record<string, string>): string =>
+      `package-smoke ${combo["os"] === "macos-15-intel" ? "macos-latest" : combo["os"]}`;
+
+    for (const [label, job] of [
+      ["verify", verify],
+      ["package-smoke", packageSmoke],
+    ] as const) {
+      expect(job?.strategy?.matrix?.os, `${label} os axis`).toEqual([
+        "ubuntu-latest",
+        "windows-latest",
+        "macos-15-intel",
+        "macos-15",
+      ]);
+      expect(job?.strategy?.matrix?.event, `${label} event axis`).toEqual([
+        "$" + "{{ github.event_name }}",
+      ]);
+      expect(job?.strategy?.matrix?.exclude, `${label} exclude`).toEqual([
+        { os: "macos-15", event: "pull_request" },
+      ]);
+      expect(job?.["runs-on"], `${label} runs-on`).toBe("$" + "{{ matrix.os }}");
+      expect(job?.strategy?.["fail-fast"], `${label} fail-fast`).toBe(false);
+      expect(job?.needs, `${label} needs`).toEqual(["scope"]);
     }
-    expect(raw).toContain('node: ["22", "24"]');
-    expect(raw).toContain("self-scan");
-    expect(raw).toContain("package-smoke");
-    expect(raw).toContain("scan --ci");
-    expect(raw).toContain("smoke:package");
+
+    expect(verify?.strategy?.matrix?.node, "verify node axis").toEqual(["22", "24"]);
+    expect(packageSmoke?.strategy?.matrix?.node, "package-smoke has no node axis").toBeUndefined();
+    expect(verify?.name).toBe(
+      "verify " +
+        "$" +
+        "{{ matrix.os == 'macos-15-intel' && 'macos-latest' || matrix.os }} / node-" +
+        "$" +
+        "{{ matrix.node }}",
+    );
+    expect(packageSmoke?.name).toBe(
+      "package-smoke " + "$" + "{{ matrix.os == 'macos-15-intel' && 'macos-latest' || matrix.os }}",
+    );
+
+    const verifyPr = expand(verify as MatrixJob, "pull_request");
+    const verifyPush = expand(verify as MatrixJob, "push");
+    const smokePr = expand(packageSmoke as MatrixJob, "pull_request");
+    const smokePush = expand(packageSmoke as MatrixJob, "push");
+
+    expect(verifyPr).toHaveLength(6);
+    expect(verifyPush).toHaveLength(8);
+    expect(smokePr).toHaveLength(3);
+    expect(smokePush).toHaveLength(4);
+
+    const pairs = (combos: Record<string, string>[]): string[] =>
+      combos.map((combo) => `${combo["os"]}/${combo["node"] ?? "22"}`).sort();
+    expect(pairs(verifyPr)).toEqual([
+      "macos-15-intel/22",
+      "macos-15-intel/24",
+      "ubuntu-latest/22",
+      "ubuntu-latest/24",
+      "windows-latest/22",
+      "windows-latest/24",
+    ]);
+    expect(pairs(verifyPush)).toEqual([
+      "macos-15-intel/22",
+      "macos-15-intel/24",
+      "macos-15/22",
+      "macos-15/24",
+      "ubuntu-latest/22",
+      "ubuntu-latest/24",
+      "windows-latest/22",
+      "windows-latest/24",
+    ]);
+    expect(smokePr.map((combo) => combo["os"] ?? "").sort()).toEqual([
+      "macos-15-intel",
+      "ubuntu-latest",
+      "windows-latest",
+    ]);
+    expect(smokePush.map((combo) => combo["os"] ?? "").sort()).toEqual([
+      "macos-15",
+      "macos-15-intel",
+      "ubuntu-latest",
+      "windows-latest",
+    ]);
+
+    // ARM64 (`macos-15`) only ever appears on push; Intel appears in both.
+    for (const combo of [...verifyPr, ...smokePr]) {
+      expect(combo["os"], "no ARM64 job may run on pull_request").not.toBe("macos-15");
+      expect(combo["event"]).toBe("pull_request");
+    }
+    for (const combo of [...verifyPush, ...smokePush]) {
+      expect(combo["event"]).toBe("push");
+    }
+
+    const verifyPrNames = verifyPr.map(renderVerifyName);
+    const verifyPushNames = verifyPush.map(renderVerifyName);
+    const smokePrNames = smokePr.map(renderPackageSmokeName);
+    const smokePushNames = smokePush.map(renderPackageSmokeName);
+    expect([...verifyPrNames].sort()).toEqual([
+      "verify macos-latest / node-22",
+      "verify macos-latest / node-24",
+      "verify ubuntu-latest / node-22",
+      "verify ubuntu-latest / node-24",
+      "verify windows-latest / node-22",
+      "verify windows-latest / node-24",
+    ]);
+    expect([...verifyPushNames].sort()).toEqual([
+      "verify macos-15 / node-22",
+      "verify macos-15 / node-24",
+      "verify macos-latest / node-22",
+      "verify macos-latest / node-24",
+      "verify ubuntu-latest / node-22",
+      "verify ubuntu-latest / node-24",
+      "verify windows-latest / node-22",
+      "verify windows-latest / node-24",
+    ]);
+    expect([...smokePrNames].sort()).toEqual([
+      "package-smoke macos-latest",
+      "package-smoke ubuntu-latest",
+      "package-smoke windows-latest",
+    ]);
+    expect([...smokePushNames].sort()).toEqual([
+      "package-smoke macos-15",
+      "package-smoke macos-latest",
+      "package-smoke ubuntu-latest",
+      "package-smoke windows-latest",
+    ]);
+    for (const names of [verifyPrNames, verifyPushNames, smokePrNames, smokePushNames]) {
+      expect(new Set(names).size, "check names must be unique").toBe(names.length);
+    }
+
+    // Both jobs prove the real runner/arch after setup-node, macOS only.
+    for (const [label, job] of [
+      ["verify", verify],
+      ["package-smoke", packageSmoke],
+    ] as const) {
+      const steps = job?.steps ?? [];
+      const setupNodeIndex = steps.findIndex((step) => step.uses?.includes("setup-node"));
+      const archIndex = steps.findIndex((step) => step.name === "Verify native macOS architecture");
+      expect(setupNodeIndex, `${label} setup-node step`).toBeGreaterThan(-1);
+      expect(archIndex, `${label} arch step after setup-node`).toBeGreaterThan(setupNodeIndex);
+      const archStep = steps[archIndex];
+      expect(archStep?.if, `${label} arch step condition`).toBe("runner.os == 'macOS'");
+      expect(archStep?.shell, `${label} arch step shell`).toBe("bash");
+      expect(archStep?.env?.["TARGET_OS"], `${label} arch step env`).toBe("$" + "{{ matrix.os }}");
+      const archRun = archStep?.run ?? "";
+      for (const marker of [
+        "set -euo pipefail",
+        "$RUNNER_ARCH",
+        "uname -m",
+        "process.arch",
+        "sw_vers -productVersion",
+        "GITHUB_STEP_SUMMARY",
+        "macos-15-intel) expected='X64/x86_64/x64'",
+        "macos-15) expected='ARM64/arm64/arm64'",
+        "*) exit 1",
+        'test "$actual" = "$expected"',
+      ])
+        expect(archRun, `${label} arch step`).toContain(marker);
+    }
+
+    // Full Node 22/24 tests and the Node 22 tarball smoke stay intact.
+    const verifyRuns = (verify?.steps ?? []).map((step) => step.run ?? "").join("\n");
+    expect(verifyRuns).toContain("pnpm test");
+    const smokeSetupNode = (packageSmoke?.steps ?? []).find((step) =>
+      step.uses?.includes("setup-node"),
+    );
+    expect(smokeSetupNode?.with?.["node-version"]).toBe("22");
+    const smokeRuns = (packageSmoke?.steps ?? []).map((step) => step.run ?? "").join("\n");
+    expect(smokeRuns).toContain("smoke:package");
+
+    const selfScan = doc.jobs["self-scan"];
+    expect(selfScan, "self-scan job missing").toBeDefined();
+    const selfScanRuns = (selfScan?.steps ?? []).map((step) => step.run ?? "").join("\n");
+    expect(selfScanRuns).toContain("scan --ci");
   });
 
   it("enforces schema/CLI/version gates and real extension failures", () => {
@@ -308,7 +527,9 @@ sleep() { :; }
     const result = spawnSync(bash, ["--noprofile", "--norc", "-c", `${stubs}\n${step.run}`], {
       encoding: "utf8",
       windowsHide: true,
-      timeout: 10_000,
+      // Stubbed shell only (sleeps replaced); 10s was tight on loaded
+      // macOS runners (ETIMEDOUT flake in CI). Assertions unchanged.
+      timeout: 30_000,
       env: {
         ...process.env,
         RELEASE_VERSION: "0.0.1",

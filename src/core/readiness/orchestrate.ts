@@ -43,7 +43,12 @@ export async function assessRepositoryReadiness(
 
   const [graph, pack, skills, tasks] = await Promise.all([
     options.graph ?? buildInstructionGraph(root, { signal }),
-    buildContextPack(root, { maxTokens: config.context.maxTokens, signal, limits: config.limits }),
+    buildContextPack(root, {
+      maxTokens: config.context.maxTokens,
+      signal,
+      limits: config.limits,
+      userExcludeGlobs: config.scan.exclude,
+    }),
     validateSkills(root),
     readTaskHealth(root),
   ]);

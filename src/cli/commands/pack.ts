@@ -126,6 +126,7 @@ export async function runPackCommand(
     taskContext,
     manifest: options.manifest ?? "full",
     limits: configResult.config.limits,
+    userExcludeGlobs: configResult.config.scan.exclude,
   });
 
   if (options.json || options.format === "json") {

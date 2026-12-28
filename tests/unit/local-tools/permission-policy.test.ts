@@ -52,8 +52,8 @@ describe("connection-independent permission policy (TASK-0152)", () => {
   });
 
   afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
-    await rm(fakeAppData, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await rm(fakeAppData, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   function envFor(
@@ -401,7 +401,7 @@ describe("connection-independent permission policy (TASK-0152)", () => {
       expect(loud).toHaveBeenCalledTimes(1);
       loud.mockRestore();
     } finally {
-      await rm(rootB, { recursive: true, force: true });
+      await rm(rootB, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -499,7 +499,7 @@ describe("connection-independent permission policy (TASK-0152)", () => {
       const policyPath = path.join(outside, "permission-policy.json");
       await expect(core.writeText(policyPath, "{}", null)).rejects.toThrow();
     } finally {
-      await rm(outside, { recursive: true, force: true });
+      await rm(outside, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 });

@@ -5,6 +5,7 @@ import {
   EvidenceStore,
   EvidenceStoreError,
   type EvidenceType,
+  resolveEvidenceRequirements,
   validateEvidence,
 } from "../../core/evidence/index.js";
 import { syncRegistry } from "../../core/evidence/sync.js";
@@ -122,10 +123,17 @@ export async function runEvidenceCommand(
           );
           return EXIT_CODES.usage;
         }
-        const registry = await store.verify(taskId, criterion, {
-          type: type as EvidenceType,
-          ref,
-        });
+        const requirements = await resolveEvidenceRequirements(rootPath);
+        const registry = await store.verify(
+          taskId,
+          criterion,
+          {
+            type: type as EvidenceType,
+            ref,
+          },
+          requirements,
+        );
+        const status = registry.criteria.find((c) => c.id === criterion)?.status ?? "unverified";
         try {
           const { JournalStore } = await import("../../core/journal/index.js");
           await new JournalStore(rootResolution.root).append(
@@ -137,9 +145,19 @@ export async function runEvidenceCommand(
           // journal best-effort
         }
         if (base.json) {
-          emitJson("verify", { task: taskId, criterion, type, criteria: registry.criteria.length });
+          emitJson("verify", {
+            task: taskId,
+            criterion,
+            type,
+            status,
+            criteria: registry.criteria.length,
+          });
         } else if (!base.quiet) {
-          process.stdout.write(`${taskId}: ${criterion} verified with ${type} evidence\n`);
+          process.stdout.write(
+            status === "verified"
+              ? `${taskId}: ${criterion} verified with ${type} evidence\n`
+              : `${taskId}: evidence recorded for ${criterion} (status unverified — ${type} does not qualify under current evidence requirements; record qualifying proof or allow it via evidence.allowedTypes in ackit.yml)\n`,
+          );
         }
         return EXIT_CODES.ok;
       }
@@ -153,7 +171,8 @@ export async function runEvidenceCommand(
           );
           return EXIT_CODES.usage;
         }
-        const result = validateEvidence(registry);
+        const requirements = await resolveEvidenceRequirements(rootPath);
+        const result = validateEvidence(registry, requirements);
         if (base.json) {
           emitJson("validate", { task: taskId, ok: result.ok, problems: result.problems });
         } else if (!base.quiet) {

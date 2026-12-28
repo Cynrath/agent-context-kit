@@ -1,5 +1,9 @@
 # Changelog — VS Code Extension
 
+## [0.6.2-dev.0] (unreleased)
+
+- Align the source manifest with the SDK development build. No Marketplace publication.
+
 ## [0.6.1]
 
 - Refreshed the Marketplace Overview, aligned its version with the packaged extension and expanded the VSIX release checks.

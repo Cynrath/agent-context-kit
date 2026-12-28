@@ -1,5 +1,5 @@
 import { estimateTokens } from "../../../shared/tokens.js";
-import type { ScanRule } from "../types.js";
+import type { FindingDraft, ScanRule } from "../types.js";
 import { iterLines } from "./shared.js";
 
 /** ACKIT010: absolute local path leakage in tracked text (REQ-GOV-004 family). */
@@ -154,7 +154,7 @@ export const ackit070UnpinnedAction: ScanRule = {
       const match = pattern.exec(view.text);
       if (match !== null) {
         const ref = match[2] ?? "";
-        if (!/^[0-9a-f]{40}$/.test(ref)) {
+        if (!/^[0-9a-fA-F]{40}$/.test(ref)) {
           drafts.push({
             ruleId: this.id,
             severity: this.severity,
@@ -172,7 +172,24 @@ export const ackit070UnpinnedAction: ScanRule = {
   },
 };
 
-/** ACKIT080: floating dependency sources. */
+const ACKIT080_DEP_SECTIONS: readonly string[] = [
+  "dependencies",
+  "devDependencies",
+  "peerDependencies",
+  "optionalDependencies",
+];
+
+/**
+ * ACKIT080: floating dependency sources.
+ *
+ * Structural evaluation: only entries inside a dependency section of
+ * `package.json` count. The previous line-based detector skipped the whole
+ * line carrying the section key (so a compact one-line manifest was missed)
+ * and its section tracking was dead code (so any `"name": "latest"` pair
+ * elsewhere in the file, e.g. under `scripts`, fired). Valid JSON is parsed
+ * directly; the line-based fallback (JSONC and friends) tracks the section
+ * by brace depth and also evaluates entries on the section-key line itself.
+ */
 export const ackit080FloatingDependency: ScanRule = {
   id: "ACKIT080",
   category: "dependency-advisory",
@@ -182,34 +199,82 @@ export const ackit080FloatingDependency: ScanRule = {
     "Use exact versions or caret ranges resolved by a committed lockfile; avoid git/tag floats.",
   appliesTo: (relativePath) => relativePath === "package.json",
   evaluate({ content }) {
-    const drafts = [];
-    let inDependencies = false;
+    const drafts: FindingDraft[] = [];
+    const isFloatSpec = (spec: string): boolean =>
+      spec === "latest" || spec.startsWith("github:") || spec.includes("#");
+    const push = (name: string, spec: string, offset: number, rawEvidence: string): void => {
+      if (name === "" || !isFloatSpec(spec)) return;
+      drafts.push({
+        ruleId: this.id,
+        severity: this.severity,
+        category: this.category,
+        message: `floating dependency spec for '${name}'`,
+        offset,
+        rawEvidence,
+        remediation: this.remediation,
+        documentationKey: this.documentationKey,
+      });
+    };
+    let parsed: unknown;
+    let parseOk = false;
+    try {
+      parsed = JSON.parse(content);
+      parseOk = true;
+    } catch {
+      parseOk = false;
+    }
+    if (parseOk && parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const root = parsed as Record<string, unknown>;
+      for (const sectionName of ACKIT080_DEP_SECTIONS) {
+        const section = root[sectionName];
+        if (section === null || typeof section !== "object" || Array.isArray(section)) continue;
+        // Locate entries relative to their own section key (TASK-0173): a
+        // bare indexOf(name) can hit an earlier same-named key outside the
+        // section (e.g. the top-level "name" field) and misreport the line.
+        const sectionNeedle = new RegExp(`"${sectionName}"\\s*:`);
+        const sectionStart = content.search(sectionNeedle);
+        for (const [name, spec] of Object.entries(section as Record<string, unknown>)) {
+          if (typeof spec !== "string") continue;
+          const needle = JSON.stringify(name);
+          let offset = sectionStart >= 0 ? content.indexOf(needle, sectionStart) : -1;
+          if (offset < 0) offset = content.indexOf(needle);
+          if (offset < 0) offset = content.indexOf(name);
+          push(name, spec, offset < 0 ? 0 : offset, `${needle}: ${JSON.stringify(spec)}`);
+        }
+      }
+      return drafts;
+    }
+    const sectionKey = /"(dependencies|devDependencies|peerDependencies|optionalDependencies)"\s*:/;
+    const floatEntry = /"([^"]+)"\s*:\s*"(latest|github:[^"]+|[^"]*#[^"]*)"/g;
+    let inSection = false;
+    let seenOpen = false;
+    let depth = 0;
     for (const view of iterLines(content)) {
-      if (/"[^"]+":\s*\{/.test(view.text)) {
-        inDependencies = true;
-        continue;
+      const text = view.text;
+      if (sectionKey.test(text)) {
+        inSection = true;
+        seenOpen = false;
+        depth = 0;
       }
-      if (inDependencies && /^\}/.test(view.text)) {
-        inDependencies = false;
-        continue;
-      }
-      void inDependencies;
-      const depMatch = /"(?:dependencies|devDependencies)"\s*:/.exec(view.text);
-      if (depMatch !== null) {
-        continue;
-      }
-      const floatMatch = /"([^"]+)"\s*:\s*"(latest|github:[^"]+|[^"]*#[^"]*)"/.exec(view.text);
-      if (floatMatch !== null && floatMatch[1] !== undefined && floatMatch[1] !== "") {
-        drafts.push({
-          ruleId: this.id,
-          severity: this.severity,
-          category: this.category,
-          message: `floating dependency spec for '${floatMatch[1]}'`,
-          offset: view.offset + (floatMatch.index ?? 0),
-          rawEvidence: view.text.trim(),
-          remediation: this.remediation,
-          documentationKey: this.documentationKey,
-        });
+      if (inSection) {
+        floatEntry.lastIndex = 0;
+        let match = floatEntry.exec(text);
+        while (match !== null) {
+          const name = match[1] ?? "";
+          if (!ACKIT080_DEP_SECTIONS.includes(name)) {
+            push(name, match[2] ?? "", view.offset + match.index, text.trim());
+          }
+          match = floatEntry.exec(text);
+        }
+        for (const ch of text) {
+          if (ch === "{") {
+            depth++;
+            seenOpen = true;
+          } else if (ch === "}") {
+            depth--;
+          }
+        }
+        if (seenOpen && depth <= 0) inSection = false;
       }
     }
     return drafts;

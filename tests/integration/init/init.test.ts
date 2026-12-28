@@ -46,7 +46,9 @@ describe("init lifecycle (REQ-INSTR-009 / ONB-001/002)", () => {
   it("dry-run prints a full plan and performs zero fs mutations", async () => {
     const before = await snapshot(repo.rootPath);
     const actions = await planOrApplyInit({ canonicalPath: repo.rootPath }, { dryRun: true });
-    expect(actions.filter((action) => action.action === "created")).toHaveLength(4);
+    const created = actions.filter((action) => action.action === "created");
+    expect(created.filter(({ file }) => !file.startsWith(".agents/skills/"))).toHaveLength(4);
+    expect(created.filter(({ file }) => file.startsWith(".agents/skills/"))).toHaveLength(4);
     const after = await snapshot(repo.rootPath);
     expect(after.size).toBe(before.size);
     for (const [file, checksum] of before) {

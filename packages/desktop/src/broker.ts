@@ -474,24 +474,58 @@ export async function pending(handle: BrokerHandle): Promise<Omit<ApprovalReques
   return out;
 }
 
-/** Cancel a request (removes request + decision, records audit). */
+/**
+ * Cancel a request (records audit). Atomicity (TASK-0175): the decision
+ * file is the single arbiter — cancel claims it with an exclusive-write
+ * "deny" tombstone BEFORE sweeping the request, so a racing decide()
+ * whose read preceded the sweep loses with EEXIST instead of granting
+ * after cancellation completed. A consumer that already obtained a
+ * decision is not a canceled request (no tombstone, no audit).
+ */
 export async function cancel(handle: BrokerHandle, id: string): Promise<boolean> {
   checkHandle(handle);
   if (!ID.test(id)) return false;
-  // A consumer that already obtained a decision leaves only its decision
-  // file for cleanup. That is not a canceled request.
   const request = await readJson<ApprovalRequest>(reqPath(handle.dir, id), MAX_REQUEST_BYTES);
   const resolved = await readJson<{ nonce: string; choice: ApprovalChoice }>(
     decPath(handle.dir, id),
     2048,
   );
-  const canceled =
-    request !== null &&
-    validRequest(request) &&
-    !(resolved && resolved.nonce === request.nonce && request.choices.includes(resolved.choice));
-  const swept = await sweepOne(handle, id);
-  if (swept && canceled) await audit(handle, "canceled", { id });
-  return swept;
+  const hadRequest = request !== null && validRequest(request);
+  const alreadyDecided = !!(
+    hadRequest &&
+    resolved &&
+    resolved.nonce === request.nonce &&
+    request.choices.includes(resolved.choice)
+  );
+  let canceled = false;
+  if (hadRequest && !alreadyDecided) {
+    try {
+      await writeOwned(
+        decPath(handle.dir, id),
+        JSON.stringify({ nonce: request.nonce, choice: "deny" }),
+        "wx",
+      );
+      canceled = true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      // A racing decide() won the exclusive write: not canceled.
+    }
+  }
+  let swept: boolean;
+  if (canceled) {
+    // Leave the tombstone for the consumer poll; sweep only the request.
+    try {
+      await unlink(reqPath(handle.dir, id));
+      swept = true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      swept = false;
+    }
+    await audit(handle, "canceled", { id });
+  } else {
+    swept = await sweepOne(handle, id);
+  }
+  return canceled || (swept && hadRequest);
 }
 
 async function sweepOne(handle: BrokerHandle, id: string): Promise<boolean> {

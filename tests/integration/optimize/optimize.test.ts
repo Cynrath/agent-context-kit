@@ -175,6 +175,25 @@ describe("optimize advisor (REQ-CTX-005)", () => {
     expect(refreshed.output).toContain("@AGENTS.md");
   });
 
+  it("honors userExcludeGlobs in discovery and its internal pack", async () => {
+    const rootPath = await mkdtemp(path.join(tmpdir(), "ackit-opt-exclude-"));
+    try {
+      await writeFile(path.join(rootPath, "big.txt"), "x".repeat(20_000));
+      const root: RepositoryRoot = { canonicalPath: rootPath };
+      const without = await analyzeOptimize(root, { maxTokens: 50 });
+      expect(
+        without.some((s) => s.category === "budget-overrun" && s.evidencePaths.includes("big.txt")),
+      ).toBe(true);
+      const withExclude = await analyzeOptimize(root, {
+        maxTokens: 50,
+        userExcludeGlobs: ["big.txt"],
+      });
+      expect(withExclude.some((s) => s.evidencePaths.includes("big.txt"))).toBe(false);
+    } finally {
+      await rm(rootPath, { recursive: true, force: true });
+    }
+  });
+
   it("healthy repository produces zero suggestions (noise guard)", async () => {
     const suggestions = await analyzeOptimize(healthy.root);
     expect(suggestions).toEqual([]);

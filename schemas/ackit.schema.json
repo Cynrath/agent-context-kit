@@ -249,6 +249,36 @@
       },
       "additionalProperties": false
     },
+    "evidence": {
+      "type": "object",
+      "properties": {
+        "allowedTypes": {
+          "minItems": 1,
+          "maxItems": 14,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "test",
+              "build",
+              "lint",
+              "typecheck",
+              "benchmark",
+              "runtime",
+              "e2e",
+              "ci",
+              "git",
+              "static-analysis",
+              "security-scan",
+              "manual",
+              "external",
+              "verifier-verdict"
+            ]
+          }
+        }
+      },
+      "additionalProperties": false
+    },
     "workflow": {
       "type": "object",
       "properties": {

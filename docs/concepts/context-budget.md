@@ -32,11 +32,15 @@ Read the exclusions directly from `reason`. Verified reason shapes:
 
 - `budget exhausted (needs X, remaining Y)` — the candidate did not fit the
   remaining budget; X is its estimated size, Y the tokens left when it was
-  considered.
+  considered. When the candidate contained machine-local paths, the reason
+  appends `; N machine-local absolute path(s) scrubbed`.
 - `potential secret detected (ACKIT001)` — secret-shaped content; excluded
   outright by the safety gate before scoring.
-- `N machine-local absolute path(s) scrubbed` — recorded on a `scrubbed`
-  entry; the file itself is still included with local paths replaced.
+- `N machine-local absolute path(s) scrubbed; score NN` — recorded on the
+  single `scrubbed` entry of a file that is included with local paths
+  replaced. A scrubbed candidate that does not fit the budget keeps its
+  single `budget exhausted` entry instead: scrubbing is moot when nothing
+  is emitted, and every candidate has exactly one manifest entry.
 - `score NN` — an included file and the ranking score that selected it.
 
 ```bash
@@ -70,6 +74,7 @@ import/reference proximity +30
 README/architecture/docs   +20
 type base                  md 10 · code 8 · config 6 · other 2
 size penalty               −5 per 4KB, capped −40
+archived task history      −60 (docs/tasks/archive/ only)
 ```
 
 Ties break by ascending repo-relative path. No embeddings, no LLM ranking.
@@ -84,10 +89,13 @@ sha256, bytes}` in full mode.
 ## Safety gates (before scoring)
 
 1. Secret-shaped content → excluded outright (`ACKIT001/003` shapes).
+   Candidates that parse as JSON containers also pass their decoded string
+   keys and values through the same gate, so an assignment hidden inside an
+   escaped JSON string value cannot bypass the gate behind the encoding.
 2. Duplicate content-hash → excluded as duplicate of the higher-ranked twin.
-3. Machine-local absolute paths are scrubbed (recorded as a `scrubbed`
-   manifest entry with reason `N machine-local absolute path(s) scrubbed`);
-   the file remains included in scrubbed form.
+3. Machine-local absolute paths are scrubbed (recorded on the file's single
+   `scrubbed` manifest entry when it is included); the file remains included
+   in scrubbed form.
 
 Token counts are character-class **estimates** (~4 chars/token, CJK-corrected)
 and are labeled as such in every artifact (`token counts are estimates` in

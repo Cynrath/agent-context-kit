@@ -84,8 +84,8 @@ describe("ackit local-tools policy core (isolated)", () => {
   });
 
   afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
-    await rm(fakeAppData, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await rm(fakeAppData, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it("opens a canonical root and rejects traversal", async () => {
@@ -520,8 +520,8 @@ describe("ackit persistent read consent and blocks (isolated)", () => {
   });
 
   afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
-    await rm(fakeAppData, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await rm(fakeAppData, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   async function openManaged() {

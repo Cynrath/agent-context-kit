@@ -1,5 +1,5 @@
 import { CheckpointStore } from "../checkpoint/index.js";
-import { assertNoSecretShapes } from "../context/pack.js";
+import { assertNoJsonSecretShapes, assertNoSecretShapes } from "../context/pack.js";
 import { declaredScopeGlobs } from "../drift/check.js";
 import { EvidenceStore } from "../evidence/index.js";
 import type { RepositoryRoot } from "../filesystem/root.js";
@@ -399,6 +399,6 @@ function render(parts: BundleParts, binding: ComputedStateBinding): Verification
     null,
     2,
   );
-  assertNoSecretShapes(json);
+  assertNoJsonSecretShapes(json);
   return { markdown, json, binding };
 }

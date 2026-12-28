@@ -92,7 +92,7 @@ describe("product-update materializer (TASK-0133 AC-001)", () => {
     dir = await mkdtemp(path.join(tmpdir(), "ackit-mat-"));
   });
   afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it("materializes pinned prod closure without dev packages", async () => {
@@ -207,7 +207,7 @@ describe("product-update materializer (TASK-0133 AC-001)", () => {
         }),
       ).rejects.toThrow(ProductUpdateFault);
     } finally {
-      await rm(outside, { recursive: true, force: true });
+      await rm(outside, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 

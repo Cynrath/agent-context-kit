@@ -8,7 +8,7 @@ drifts.
 | File | Validates | Source |
 |---|---|---|
 | `schemas/ackit.schema.json` | `ackit.yml` config documents | `src/core/config/schema.ts` |
-| `schemas/task.schema.json` | vNext task frontmatter (schemaVersion 2) | `src/core/tasks/types.ts` |
+| `schemas/task.schema.json` | task frontmatter (schemaVersion 2) | `src/core/tasks/types.ts` |
 | `schemas/policy.schema.json` | policy documents (schemaVersion 1) | `src/core/policy/types.ts` |
 
 Stable wire contracts also covered by tests (not schema files):

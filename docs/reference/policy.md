@@ -43,8 +43,7 @@ Enforcement semantics (identical for all three):
 - **Compatibility rule**: when no active layer explicitly sets the tier,
   the boundary proceeds with today's behavior. The default table's
   `tier2: ask` is advisory for unconfigured repositories; enforcement
-  fires only for explicit configuration. This keeps v0.2.2 behavior for
-  repositories that never configured autonomy.
+  fires only for explicit configuration.
 - Every enforcement decision is journaled as a `policy-decision` event
   (detail: `{boundary, tier, decision}`).
 - `tier4`-class actions (publish/deploy/release) do not exist as

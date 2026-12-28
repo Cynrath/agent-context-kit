@@ -53,10 +53,15 @@ export async function runDoctorCommand(
           : `${strictIssues.length} strict issue(s)`,
     });
 
-    // Managed assets (TASK-0072): READ-ONLY staleness report over the
-    // instruction blocks + builtin skills. Doctor NEVER writes; this row is
-    // advisory (never a hard failure) — explicit gating lives in
-    // `ackit sync --check`.
+    // Managed assets (TASK-0072, semantics aligned in TASK-0172): READ-ONLY
+    // staleness report over the instruction blocks + builtin skills. Doctor
+    // NEVER writes, and the row now mirrors `ackit sync --check` exactly:
+    // ok iff every managed asset is up-to-date (no updates pending, no
+    // conflicts/refusals). Previously this row hardcoded ok:true while its
+    // detail reported conflict/updates — doctor said pass while the sync
+    // gate failed, which read as a health pass in CI. `doctor --ci` now
+    // fails on unsynced managed assets just like `sync --check` (exit 1);
+    // run `ackit sync` to reconcile.
     try {
       const { planOrApplyManagedSync } = await import("../../core/onboarding/sync.js");
       const sync = await planOrApplyManagedSync(rootResolution.root, { check: true });
@@ -66,16 +71,19 @@ export async function runDoctorCommand(
           row.status === "refused-non-managed" ||
           row.status === "refused-third-party",
       );
+      // Name the actual blocking statuses (a refusal is not a user edit):
+      // single-status details stay byte-identical to earlier releases.
+      const blockedStatuses = [...new Set(conflicts.map((row) => row.status))];
       const detail = sync.inSync
         ? "up-to-date"
         : conflicts.length > 0
-          ? `conflict-user-modified (${conflicts.length} asset(s))`
+          ? `${blockedStatuses.join(", ")} (${conflicts.length} asset(s))`
           : "updates available";
-      checks.push({ name: "managed assets", ok: true, detail });
+      checks.push({ name: "managed assets", ok: sync.inSync, detail });
     } catch (error) {
       checks.push({
         name: "managed assets",
-        ok: true,
+        ok: false,
         detail: `unavailable: ${(error as Error).message}`,
       });
     }

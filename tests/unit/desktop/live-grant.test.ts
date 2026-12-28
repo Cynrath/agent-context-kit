@@ -57,9 +57,15 @@ describe("open-connection live grants (TASK-0149 slice 5)", () => {
   });
 
   afterEach(async () => {
-    await rm(dir, { recursive: true, force: true }).catch(() => {});
-    await rm(wsRoot, { recursive: true, force: true }).catch(() => {});
-    await rm(fakeAppData, { recursive: true, force: true }).catch(() => {});
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(
+      () => {},
+    );
+    await rm(wsRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(
+      () => {},
+    );
+    await rm(fakeAppData, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(
+      () => {},
+    );
   });
 
   async function boot(extraEnv: Record<string, string> = {}) {

@@ -13,7 +13,13 @@ export {
   type EvidenceType,
   type EvidenceValidationResult,
 } from "./types.js";
-export { type EvidenceRequirements, validateEvidence } from "./validate.js";
+export {
+  EVIDENCE_DEFAULT_ALLOWED_TYPES,
+  type EvidenceRequirements,
+  evidenceEntryQualifies,
+  resolveEvidenceRequirements,
+  validateEvidence,
+} from "./validate.js";
 
 /**
  * Convenience loader matching the workflow gate's artifact resolution: returns

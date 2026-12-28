@@ -51,7 +51,7 @@ describe("ackit-desktop bin entrypoint", () => {
       expect(html).toContain("ACKit Approval");
       expect(html).toContain('data-choice="once"');
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -70,7 +70,7 @@ describe("ackit-desktop bin entrypoint", () => {
       expect(await runDesktopCli(["approve-ui", "--dump-html", target], { out: () => {} })).toBe(1);
     } finally {
       console.error = origError;
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
     expect(errLines.join("\n")).toMatch(/needs a file path|refuses to overwrite/);
   });

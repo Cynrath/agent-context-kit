@@ -8,14 +8,19 @@ import { iterLines } from "./shared.js";
  * redacted downstream by the pipeline before any reporter sees it.
  */
 
+// Trailing anchors: word-only classes keep `\b`. Classes that can end in
+// `-` (a non-word char) must use a continuation lookahead instead — a
+// trailing `\b` silently misses tokens ending in `-` before whitespace
+// (TASK-0173), while the lookahead preserves the exact-length rejection
+// for fixed-size shapes (an overlong suffix still fails to match).
 const HIGH_CONFIDENCE_TOKENS: readonly { pattern: RegExp; label: string }[] = [
   { pattern: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/, label: "AWS access key id" },
   { pattern: /\bghp_[A-Za-z0-9]{36}\b/, label: "GitHub personal access token" },
   { pattern: /\bgithub_pat_[A-Za-z0-9_]{22,}\b/, label: "GitHub fine-grained token" },
-  { pattern: /\bsk-[A-Za-z0-9_-]{20,}\b/, label: "secret-style API key (sk-…)" },
-  { pattern: /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/, label: "Slack token" },
-  { pattern: /\bglpat-[A-Za-z0-9_-]{20,}\b/, label: "GitLab personal access token" },
-  { pattern: /\bAIza[0-9A-Za-z_-]{35}\b/, label: "Google API key" },
+  { pattern: /\bsk-[A-Za-z0-9_-]{20,}(?![0-9A-Za-z_-])/, label: "secret-style API key (sk-…)" },
+  { pattern: /\bxox[baprs]-[A-Za-z0-9-]{10,}(?![0-9A-Za-z-])/, label: "Slack token" },
+  { pattern: /\bglpat-[A-Za-z0-9_-]{20,}(?![0-9A-Za-z_-])/, label: "GitLab personal access token" },
+  { pattern: /\bAIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])/, label: "Google API key" },
 ];
 
 export const ackit001TokenFormats: ScanRule = {
@@ -49,8 +54,12 @@ export const ackit001TokenFormats: ScanRule = {
   },
 };
 
+// No length cap between markers (TASK-0173): real PEM bodies (RSA-2048 ≈
+// 1.7k chars, RSA-4096 ≈ 3.2k) always exceeded the former 400-char cap, so
+// ACKIT002 silently missed exactly the keys it exists to catch. The lazy
+// span still requires both markers on the match.
 const PRIVATE_KEY_PATTERN =
-  /-----BEGIN [A-Z ]*PRIVATE KEY( BLOCK)?-----[\s\S]{0,400}?-----END [A-Z ]*PRIVATE KEY( BLOCK)?-----/;
+  /-----BEGIN [A-Z ]*PRIVATE KEY( BLOCK)?-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY( BLOCK)?-----/;
 
 export const ackit002PrivateKeyBlock: ScanRule = {
   id: "ACKIT002",
@@ -82,8 +91,17 @@ export const ackit002PrivateKeyBlock: ScanRule = {
   },
 };
 
-export const GENERIC_ASSIGNMENT =
-  /(?<![A-Za-z0-9])(pass(word|wd)?|secret|api[-_]?key|auth[-_]?token|client[-_]?secret|access[-_]?key)(?![A-Za-z0-9])\s*[:=]\s*(?:"((?:[^"\\]|\\.){6,})"|'((?:[^'\\]|\\.){6,})'|([^\s"'#]{6,}))/i;
+const CREDENTIAL_FIELD =
+  /(?<![A-Za-z0-9])(pass(word|wd)?|secret|api[-_]?key|auth[-_]?token|client[-_]?secret|access[-_]?key)/i;
+
+export const GENERIC_ASSIGNMENT = new RegExp(
+  CREDENTIAL_FIELD.source +
+    /(?![A-Za-z0-9])["']?\s*(?::|=(?!=|>))\s*(?:"((?:[^"\\]|\\.){6,})"|'((?:[^'\\]|\\.){6,})'|([^\s"'#]{6,}))/
+      .source,
+  "i",
+);
+
+export const CREDENTIAL_FIELD_END = new RegExp(`${CREDENTIAL_FIELD.source}$`, "i");
 
 const GENERIC_ASSIGNMENT_GLOBAL = new RegExp(GENERIC_ASSIGNMENT.source, "gi");
 
@@ -165,10 +183,18 @@ function separatorOf(matchText: string): string {
   return found?.[0] ?? "";
 }
 
-const TYPED_TAIL_LITERAL = /=\s*("((?:[^"\\]|\\.){6,})"|'((?:[^'\\]|\\.){6,})'|([^\s"'#;]{6,}))/;
+const TYPED_TAIL_LITERAL =
+  /^\s*(?:\|\s*[\w.]+(?:\[\])?\s*)*=(?!=|>)\s*("((?:[^"\\]|\\.){6,})"|'((?:[^'\\]|\\.){6,})'|([^\s"'#;]{6,}))/;
 
 function isCodeReference(rawValue: string, rawKey: string): boolean {
-  const value = stripTrailing(rawValue.trim());
+  // Classify complete calls before stripping the closing parenthesis.
+  if (
+    CALL_EXPR.test(rawValue) &&
+    /^(?:[\w$]+\.|get|read|load|fetch|resolve|generate)/i.test(rawValue)
+  ) {
+    return true;
+  }
+  const value = stripTrailing(rawValue.trim()).replace(/[}]+$/, "");
   if (value.length === 0) return true;
   if (INTERPOLATION.test(value)) return true;
   if (SINGLETON_NONLITERAL.test(value)) return true;
@@ -202,6 +228,41 @@ export const ackit003GenericCredentialAssignment: ScanRule = {
       // so an early nonliteral no longer masks a later true positive.
       for (const match of view.text.matchAll(GENERIC_ASSIGNMENT_GLOBAL)) {
         if (match.index === undefined) continue;
+        // A structured test tally needs both the exact `pass` result label
+        // and a count unit (`12/12 tests`); quoted or unquoted values are
+        // equally tallies (TASK-0175: `pass: "12/12 tests"` in Markdown is
+        // result output, not a credential). Compound credential keys and
+        // non-tally values remain eligible, and the guard skips only this
+        // match — a real finding later on the same line still fires.
+        if (
+          match[1]?.toLowerCase() === "pass" &&
+          /^pass["']?\s*:\s*["']?\d+\/\d+\s+(?:tests?|checks?|suites?)\b/i.test(
+            view.text.slice(match.index),
+          )
+        ) {
+          continue;
+        }
+        if (
+          match[1]?.toLowerCase() === "pass" &&
+          view.text[match.index - 1] === "." &&
+          /^![a-zA-Z_$][\w$.]*[;,]?$/.test(match[5] ?? "")
+        ) {
+          continue;
+        }
+        // Quoted-field support must not reinterpret a ternary label:
+        // `cond ? "pass" : "warning"` is an icon/state string, while a JSON
+        // or object key (`{"pass": "…"}`) is preceded by `{`, `,`, or line
+        // start — never by `?`.
+        {
+          const openQuote = view.text[match.index - 1];
+          const fieldText = match[1] ?? "";
+          const closeQuote = view.text[match.index + fieldText.length];
+          if ((openQuote === '"' || openQuote === "'") && closeQuote === openQuote) {
+            let prev = match.index - 2;
+            while (prev >= 0 && (view.text[prev] === " " || view.text[prev] === "\t")) prev--;
+            if (view.text[prev] === "?") continue;
+          }
+        }
         // TASK-0150: a `credential: Type` fragment is a TS declaration, not
         // an assignment. Skip it, but still judge a `= <literal>` tail on the
         // same line (e.g. a typed const with a quoted value stays a finding).
@@ -211,29 +272,22 @@ export const ackit003GenericCredentialAssignment: ScanRule = {
           separatorOf(match[0] ?? "") === ":" &&
           isTypeAnnotationValue(match[5] ?? "")
         ) {
-          const tailStart = (match.index ?? 0) + (match[0]?.length ?? 0);
+          const tailStart = match.index + match[0].length;
           const tail = view.text.slice(tailStart);
           const tailMatch = TYPED_TAIL_LITERAL.exec(tail);
           if (tailMatch !== null && tailMatch.index !== undefined) {
             const quoted = tailMatch[2] ?? tailMatch[3] ?? tailMatch[4] ?? "";
-            if (tailMatch[2] !== undefined || tailMatch[3] !== undefined) {
+            if (
+              tailMatch[2] !== undefined ||
+              tailMatch[3] !== undefined ||
+              !isCodeReference(quoted, match[1] ?? "")
+            ) {
               drafts.push({
                 ruleId: this.id,
                 severity: this.severity,
                 category: this.category,
                 message: "credential-like assignment with literal value",
-                offset: view.offset + tailStart + tailMatch.index,
-                rawEvidence: `${match[1] ?? "key"}=${quoted}`,
-                remediation: this.remediation,
-                documentationKey: this.documentationKey,
-              });
-            } else if (!isCodeReference(quoted, match[1] ?? "")) {
-              drafts.push({
-                ruleId: this.id,
-                severity: this.severity,
-                category: this.category,
-                message: "credential-like assignment with literal value",
-                offset: view.offset + tailStart + tailMatch.index,
+                offset: view.offset + tailStart + tailMatch[0].indexOf("="),
                 rawEvidence: `${match[1] ?? "key"}=${quoted}`,
                 remediation: this.remediation,
                 documentationKey: this.documentationKey,
@@ -333,12 +387,18 @@ function looksProseShaped(value: string): boolean {
 }
 
 // Credential-slot boost (assignment-key proximity, <=40 chars back):
-// the same value in `password`/`api_key`/`token`/`secret` context still fires
-// even if GUID/SHA/path/markdown-shaped. Quoted JSON keys (`"token":`)
+// the same value in `password`/`api_key`/`token`/`secret` context bypasses
+// the structured-shape exclusions below, but the entropy gate in
+// `evaluate` (looksHighEntropy) still applies — a typical GUID (~14 unique
+// chars) stays silent here even in a credential slot (TASK-0174). Quoted JSON keys (`"token":`)
 // and suffixed names (`password_hash`, `SECRET_KEY`) count as credential
 // slots. Structured non-credential shapes below apply ONLY outside credential
 // slots — never as blanket hex/base64 allowlists, so
 // `wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY` still fires.
+// Result metrics still pass through the normal entropy checks. Only the
+// credential boost is inappropriate for these exact non-credential keys.
+const RESULT_METRIC = /(?:^|[^\w-])["']?pass(?:ed|[_-]?(?:count|rate|ratio))["']?\s*[:=]\s*["']?$/i;
+
 const CREDENTIAL_SLOT =
   /(?<![A-Za-z0-9])["']?(?:pass(?:word|wd)?|secret|api[-_]?key|auth[-_]?token|client[-_]?secret|access[-_]?key|token|pwd)[\w-]*["']?\s*[:=]\s*["']?$/i;
 
@@ -380,7 +440,7 @@ function lineEntropyCandidates(line: string): EntropyCandidate[] {
     const quoted = (before === '"' && after === '"') || (before === "'" && after === "'");
     if (!quoted && !ENTROPY_VALUE_PREFIX.test(line.slice(Math.max(0, index - 8), index))) continue;
     const window40 = line.slice(Math.max(0, index - 40), index);
-    const credential = CREDENTIAL_SLOT.test(window40);
+    const credential = CREDENTIAL_SLOT.test(window40) && !RESULT_METRIC.test(window40);
     if (!credential) {
       if (looksProseShaped(value)) continue;
       if (GUID_SHAPE.test(value)) continue;

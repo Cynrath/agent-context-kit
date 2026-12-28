@@ -20,7 +20,7 @@ no silent ignore mode.
 | Key | Default | Notes |
 |---|---|---|
 | `scan.include` | `[]` | file globs to include |
-| `scan.exclude` | `[]` | file globs to exclude |
+| `scan.exclude` | `[]` | exclude file candidates from scans, CLI and MCP packs, and readiness packs. Independently assembled context sections have their own inputs |
 | `scan.severityThreshold` | `low` | `low\|medium\|high\|critical`; see Scan threshold below |
 
 ## limits
