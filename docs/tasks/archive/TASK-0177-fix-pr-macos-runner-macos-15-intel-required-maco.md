@@ -1,12 +1,12 @@
 ---
 id: "TASK-0177"
 title: "Fix PR macOS runner: macos-15-intel required, macos-15 ARM64 on master push"
-status: active
+status: completed
 schemaVersion: 2
 dependencies:
   []
 createdAt: "2026-12-28"
-completedAt: null
+completedAt: 2026-12-28
 ---
 
 
@@ -111,13 +111,13 @@ in the job summary and the arch step log.
       least permissions, frozen install, cache, concurrency,
       fail-fast and timeouts unchanged; no skips, no fake-green, no
       `continue-on-error`, no timeout increase.
-- [ ] AC-005: Local gates pass on the final code HEAD (or any failure
+- [x] AC-005: Local gates pass on the final code HEAD (or any failure
       proven pre-existing with evidence); exact new-head CI monitored
       to completion; three Intel required checks green on the real
       `macos-15-intel` label (labels + arch step log), FULL scope,
       tarball step executed; ARM64 live status reported separately
       (code coverage now, live proof only after first master FULL).
-- [ ] AC-006: Focused commit pushed to
+- [x] AC-006: Focused commit pushed to
       `fix/ackit-0.6.2-stabilization` only (normal push, remote head
       verified unmoved before push); PR head SHA matches new CI head;
       evidence recorded outside the repo; no merge/release actions.
@@ -193,8 +193,53 @@ NOT macOS proof; macOS proof comes only from exact-head CI):
   (full-prefix `.github/`), so CI will run the full matrix —
   the change is FULL-selected as required.
 
-AC-005 (exact-head CI on the real `macos-15-intel` label) and AC-006
-(push + PR head match) are recorded after the push in the external
-evidence dir `../agent-context-kit-evidence/task-0177/`; no extra
-push is produced just to store results. ARM64 live proof remains
-pending the first `master` FULL run by design.
+AC-005 closure evidence (recorded 2026-12-28): implementation commit
+`477394ab35eb9e0b9ed14d85b838ae58a01b0c06`
+(`fix(ci): pin required macOS checks to macos-15-intel`) was pushed to
+the PR branch only. CI run 52287960213
+(<https://github.com/Cynrath/agent-context-kit/actions/runs/52287960213>)
+attempt 1 failed on infrastructure only: the Node 22 verify and
+package-smoke Intel jobs were cancelled with zero steps after
+~15 minutes ("The job was not acquired by Runner of type hosted even
+after multiple attempts"), while the sibling Node 24 Intel job passed
+on the same head. A single evidence-based failed-jobs rerun on the
+same SHA (attempt 2) succeeded; no new push was created for proof.
+Attempt 2 plus carried-forward results give 12/12 required checks
+green on the exact head, FULL scope, and all three required macOS
+checks on the real `macos-15-intel` label with arch log lines
+`X64/x86_64/x64` (Node 22 verify, Node 24 verify, package-smoke with
+the tarball install + installed-CLI smoke step). Action Dogfood run
+52287960045
+(<https://github.com/Cynrath/agent-context-kit/actions/runs/52287960045>)
+succeeded on the same head. Full local proof on this head: 53 focused
+tests passed; full suite 1766 passed / 4 skipped; package smoke PASS.
+The one pre-existing lint warning (untouched
+`session-grants.ts` useOptionalChain) and the locally absent
+`actionlint` remain recorded above, not hidden. Live ARM64 proof is
+not claimed here; by design it requires the first `master` push FULL
+run (`macos-15` jobs) after merge.
+
+AC-006 closure evidence (implementation stage): the focused commit
+was pushed with a normal push to
+`fix/ackit-0.6.2-stabilization` only, after verifying the remote head
+had not moved; PR #54 `headRefOid` matched the new CI head
+`477394ab35eb9e0b9ed14d85b838ae58a01b0c06`. During that implementation
+stage no merge, release, tag, publish, or workflow dispatch occurred;
+that historical record stands. Persistent evidence lives outside the
+repo in `../agent-context-kit-evidence/task-0177/`
+(`local-validation.txt`, `ci-verdict.txt`).
+
+Separate closure authorization (2026-12-28, after the implementation
+stage): the user explicitly authorized this closure operation only —
+complete and archive TASK-0177 with the evidence above, send the
+closure changes to the existing PR branch in one focused commit and
+one normal push, remove draft, and merge only PR #54 into `master`
+via GitHub with the verified head pinned
+(`--match-head-commit`), then follow the merged commit's `master`
+push CI including the real ARM64 (`macos-15`) jobs to a conclusion.
+This authorization does not cover release preparation, version or
+CHANGELOG changes, tags, GitHub Releases, publishing, deployment,
+workflow dispatch, direct `master` push, rebase, force-push, admin
+bypass, ruleset changes, branch deletion, auto-merge, or a new PR.
+Merge and master-CI outcomes are not recorded as complete until they
+have actually been verified in the external evidence.
