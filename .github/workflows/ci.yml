@@ -77,7 +77,10 @@ jobs:
           fi
 
   verify:
-    name: verify ${{ matrix.os }} / node-${{ matrix.node }}
+    # Required check names keep the historical `macos-latest` wording, but
+    # the real runner label is `macos-15-intel` (see matrix below). The
+    # `Verify native macOS architecture` step proves the real label/arch.
+    name: verify ${{ matrix.os == 'macos-15-intel' && 'macos-latest' || matrix.os }} / node-${{ matrix.node }}
     needs: [scope]
     # Fail-closed: scope failure/skip (empty output) runs FULL. DOCS_ONLY
     # runs LIGHT mode (lint/format/text-hygiene + docs contract tests) so
@@ -87,8 +90,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest, macos-15-intel, macos-15]
         node: ["22", "24"]
+        event:
+          - ${{ github.event_name }}
+        exclude:
+          - os: macos-15
+            event: pull_request
     runs-on: ${{ matrix.os }}
     steps:
       # actions/checkout@v4 (f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a)
@@ -106,6 +114,21 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: 'pnpm'
+      - name: Verify native macOS architecture
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          TARGET_OS: ${{ matrix.os }}
+        run: |
+          set -euo pipefail
+          actual="$RUNNER_ARCH/$(uname -m)/$(node -p process.arch)"
+          echo "$TARGET_OS | $(sw_vers -productVersion) | $(node --version) | $actual" | tee -a "$GITHUB_STEP_SUMMARY"
+          case "$TARGET_OS" in
+            macos-15-intel) expected='X64/x86_64/x64' ;;
+            macos-15) expected='ARM64/arm64/arm64' ;;
+            *) exit 1 ;;
+          esac
+          test "$actual" = "$expected"
       - name: Frozen install
         run: pnpm install --frozen-lockfile --prefer-offline
       - name: Lint
@@ -175,7 +198,10 @@ jobs:
         run: node dist/cli/index.js scan --ci
 
   package-smoke:
-    name: package-smoke ${{ matrix.os }}
+    # Required check name keeps the historical `macos-latest` wording, but
+    # the real runner label is `macos-15-intel` (see matrix below). The
+    # `Verify native macOS architecture` step proves the real label/arch.
+    name: package-smoke ${{ matrix.os == 'macos-15-intel' && 'macos-latest' || matrix.os }}
     needs: [scope]
     # Fail-closed: scope failure/skip (empty output) runs FULL. DOCS_ONLY
     # runs light mode (build + version probe) so the required check name
@@ -184,7 +210,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest, macos-15-intel, macos-15]
+        event:
+          - ${{ github.event_name }}
+        exclude:
+          - os: macos-15
+            event: pull_request
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
@@ -195,6 +226,21 @@ jobs:
         with:
           node-version: "22"
           cache: 'pnpm'
+      - name: Verify native macOS architecture
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          TARGET_OS: ${{ matrix.os }}
+        run: |
+          set -euo pipefail
+          actual="$RUNNER_ARCH/$(uname -m)/$(node -p process.arch)"
+          echo "$TARGET_OS | $(sw_vers -productVersion) | $(node --version) | $actual" | tee -a "$GITHUB_STEP_SUMMARY"
+          case "$TARGET_OS" in
+            macos-15-intel) expected='X64/x86_64/x64' ;;
+            macos-15) expected='ARM64/arm64/arm64' ;;
+            *) exit 1 ;;
+          esac
+          test "$actual" = "$expected"
       - run: pnpm install --frozen-lockfile --prefer-offline
       - run: pnpm build
       - name: Docs-only light mode notice
