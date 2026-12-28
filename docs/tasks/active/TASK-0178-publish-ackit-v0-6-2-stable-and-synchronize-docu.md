@@ -1,0 +1,206 @@
+---
+id: "TASK-0178"
+title: "Publish ACKit v0.6.2 stable and synchronize documentation"
+status: pending
+schemaVersion: 2
+dependencies: []
+decisionRefs:
+  - "docs/decisions/ADR-0023-multi-artifact-version-and-release-strategy.md"
+  - "docs/decisions/ADR-0029-maintenance-aware-release-state-model.md"
+createdAt: "2026-12-28"
+completedAt: null
+---
+
+## Purpose
+
+Publish ACKit `0.6.2` as the new stable release on npm, VS Code Marketplace
+and GitHub Releases from the verified master commit, with release-ready
+documentation inside the packaged artifacts, and synchronize the published
+stable pointer and current-facing documentation only after all three
+channels are independently verified live.
+
+Baseline (verified 2026-12-28, preflight): `origin/master` is
+`2b5a2611f968348ef6bb01dbdea65f42a3e5677c` (PR #54 squash); master CI run
+`52302271201` and Action Dogfood run `52302271157` passed at that SHA. No
+`v0.6.2` tag (local or remote), no `v0.6.2` GitHub release, no open PRs, no
+in-progress runs. npm `latest` is `0.6.1` and `0.6.2` returns E404;
+Marketplace `Cynrath.ackit-vscode` latest is `0.6.1`. Source manifests are
+`0.6.2-dev.0` (TASK-0170); `release-state.json` records `publishedStable:
+0.6.1` with `maintenanceSeries: ["0.4.x"]`.
+
+## Authorization
+
+Explicit user authorization for this task only (2026-12-28 release goal):
+task-scoped preparation and post-publication synchronization branches in
+`Cynrath/agent-context-kit`, focused commits, normal push, PR creation, and
+merging the protected PRs to `master` at the verified exact head with
+`gh pr merge --match-head-commit` (squash per current linear-history rules).
+Exactly one new annotated `v0.6.2` tag on the verified green master SHA,
+pushed as `git push origin refs/tags/v0.6.2:refs/tags/v0.6.2`, so the
+existing tag-triggered `.github/workflows/release.yml` publishes
+`Cynrath.ackit-vscode@0.6.2`, `@cynrath/agent-context-kit@0.6.2` (public,
+`latest`, provenance) and the GitHub Release with the audited VSIX.
+After publication, update `publishedStable` and current-facing ACKit
+documentation in a separate protected follow-up PR. Prior task
+authorizations do not carry over.
+
+Always prohibited: direct `master` push, rebase, force-push, history
+rewrite, tag movement/deletion, branch deletion, admin bypass, workflow
+dispatch, manual deploy, manual or token-based alternative publication,
+unpublish, paid actions, permission/secret changes, publishing any other
+version, changing global installations, and starting `0.7.0` development.
+
+## Scope
+
+- [~] 1. Prepare `0.6.2` on `release/ackit-0.6.2`: root and VS Code manifests
+  exactly `0.6.2`; both CHANGELOGs converted from `0.6.2-dev.0` (unreleased)
+  to `## [0.6.2]` describing only evidenced 0.6.1..0.6.2 changes; VS Code
+  README Version and `source checkouts build` lines set to `0.6.2` without
+  "unpublished development build" wording. Sweep current-facing docs,
+  examples, pins, badges and indexes for `0.6.2-dev.0` / stale stable claims;
+  keep version-agnostic installs, automatic badges, historical records,
+  minimum-version floors and independent product numbers unchanged.
+  `publishedStable` stays `0.6.1` until publication is verified.
+- [ ] 2. Prove the real artifacts before any tag: frozen install, lint,
+  format:check, check:markdown, check:text-hygiene, typecheck, build,
+  schema drift, full `pnpm test`, CLI smoke, Action/extension tests,
+  version parity, offline egress, config check, doctor, task doctor,
+  skills validate, scan --ci; clean-room `pnpm pack` tarball audited with
+  `check-npm-artifact.mjs` and `smoke:package`; locally packaged
+  `ackit-vscode-0.6.2.vsix` audited with `check-vsix.mjs`; changelog
+  extraction produces the exact 0.6.2 section; built CLI reports `0.6.2`.
+- [ ] 3. Land preparation via protected PR (FULL checks at exact head,
+  squash merge), confirm master push CI/Dogfood green at the merge SHA
+  (FULL, 8 verify + 4 package-smoke, Intel/ARM64 Node 22/24 evidence),
+  re-verify master has not moved and versions/tag are free, then create
+  and push the single annotated `v0.6.2` tag.
+- [ ] 4. Follow the tag-triggered Release run (push event, `v0.6.2`, exact
+  SHA) in the expected order Marketplace OIDC -> npm OIDC/provenance ->
+  GitHub Release + audited VSIX. Independently verify each channel live:
+  Marketplace official query + isolated-profile install, npm registry
+  metadata/dist-tag/integrity/shasum/provenance + clean install and both
+  `@0.6.2` and `@latest` npx checks, GitHub Release state/body + re-downloaded
+  VSIX SHA-256 equal to the workflow-audited digest.
+- [ ] 5. Only after all three channels verify: follow-up PR sets
+  `publishedStable` to `0.6.2` (keep `maintenanceSeries`), synchronizes
+  current stable claims, examples and release links, completes this task
+  with real evidence, and archives it. Verify Docs7, GitHub Pages, profile
+  README ACKit section and Context7 index propagation read-only; edit only
+  stale ACKit docs through the normal protected PR flow when they are
+  repository-owned. No new site/library, settings change or manual deploy.
+
+Evidence lives outside the repo under
+`agent-context-kit-evidence/task-0178/` (sibling of the checkout).
+
+## Out of scope
+
+- Any other product, service, version or repository; NuGet/.NET line
+  (immutable, untouched); Desktop/global installations; new ADR, CI rule
+  or parity relaxation for this release; `0.7.0` development line; fixes
+  beyond evidenced 0.6.2 changelog claims.
+
+## Dependencies
+
+- PR #54 squash `2b5a261` on `master` (verified green CI + Dogfood).
+- TASK-0170 (`0.6.2-dev.0` source alignment), TASK-0159 (`0.6.1`
+  publication and artifact-parity corrections), TASK-0139 (Docs7/Pages/
+  profile/Context7 verification model), TASK-0177 (completed stabilization).
+
+## Affected files
+
+- `package.json`, `extensions/vscode/package.json` (version only)
+- `CHANGELOG.md`, `extensions/vscode/CHANGELOG.md`,
+  `extensions/vscode/README.md`
+- Current-facing docs/examples/indexes found by the version sweep
+  (`README.md`, `docs/**`, `context7.json`, `docs/docs.json`,
+  `docs/index.mdx` and site indexes as applicable)
+- `release-state.json` (post-publication PR only), this task file
+
+## Required tests
+
+As in Scope item 2, using only the pinned Node/pnpm setup from
+`package.json` (`pnpm@11.22.0`) and the repository-built CLI
+(`node dist/cli/index.js`). No global ACKit binary.
+
+## Acceptance criteria
+
+- [ ] Both manifests are exactly `0.6.2`; both CHANGELOG tops are
+  `## [0.6.2]` with evidenced content only; packaged README/CHANGELOG in
+  the real tarball and VSIX carry `0.6.2` and no unreleased wording.
+- [ ] Full local gates pass (counts recorded): frozen install, lint,
+  format:check, markdown, text-hygiene, typecheck, build + schema drift,
+  full tests, CLI/package/Action/extension checks, parity, offline,
+  config check, doctor, task doctor, skills validate, scan --ci.
+- [ ] Preparation PR merged at exact head; master push CI + Dogfood green
+  at the merge SHA with archived evidence; tag created once on that SHA.
+- [ ] Release run succeeded in Marketplace -> npm -> GitHub order;
+  Marketplace live version and isolated install verified.
+- [ ] npm: exact `0.6.2` live, `latest=0.6.2`, integrity/shasum/provenance
+  present, downloaded tarball digest equals workflow-audited digest,
+  clean installs pass, `@0.6.2` and `@latest` both print `0.6.2`.
+- [ ] GitHub: `v0.6.2` release published (not draft/prerelease), body
+  matches the real 0.6.2 changelog section, re-downloaded
+  `ackit-vscode-0.6.2.vsix` SHA-256 equals the workflow-audited digest.
+- [ ] Follow-up PR sets `publishedStable=0.6.2` with `maintenanceSeries`
+  preserved; no user-facing surface still calls 0.6.2 unreleased; Docs7,
+  Pages, profile README and Context7 states verified and reported;
+  remaining version-sweep matches classified as valid history/floors.
+- [ ] Partial-publication rules honored: no workflow re-run over a live
+  version, no tag movement, no overwrite; stable pointer advances only
+  after all three channels verify.
+
+## Test steps
+
+1. Preflight (done 2026-12-28): git status/diffs/remotes, fetch,
+   `origin/master`, local/remote tag, `gh repo view`, open PRs, release
+   list incl. drafts, release workflow runs, npm dist-tags/versions,
+   Marketplace version history via `vsce show`.
+2. Read AGENTS.md/CLAUDE.md, nested instructions, ADR-0023/ADR-0029,
+   `release.yml`, `ci.yml`, TASK-0159/0170/0139 evidence.
+3. Frozen install + build; create this task; commit plan before code.
+4. Edit versions/changelogs/docs; run the version sweep
+   (`0.6.2-dev.0`, `0.6.1`, latest/stable/current claims, fixed pins).
+5. Run all gates in Required tests; pack and audit tarball + VSIX in a
+   clean temp directory; test changelog extraction.
+6. PR -> exact-head FULL checks -> squash merge -> master CI/Dogfood;
+   re-verify immobility; annotated tag push (single ref).
+7. Poll Release run at short intervals; verify the three channels
+   independently (Section 5 checks); on partial failure apply the
+   forward-repair rules without re-publishing live versions.
+8. Follow-up PR: pointer + docs sync + task completion/archive; verify
+   external indexes read-only; record final git/tag state.
+
+## Security considerations
+
+OIDC Trusted Publishing only (no tokens/PATs in repo or workflow env);
+offline-first product gates (`check-offline-egress.mjs`) must pass;
+no secrets or absolute local paths in artifacts/evidence; packaged
+content audited before publication because it is immutable afterwards.
+Workflow permissions and secrets are not changed.
+
+## Risks
+
+- Packaged README/CHANGELOG cannot be fixed after tagging; all content
+  fixes land before the tag.
+- Registry/Marketplace propagation delays (the v0.6.1 run failed on a
+  metadata-before-tarball window; the workflow now waits for audited
+  bytes) can produce a partial release; forward repair only, never
+  re-publish or move the tag.
+- Master may advance before tagging; stop and re-verify instead of
+  tagging an unverified SHA.
+- Zero-step runner allocation failures on macOS jobs: record annotation
+  and job id; targeted rerun (max twice) only for pre-release normal CI
+  on the same SHA, never for the Release workflow.
+
+## Rollback plan
+
+Before tagging: revert the focused preparation commit(s). After the tag:
+published artifacts and the tag are immutable — never move/delete the
+tag, unpublish, or overwrite. A partial release keeps successful channels
+and proceeds by the smallest evidenced forward repair under new explicit
+authorization; the stable pointer advances only when all three channels
+verify.
+
+## Completion notes
+
+(placeholder — updated with real evidence at closure)
