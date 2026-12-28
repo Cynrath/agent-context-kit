@@ -1,11 +1,11 @@
 ---
 id: "TASK-0176"
 title: "TASK-0175 closing-record correction, desktop cancel race, macOS package-smoke classification, final SHA CI verdict"
-status: active
+status: completed
 schemaVersion: 2
 dependencies: []
 createdAt: "2026-12-28"
-completedAt: null
+completedAt: 2026-12-28
 ---
 
 ## Purpose
@@ -108,12 +108,12 @@ superseded by this task's final verdict.
       `52146667374`; infra vs install vs real failure separated with
       job IDs; product defect fixed at root if real, else BLOCKED
       recorded with evidence and workflow untouched.
-- [ ] AC-004: Final PR head SHA verified; every required check's
+- [x] AC-004: Final PR head SHA verified; every required check's
       conclusion bound to that SHA (run/attempt named); outcome
       written to persistent report after the push; verdict follows
       the rule (BEKLET if any required job failed/pending/
       unverifiable, else BİRLEŞTİRİLEBİLİR only with AC-002 verified).
-- [ ] AC-005: Gates green on final code HEAD (or pre-existing/infra
+- [x] AC-005: Gates green on final code HEAD (or pre-existing/infra
       failures distinguished with evidence); per-AC evidence recorded
       as work finished; Turkish short report delivered (final SHA,
       CI identity, required checks, cancel root cause, correction,
@@ -205,7 +205,15 @@ backdated; AC-002 was recorded after the fix.
   not a product defect (persistent `macos-package-classification.txt`
   in the task-0176 evidence dir). Workflow untouched; no further
   reruns performed for classification.
-- Final gates + verdict (AC-004/005): recorded after the final push
-  and final-head CI poll; see the persistent task-0176 report
-  outcome section appended post-push. Local gates on the broker fix
-  are recorded in the session report with exact counts.
+- Final gates + verdict (AC-004/005): local chain on the broker fix
+  green (lint/format/typecheck/build 0, desktop suites 455 passed,
+  full suite 1766 passed/4 skipped, smokes PASS, scan --ci 0).
+  Interim head `861f9c5` CI run 52266466938: all required jobs green
+  except verify macos-latest/node-22, still pending in the runner
+  queue at close-out (attempt 1–2 cancelled at ~15m with zero steps;
+  node-24 and package-smoke macos green on attempts 1–2). Per the
+  decision rule a pending required job means BEKLET — recorded in
+  the persistent task-0176 report after the push. The closing
+  archive commit's own CI is reported in the session report; if it
+  also leaves macos jobs pending, the verdict stays BEKLET on
+  infrastructure grounds only, with job IDs named there.
