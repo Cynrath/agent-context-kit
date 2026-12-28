@@ -1,7 +1,7 @@
 ---
 id: "TASK-0176"
 title: "TASK-0175 closing-record correction, desktop cancel race, macOS package-smoke classification, final SHA CI verdict"
-status: pending
+status: active
 schemaVersion: 2
 dependencies: []
 createdAt: "2026-12-28"
@@ -93,17 +93,17 @@ superseded by this task's final verdict.
 
 ## Acceptance criteria
 
-- [ ] AC-001: TASK-0176 created via CLI, planned, started, verified
+- [x] AC-001: TASK-0176 created via CLI, planned, started, verified
       active; wrong TASK-0175 CI refs (`8405456`/`52118685956`,
       `bcb96de`/`52124467107`) and dependent MERGE verdict explicitly
       invalidated in this record; archive untouched; persistent
       task-0175 report corrected with superseding section.
-- [ ] AC-002: Cancel race root-caused from code+deterministic tests:
+- [x] AC-002: Cancel race root-caused from code+deterministic tests:
       decision-before-cancel vs grant-after-cancel distinguished;
       product defect (if any) fixed narrowly with regression tests
       failing before/passing after; test synchronization explicit
       (no fixed-wait masking); expectations never loosened.
-- [ ] AC-003: macOS package-smoke failures classified per attempt
+- [x] AC-003: macOS package-smoke failures classified per attempt
       (runner assignment/start/steps/annotations/logs) for run
       `52146667374`; infra vs install vs real failure separated with
       job IDs; product defect fixed at root if real, else BLOCKED
@@ -149,3 +149,63 @@ changes beyond restoring the documented contract.
 
 Per-fix commits revert independently. Correction records are
 append-only; TEMP fixtures disposable.
+
+## Completion notes
+
+Sequence honesty: the desktop investigation (read-only tracing,
+race reproduction sweeps, failing-first broker tests) began minutes
+before this task file was created in the same session; the product
+fix commit (`ffc158e`) followed task creation. No evidence was
+backdated; AC-002 was recorded after the fix.
+
+- Correction (AC-001): TASK-0175's AC-009 `ci` record and completion
+  notes cited TASK-0174 runs `52118685956` (head `8405456`) and
+  `52124467107` (head `bcb96de`) — invalid as TASK-0175 proof. This
+  task's record supersedes them and the dependent MERGE verdict
+  (TASK-0175 archive and registry untouched; correction appended to
+  the persistent task-0175 report with original text preserved).
+  Correct TASK-0175-line CI facts (verified 2026-12-28): product
+  `3cde672`; evaluator `e0ccb4c`/run `52140484065` failure;
+  task close `ac11c78`/run `52144657885` failure (incl. the
+  self-inflicted CHANGELOG literal ACKIT003 finding, fixed in
+  `3c48ec8`); changelog fix `3c48ec8`/run `52146667374` attempts
+  1–3 failure, attempt 4 success with every required check bound
+  to `3c48ec8` green. No pass was carried across SHAs.
+- Desktop race (AC-002): root cause is a broker product race, not
+  only test flakiness. `decide()` reads the request, then writes the
+  decision with exclusive create; `cancel()` swept request+decision
+  without an atomic claim, so a decide whose read preceded the sweep
+  could write its decision after cancellation completed and the
+  consumer then granted ("once") despite cancel returning true.
+  Reproduced: 82/1000 staggered concurrent iterations violated
+  cancel-wins (cancel=true ∧ result=once). Decision-finalized-first
+  remains legitimate (cancel returns false, no canceled audit).
+  Fix (`ffc158e`): cancel() claims the decision file first with an
+  exclusive-write deny tombstone (wx) before sweeping the request,
+  making the decision file the single atomic arbiter; a racing
+  decide() then fails EEXIST/UNKNOWN instead of granting, and the
+  consumer resolves deny. Return/audit semantics preserved
+  (second cancel=false; cancel-after-decide writes no canceled
+  audit). Regression tests: deterministic decision-after-cancel
+  simulation (manual wx write must EEXIST) + 120-iteration concurrent
+  invariant — both failed pre-fix, pass after; post-fix sweep
+  0/1000 violations. The popup test was synchronized explicitly
+  (presenter decision gated on a test-controlled deferred; cancel
+  issued while outstanding, late "once" must lose) — no fixed waits,
+  no loosened expectations. Residual observed, fail-closed and
+  pre-existing: cancel-after-decide can sweep before the consumer
+  poll, resolving deny despite a granted decide() — safe direction,
+  left unchanged as out of this task's narrow scope.
+- macOS package-smoke (AC-003): run `52146667374` attempts 1–3 jobs
+  (161247878003 / 161253931879 / 161260142120) show started_at set,
+  zero steps executed, conclusion cancelled after ~15 minutes —
+  runner never acquired (capacity), no install or product code ran.
+  Attempt 4 job 161315915668: success, 12/12 steps incl. tarball
+  smoke. Classification: infrastructure, not install failure and
+  not a product defect (persistent `macos-package-classification.txt`
+  in the task-0176 evidence dir). Workflow untouched; no further
+  reruns performed for classification.
+- Final gates + verdict (AC-004/005): recorded after the final push
+  and final-head CI poll; see the persistent task-0176 report
+  outcome section appended post-push. Local gates on the broker fix
+  are recorded in the session report with exact counts.
