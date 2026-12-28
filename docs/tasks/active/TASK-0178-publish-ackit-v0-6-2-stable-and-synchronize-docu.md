@@ -52,7 +52,7 @@ version, changing global installations, and starting `0.7.0` development.
 
 ## Scope
 
-- [~] 1. Prepare `0.6.2` on `release/ackit-0.6.2`: root and VS Code manifests
+- [x] 1. Prepare `0.6.2` on `release/ackit-0.6.2`: root and VS Code manifests
   exactly `0.6.2`; both CHANGELOGs converted from `0.6.2-dev.0` (unreleased)
   to `## [0.6.2]` describing only evidenced 0.6.1..0.6.2 changes; VS Code
   README Version and `source checkouts build` lines set to `0.6.2` without
@@ -61,7 +61,7 @@ version, changing global installations, and starting `0.7.0` development.
   keep version-agnostic installs, automatic badges, historical records,
   minimum-version floors and independent product numbers unchanged.
   `publishedStable` stays `0.6.1` until publication is verified.
-- [ ] 2. Prove the real artifacts before any tag: frozen install, lint,
+- [x] 2. Prove the real artifacts before any tag: frozen install, lint,
   format:check, check:markdown, check:text-hygiene, typecheck, build,
   schema drift, full `pnpm test`, CLI smoke, Action/extension tests,
   version parity, offline egress, config check, doctor, task doctor,
@@ -69,7 +69,7 @@ version, changing global installations, and starting `0.7.0` development.
   `check-npm-artifact.mjs` and `smoke:package`; locally packaged
   `ackit-vscode-0.6.2.vsix` audited with `check-vsix.mjs`; changelog
   extraction produces the exact 0.6.2 section; built CLI reports `0.6.2`.
-- [ ] 3. Land preparation via protected PR (FULL checks at exact head,
+- [~] 3. Land preparation via protected PR (FULL checks at exact head,
   squash merge), confirm master push CI/Dogfood green at the merge SHA
   (FULL, 8 verify + 4 package-smoke, Intel/ARM64 Node 22/24 evidence),
   re-verify master has not moved and versions/tag are free, then create
@@ -203,4 +203,25 @@ verify.
 
 ## Completion notes
 
-(placeholder — updated with real evidence at closure)
+Preflight (2026-12-28): clean tree on `release/ackit-0.6.2` from
+`origin/master` `2b5a261`; no `v0.6.2` tag/release/PR; npm and Marketplace
+latest `0.6.1`; no in-progress runs; master CI `52302271201` and Dogfood
+`52302271157` green at `2b5a261`. Plan committed first (`4574cc0`).
+
+Preparation evidence (local, evidence dir `task-0178/`): manifests exactly
+`0.6.2`; built CLI `--version` prints `0.6.2`; version parity PASS (source
+`0.6.2`, stable `0.6.1`); changelog extraction yields the exact `0.6.2`
+section; markdown 73 files 0 issues; text-hygiene clean; offline egress
+PASS; lint exit 0 (1 pre-existing warning), format:check PASS, typecheck
+PASS, schema drift clean, CLI smoke PASS; full `pnpm test` 217 files /
+1766 passed / 4 skipped; config check OK, task doctor OK, skills validate
+4/0, `scan --ci` exit 0 (readiness 98/100), doctor exit 0 with the known
+hand-owned `AGENTS.md` managed-assets refusal (CI uses the config +
+task-doctor equivalents by TASK-0173 decision); Action external-consumer
+smoke PASS; extension typecheck/lint/build PASS, unit tests 8 passing;
+real tarball `cynrath-agent-context-kit-0.6.2.tgz` audited
+(`check-npm-artifact` PASS, 879 entries) and `smoke:package` PASS; local
+VSIX `ackit-vscode-0.6.2.vsix` audited (`check-vsix` PASS, 32 entries,
+local SHA-256 recorded in evidence; CI-audited digest governs at release).
+`release-state.json` unchanged pre-publication. Publication and
+post-release synchronization evidence follows at closure.

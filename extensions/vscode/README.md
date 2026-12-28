@@ -5,7 +5,7 @@
 Offline-first agent readiness for your repository — directly inside VS Code.
 
 - **Publisher:** `Cynrath` (`Cynrath.ackit-vscode`)
-- **Version:** `0.6.2-dev.0` (unpublished development build; source checkouts build `0.6.2-dev.0`)
+- **Version:** `0.6.2` (source checkouts build `0.6.2`)
 - **Engine:** `VS Code ^1.90.0`
 - **Activation:** `onStartupFinished` (debounced, lazy refresh)
 - **Category:** `Linters`

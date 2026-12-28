@@ -4,7 +4,9 @@ All notable changes to ACKit (`@cynrath/agent-context-kit`) are documented in th
 
 This project follows Semantic Versioning.
 
-## [0.6.2-dev.0] (unreleased)
+## [0.6.2]
+
+### Fixed
 
 - Scan decoded JSON fields in context packs, handoffs and verification bundles.
 - Close the escaped-JSON bypass in the pack secret gate: candidates that parse as JSON containers now pass decoded string keys/values through the gate, and the emitted-JSON guard re-decodes nested JSON strings.
@@ -12,8 +14,13 @@ This project follows Semantic Versioning.
 - ACKIT080 evaluates `package.json` dependency sections structurally: compact manifests are caught and non-dependency sections (e.g. `scripts`) no longer fire.
 - Distinguish report counts and code expressions from literal assignments.
 - Apply scan exclusions during CLI, MCP and readiness file discovery for packs.
+- Release workflow waits for the audited npm tarball bytes after registry metadata propagation instead of failing when only the version metadata is visible.
+
+### Changed
+
 - Reconcile skill references alongside SKILL.md and preserve unrelated files.
 - Route everyday work through the workflow skill and check current Markdown.
+- Align current guides and CLI/config references with shipped behavior and refresh Context7 indexing.
 
 ## [0.6.1]
 
