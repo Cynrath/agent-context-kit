@@ -1,14 +1,14 @@
 ---
 id: "TASK-0178"
 title: "Publish ACKit v0.6.2 stable and synchronize documentation"
-status: pending
+status: completed
 schemaVersion: 2
 dependencies: []
 decisionRefs:
   - "docs/decisions/ADR-0023-multi-artifact-version-and-release-strategy.md"
   - "docs/decisions/ADR-0029-maintenance-aware-release-state-model.md"
 createdAt: "2026-12-28"
-completedAt: null
+completedAt: 2026-12-29
 ---
 
 ## Purpose
@@ -69,19 +69,19 @@ version, changing global installations, and starting `0.7.0` development.
   `check-npm-artifact.mjs` and `smoke:package`; locally packaged
   `ackit-vscode-0.6.2.vsix` audited with `check-vsix.mjs`; changelog
   extraction produces the exact 0.6.2 section; built CLI reports `0.6.2`.
-- [~] 3. Land preparation via protected PR (FULL checks at exact head,
+- [x] 3. Land preparation via protected PR (FULL checks at exact head,
   squash merge), confirm master push CI/Dogfood green at the merge SHA
   (FULL, 8 verify + 4 package-smoke, Intel/ARM64 Node 22/24 evidence),
   re-verify master has not moved and versions/tag are free, then create
   and push the single annotated `v0.6.2` tag.
-- [ ] 4. Follow the tag-triggered Release run (push event, `v0.6.2`, exact
+- [x] 4. Follow the tag-triggered Release run (push event, `v0.6.2`, exact
   SHA) in the expected order Marketplace OIDC -> npm OIDC/provenance ->
   GitHub Release + audited VSIX. Independently verify each channel live:
   Marketplace official query + isolated-profile install, npm registry
   metadata/dist-tag/integrity/shasum/provenance + clean install and both
   `@0.6.2` and `@latest` npx checks, GitHub Release state/body + re-downloaded
   VSIX SHA-256 equal to the workflow-audited digest.
-- [ ] 5. Only after all three channels verify: follow-up PR sets
+- [x] 5. Only after all three channels verify: follow-up PR sets
   `publishedStable` to `0.6.2` (keep `maintenanceSeries`), synchronizes
   current stable claims, examples and release links, completes this task
   with real evidence, and archives it. Verify Docs7, GitHub Pages, profile
@@ -124,28 +124,28 @@ As in Scope item 2, using only the pinned Node/pnpm setup from
 
 ## Acceptance criteria
 
-- [ ] Both manifests are exactly `0.6.2`; both CHANGELOG tops are
+- [x] Both manifests are exactly `0.6.2`; both CHANGELOG tops are
   `## [0.6.2]` with evidenced content only; packaged README/CHANGELOG in
   the real tarball and VSIX carry `0.6.2` and no unreleased wording.
-- [ ] Full local gates pass (counts recorded): frozen install, lint,
+- [x] Full local gates pass (counts recorded): frozen install, lint,
   format:check, markdown, text-hygiene, typecheck, build + schema drift,
   full tests, CLI/package/Action/extension checks, parity, offline,
   config check, doctor, task doctor, skills validate, scan --ci.
-- [ ] Preparation PR merged at exact head; master push CI + Dogfood green
+- [x] Preparation PR merged at exact head; master push CI + Dogfood green
   at the merge SHA with archived evidence; tag created once on that SHA.
-- [ ] Release run succeeded in Marketplace -> npm -> GitHub order;
+- [x] Release run succeeded in Marketplace -> npm -> GitHub order;
   Marketplace live version and isolated install verified.
-- [ ] npm: exact `0.6.2` live, `latest=0.6.2`, integrity/shasum/provenance
+- [x] npm: exact `0.6.2` live, `latest=0.6.2`, integrity/shasum/provenance
   present, downloaded tarball digest equals workflow-audited digest,
   clean installs pass, `@0.6.2` and `@latest` both print `0.6.2`.
-- [ ] GitHub: `v0.6.2` release published (not draft/prerelease), body
+- [x] GitHub: `v0.6.2` release published (not draft/prerelease), body
   matches the real 0.6.2 changelog section, re-downloaded
   `ackit-vscode-0.6.2.vsix` SHA-256 equals the workflow-audited digest.
-- [ ] Follow-up PR sets `publishedStable=0.6.2` with `maintenanceSeries`
+- [x] Follow-up PR sets `publishedStable=0.6.2` with `maintenanceSeries`
   preserved; no user-facing surface still calls 0.6.2 unreleased; Docs7,
   Pages, profile README and Context7 states verified and reported;
   remaining version-sweep matches classified as valid history/floors.
-- [ ] Partial-publication rules honored: no workflow re-run over a live
+- [x] Partial-publication rules honored: no workflow re-run over a live
   version, no tag movement, no overwrite; stable pointer advances only
   after all three channels verify.
 
@@ -225,3 +225,49 @@ VSIX `ackit-vscode-0.6.2.vsix` audited (`check-vsix` PASS, 32 entries,
 local SHA-256 recorded in evidence; CI-audited digest governs at release).
 `release-state.json` unchanged pre-publication. Publication and
 post-release synchronization evidence follows at closure.
+
+Publication (2026-12-29): PR #55 FULL CI passed at exact head `b9874f0`
+after one targeted rerun of three zero-step `macos-15-intel` jobs
+(annotation: hosted runner not acquired; jobs `161793453734`,
+`161793453725`, `161793453703` in run `52314503496`, evidence
+`pr55-ci-mac-cancel-rerun.md`). Squash-merged to master
+`c1f39182d73b3a3b2cd6e0d2ff93907fc5bbf202`. Master push CI `52470143653`
+and Dogfood `52470143647` SUCCESS at that SHA (8 verify incl. Intel +
+ARM64 arch steps, 4 package-smoke). Single annotated tag `v0.6.2`
+(tag object `b24a8b4b461d2c7f7e54626e2e9506f38e0801e6`, peels to
+`c1f39182`) pushed as one ref. Release run `52471743725` SUCCESS in
+Marketplace OIDC -> npm OIDC/provenance -> GitHub Release order.
+
+Independent live verification: Marketplace latest `0.6.2`
+(publisher `Cynrath`) + isolated `--extensions-dir`/`--user-data-dir`
+install reports `cynrath.ackit-vscode@0.6.2`; npm `latest=0.6.2`,
+SLSA provenance attestation present, registry tarball SHA-256
+`545968e26d0571b4db27a05a66c7874deaf295c1408283fe66574f1c315dd2bd`
+equals the workflow-audited digest (shasum
+`dd0e8f2a6dc361bf1dbe70c1d6638012230f8de1`), clean-prefix install and
+empty-directory fresh-cache `npx @0.6.2` / `@latest` both print
+`0.6.2` (repo-cwd npx resolves the local `node_modules` bin first,
+hence the empty-directory requirement); GitHub `v0.6.2` published
+(not draft/prerelease, resolves as latest), body carries the real
+`0.6.2` changelog section, re-downloaded `ackit-vscode-0.6.2.vsix`
+SHA-256 `2e774fb2010ea009b29f30edbd9db32e7c06eed16d4454563c9e6e1634fe1e2a`
+equals the workflow-audited digest and passes `check-vsix` locally.
+Local Windows Electron extension run failed before tests with a
+temp-module `MODULE_NOT_FOUND` (no extension code changed in this
+release; PR/master CI Electron jobs on Linux passed).
+
+Post-release sync (this follow-up): `publishedStable` `0.6.1` ->
+`0.6.2`, `maintenanceSeries` preserved; no `0.7.0` development line
+started. Current-facing installs remain version-neutral, so no other
+stable-claim edits were needed. One dead source link fixed:
+extension README Guides pointed at a nonexistent Pages `/vscode/`
+path (404; the shipped 0.6.2 VSIX is immutable and keeps it) — source
+now points at the canonical Docs7 home. External states verified
+read-only 2026-12-29: Docs7 production + `/llms.txt` HTTP 200;
+GitHub Pages shell HTTP 200 (canonical Docs7 iframe); Context7
+`/cynrath/agent-context-kit` finalized on `master`, updated
+`2026-12-29T07:09:24Z`. Profile README (`Cynrath/Cynrath`) still
+claimed `Latest stable: v0.6.1` — updated via its own PR flow.
+Remaining sweep matches are valid history, test fixtures, minimum
+floors (`VS Code ^1.90.0`, Node `>=22`) and independent package
+versions (`0.6.0` workspace packages).
