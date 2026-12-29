@@ -84,7 +84,7 @@ All commands support multi-root: `getRootForActiveEditor()` → active editor's 
 
 - Repo: https://github.com/Cynrath/agent-context-kit
 - Docs: https://cynrath.github.io/agent-context-kit/
-- Guides: https://cynrath.github.io/agent-context-kit/vscode/
+- Guides: https://cynrath-agent-context-kit.docs7.io/
 - Marketplace: https://marketplace.visualstudio.com/items?itemName=Cynrath.ackit-vscode
 - [Changelog and VSIX downloads](https://github.com/Cynrath/agent-context-kit/releases/latest)
 
