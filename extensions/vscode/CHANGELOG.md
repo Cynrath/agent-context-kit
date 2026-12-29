@@ -1,8 +1,10 @@
 # Changelog — VS Code Extension
 
-## [0.6.2-dev.0] (unreleased)
+## [0.6.2]
 
-- Align the source manifest with the SDK development build. No Marketplace publication.
+- Bundled SDK scan fixes reach Findings and Problems: decoded-JSON secret scanning in packs, structural ACKIT080 dependency checks, and scan exclusions during discovery.
+- Skill-file reconciliation keeps skill references aligned without touching unrelated files.
+- No new commands, views or settings; offline-first behavior unchanged. Version coupled to the root package (ADR-0023).
 
 ## [0.6.1]
 
